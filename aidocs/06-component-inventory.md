@@ -125,8 +125,8 @@
 | Component | File | Props | State | Description |
 |-----------|------|-------|-------|-------------|
 | **StatsCard** | `src/lib/components/features/admin/StatsCard.svelte` | title, value, icon, color | - | Dashboard statistics card |
-| **PendingRequests** | `src/lib/components/features/admin/PendingRequests.svelte` | requests, onUpdate | processingId | List of pending requests with approve/reject |
-| **PendingRequests** dialogs | `src/lib/components/features/admin/PendingRequests.svelte` | requests, onUpdate | approvingRequest, rejectingRequest, rejectionReason (cleared each time the reject dialog opens) | Approve and reject dialogs on the shared `Modal` |
+| **PendingRequests** | `src/lib/components/features/admin/PendingRequests.svelte` | - | processingId | List of the admin store's pending requests with approve/reject |
+| **PendingRequests** dialogs | `src/lib/components/features/admin/PendingRequests.svelte` | - | approvingRequest, rejectingRequest, rejectionReason (cleared each time the reject dialog opens) | Approve and reject dialogs on the shared `Modal` |
 | **UserTable** | `src/lib/components/features/admin/UserTable.svelte` | users, pagination, onEdit, onDelete | sortField, sortDirection | Sortable user list table |
 | **UserModal** | `src/lib/components/features/admin/UserModal.svelte` | open (bindable), user, defaultVacationDays, onClosed | form (reloaded from `user` on every open), errors, isSubmitting | Create/edit user form on the shared `Modal` |
 | **BalanceEditor** | `src/lib/components/features/admin/BalanceEditor.svelte` | user | isEditing, editValue, baseBalance, isSaving | Inline balance editing |

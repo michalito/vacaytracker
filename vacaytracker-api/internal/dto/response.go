@@ -116,6 +116,12 @@ type VacationListResponse struct {
 	Total    int                        `json:"total"`
 }
 
+// OwnVacationListResponse represents the requests of the current user with the days they have left
+type OwnVacationListResponse struct {
+	VacationListResponse
+	VacationBalance int `json:"vacationBalance"`
+}
+
 // TeamVacationResponse represents team vacation data for calendar
 type TeamVacationResponse struct {
 	Vacations []*TeamVacationItem `json:"vacations"`

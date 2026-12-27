@@ -312,7 +312,11 @@ func TestCreate_InvalidDates(t *testing.T) {
 
 func TestList_Success_NoFilters(t *testing.T) {
 	vacationRepo := &testutil.MockVacationRepository{}
-	userRepo := &testutil.MockUserRepository{}
+	userRepo := &testutil.MockUserRepository{
+		GetByIDFn: func(_ context.Context, id string) (*domain.User, error) {
+			return &domain.User{ID: id, VacationBalance: 12}, nil
+		},
+	}
 	settingsRepo := &testutil.MockSettingsRepository{}
 
 	now := time.Now()
@@ -356,18 +360,23 @@ func TestList_Success_NoFilters(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
-	var resp dto.VacationListResponse
+	var resp dto.OwnVacationListResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
 	require.NoError(t, err)
 	assert.Equal(t, 2, resp.Total)
 	assert.Len(t, resp.Requests, 2)
 	assert.Equal(t, "vac-1", resp.Requests[0].ID)
 	assert.Equal(t, "vac-2", resp.Requests[1].ID)
+	assert.Equal(t, 12, resp.VacationBalance)
 }
 
 func TestList_WithStatusFilter(t *testing.T) {
 	vacationRepo := &testutil.MockVacationRepository{}
-	userRepo := &testutil.MockUserRepository{}
+	userRepo := &testutil.MockUserRepository{
+		GetByIDFn: func(_ context.Context, id string) (*domain.User, error) {
+			return &domain.User{ID: id, VacationBalance: 12}, nil
+		},
+	}
 	settingsRepo := &testutil.MockSettingsRepository{}
 
 	now := time.Now()
@@ -401,7 +410,7 @@ func TestList_WithStatusFilter(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
-	var resp dto.VacationListResponse
+	var resp dto.OwnVacationListResponse
 	err := json.Unmarshal(w.Body.Bytes(), &resp)
 	require.NoError(t, err)
 	assert.Equal(t, 1, resp.Total)

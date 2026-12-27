@@ -3,7 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '#lib/types/index.js';
 
-vi.mock('#lib/api/auth.js', () => ({ authApi: { login: vi.fn(), me: vi.fn() } }));
+vi.mock('#lib/api/auth.js', () => ({ authApi: { login: vi.fn() } }));
 vi.mock('#lib/api/vacation.js', () => ({ vacationApi: { list: vi.fn() } }));
 
 import { authApi } from '#lib/api/auth.js';
@@ -28,14 +28,13 @@ describe('settings page', () => {
 	});
 
 	it('says that the balance may be out of date until it could be refreshed', async () => {
-		vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0 });
-		vi.mocked(authApi.me).mockRejectedValue(new Error('offline'));
+		vi.mocked(vacationApi.list).mockRejectedValue(new Error('offline'));
 		render(SettingsPage);
 
 		expect(await screen.findByRole('alert')).toHaveTextContent('may be out of date');
 		expect(screen.getByText('days left').parentElement).toHaveTextContent('20');
 
-		vi.mocked(authApi.me).mockResolvedValue({ ...alice, vacationBalance: 12 });
+		vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0, vacationBalance: 12 });
 		await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
 
 		expect(await screen.findByText('12')).toBeInTheDocument();

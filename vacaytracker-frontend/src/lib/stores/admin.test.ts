@@ -4,6 +4,7 @@ import type {
 	VacationRequest,
 	Settings,
 	NewsletterPreview,
+	OwnVacationListResponse,
 	UserListResponse
 } from '#lib/types/index.js';
 
@@ -29,7 +30,7 @@ vi.mock('#lib/api/admin.js', () => ({
 }));
 
 vi.mock('#lib/api/auth.js', () => ({
-	authApi: { login: vi.fn(), me: vi.fn() }
+	authApi: { login: vi.fn() }
 }));
 vi.mock('#lib/api/calendar.js', () => ({
 	calendarApi: { getMonth: vi.fn() }
@@ -95,6 +96,17 @@ describe('admin store', () => {
 	async function signIn(user: User): Promise<void> {
 		vi.mocked(authApi.login).mockResolvedValue({ token: 'token', user });
 		await auth.login(user.email, 'password');
+	}
+
+	const ownAnswer = (vacationBalance: number): OwnVacationListResponse => ({
+		requests: [],
+		total: 0,
+		vacationBalance
+	});
+
+	/** What the server answers from now on to the signed-in admin who asks for their own data */
+	function serveOwnBalance(balance: number): void {
+		vi.mocked(vacationApi.list).mockResolvedValue(ownAnswer(balance));
 	}
 
 	/** Lets fetches that were started in the background finish */
@@ -531,7 +543,7 @@ describe('admin store', () => {
 			await expect(admin.updateBalance('1', 22, 20)).rejects.toBe(changed);
 
 			expect(admin.users[0].vacationBalance).toBe(17);
-			expect(authApi.me).not.toHaveBeenCalled();
+			expect(vacationApi.list).not.toHaveBeenCalled();
 		});
 
 		it('updateBalance calls API and updates user in list', async () => {
@@ -594,12 +606,6 @@ describe('admin store', () => {
 	describe('changes to the signed-in admin', () => {
 		const captain = (vacationBalance: number) => mockUser({ role: 'admin', vacationBalance });
 
-		/** What the server answers from now on */
-		function serveOwnBalance(balance: number): void {
-			vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0 });
-			vi.mocked(authApi.me).mockResolvedValue(captain(balance));
-		}
-
 		it('updates the balance shown to an admin who edits their own', async () => {
 			await signIn(captain(20));
 			vi.mocked(adminApi.updateBalance).mockResolvedValue(captain(7));
@@ -615,14 +621,14 @@ describe('admin store', () => {
 		it('is not undone by a balance that was read before the edit', async () => {
 			await signIn(captain(20));
 			serveOwnBalance(7);
-			const old = Promise.withResolvers<User>();
-			vi.mocked(authApi.me).mockReturnValueOnce(old.promise);
+			const old = Promise.withResolvers<OwnVacationListResponse>();
+			vi.mocked(vacationApi.list).mockReturnValueOnce(old.promise);
 			const loading = vacation.fetchRequests();
 			vi.mocked(adminApi.updateBalance).mockResolvedValue(captain(7));
 
 			await admin.updateBalance('1', 7, 20);
 			await settle();
-			old.resolve(captain(20));
+			old.resolve(ownAnswer(20));
 			await loading;
 
 			expect(auth.user?.vacationBalance).toBe(7);
@@ -665,7 +671,7 @@ describe('admin store', () => {
 			await admin.updateUser('2', { name: 'Renamed' });
 
 			expect(auth.user?.name).toBe('Captain');
-			expect(authApi.me).not.toHaveBeenCalled();
+			expect(vacationApi.list).not.toHaveBeenCalled();
 		});
 	});
 
@@ -756,8 +762,7 @@ describe('admin store', () => {
 		it("refreshes the admin's own requests and balance when they review their own", async () => {
 			await signIn(mockUser({ id: '1', role: 'admin', vacationBalance: 20 }));
 			vi.mocked(adminApi.reviewRequest).mockResolvedValue({ ...first, status: 'approved' });
-			vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0 });
-			vi.mocked(authApi.me).mockResolvedValue(mockUser({ role: 'admin', vacationBalance: 15 }));
+			serveOwnBalance(15);
 
 			await admin.reviewRequest('req1', 'approved');
 			await settle();
@@ -785,8 +790,7 @@ describe('admin store', () => {
 			);
 			const updated = mockUser({ role: 'admin', vacationBalance: 15 });
 			vi.mocked(adminApi.listUsers).mockResolvedValue(usersAnswer(updated));
-			vi.mocked(authApi.me).mockResolvedValue(updated);
-			vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0 });
+			serveOwnBalance(15);
 
 			await expect(admin.reviewRequest('req1', 'approved')).rejects.toThrow('Already processed');
 			await settle();

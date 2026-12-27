@@ -36,7 +36,7 @@ describe('vacationApi', () => {
 
 	describe('list', () => {
 		it('sends GET to /vacation/requests with no query string when no params', async () => {
-			const mockResponse = { requests: [], total: 0 };
+			const mockResponse = { requests: [], total: 0, vacationBalance: 12 };
 			mockRequest.mockResolvedValueOnce(mockResponse);
 
 			const result = await vacationApi.list();

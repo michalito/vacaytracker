@@ -94,6 +94,11 @@ export interface VacationListResponse {
 	total: number;
 }
 
+/** The user's own requests and the days they have left, read at the same moment */
+export interface OwnVacationListResponse extends VacationListResponse {
+	vacationBalance: number;
+}
+
 export interface TeamVacationResponse {
 	vacations: TeamVacation[];
 	month: number;

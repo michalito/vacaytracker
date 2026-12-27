@@ -495,6 +495,26 @@ func TestVacationRace_DoubleSubmitCreatesOneRequest(t *testing.T) {
 // Lists and unexpected errors
 // ============================================
 
+// Reading the requests and the balance apart could show an approved vacation next to a balance
+// that still contains its days
+func TestVacationListByUser_ReadsRequestsAndBalanceInOneTransaction(t *testing.T) {
+	f := newVacationFixture(t)
+	f.addRequest(t, "req", 4, domain.StatusPending)
+	require.NoError(t, f.approval("req")())
+	// Without a repository of its own, the service can only read through the transaction
+	service := NewVacationService(nil, f.db)
+
+	requests, balance, err := service.ListByUser(context.Background(), "emp", nil, nil)
+
+	require.NoError(t, err)
+	require.Len(t, requests, 1)
+	assert.Equal(t, domain.StatusApproved, requests[0].Status)
+	assert.Equal(t, 6, balance)
+
+	_, _, err = service.ListByUser(context.Background(), "nope", nil, nil)
+	assertAppError(t, err, dto.ErrUserNotFound)
+}
+
 func TestVacationListTeam_ValidatesMonthAndYear(t *testing.T) {
 	tests := []struct {
 		month, year int
@@ -529,10 +549,11 @@ func TestVacationService_UnexpectedErrorsAreNotAppErrors(t *testing.T) {
 			_, err := f.Create(ctx, "emp", dto.CreateVacationRequest{StartDate: "21/06/2027", EndDate: "23/06/2027"})
 			return err
 		},
-		"Cancel":  func() error { return f.Cancel(ctx, "req", "emp") },
-		"Approve": f.approval("req"),
-		"Reject":  func() error { _, err := f.Reject(ctx, "req", "admin", nil); return err },
-		"GetByID": func() error { _, err := f.GetByID(ctx, "req"); return err },
+		"Cancel":     func() error { return f.Cancel(ctx, "req", "emp") },
+		"Approve":    f.approval("req"),
+		"Reject":     func() error { _, err := f.Reject(ctx, "req", "admin", nil); return err },
+		"GetByID":    func() error { _, err := f.GetByID(ctx, "req"); return err },
+		"ListByUser": func() error { _, _, err := f.ListByUser(ctx, "emp", nil, nil); return err },
 	}
 
 	for name, call := range calls {

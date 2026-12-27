@@ -122,7 +122,7 @@ export const someStore = createSomeStore();
 **API client** (`src/lib/api/client.ts`) provides a generic `request<T>()` function with automatic JWT Bearer token injection. Errors throw `ApiException` with `code`, `message`, `status`, and optional `details`. Each domain has its own API module (auth.ts, vacation.ts, admin.ts, calendar.ts, settings.ts).
 
 **Vacation data in the stores** (5-minute cache TTL):
-- `auth.user.vacationBalance` is the number of days left. Never derive it from the requests or a yearly allowance. `vacation.fetchRequests()` updates it together with the requests. If either fails, `vacation.error` is set and the next fetch skips the cache.
+- `auth.user.vacationBalance` is the number of days left. Never derive it from the requests or a yearly allowance. `GET /api/vacation/requests` returns it with the requests, and `vacation.fetchRequests()` updates both. If that fails, `vacation.error` is set and the next fetch skips the cache.
 - `vacation.usedDays` (approved, started this year) and `vacation.upcomingDays` (approved, not started) only split up what was already deducted.
 - Change requests, balances and users through the stores, not the API modules: each change reloads what depends on it (requests, balance, users, pending list, team calendar). The answer to a change may be shown at once, but only a fetch that started after it is final: something else can have changed in the meantime. When the server refuses because the data was out of date (`isStateConflict`), the store reloads it and rethrows, so show the server's message.
 - Fetches overlap. Use `createSequence()` (`#lib/utils/sequence.js`) to drop the answer to any fetch but the latest.
@@ -149,7 +149,7 @@ DB → Repositories (user, vacation, settings)
 
 **Error handling**: Services return `*dto.AppError` (`internal/dto/errors.go`: code, message, HTTP status) for broken business rules and pass unexpected errors on unchanged. Handlers hand every service error to `respondError` (`internal/handler/respond.go`), which logs unexpected ones and answers 500.
 
-**Transactions**: Work that reads and then writes runs in `Transactor.WithinTx`, which hands out repositories bound to the transaction. The database has one connection, so using any other repository inside the function deadlocks. Write transaction bodies as plain functions (`approveRequest(ctx, tx, ...)`), not service methods, so that the service's own repositories are out of reach.
+**Transactions**: Work that reads and then writes runs in `Transactor.WithinTx`, which hands out repositories bound to the transaction. So does reading things that must fit together, such as a user's requests and balance. The database has one connection, so using any other repository inside the function deadlocks. Write transaction bodies as plain functions (`approveRequest(ctx, tx, ...)`), not service methods, so that the service's own repositories are out of reach.
 
 **Vacation balance**: `users.vacation_balance` is the number of days left, not a yearly allowance. Approval deducts the days in the same transaction that changes the status; pending requests reserve nothing. Reviewed requests cannot be cancelled or reviewed again. `Review`, `DeletePending` and `DeductVacationBalance` check their precondition in SQL. Test these rules against `testutil.SetupTestDB`, not mocks. An admin's correction sets an absolute balance, so it carries the balance the admin saw (`expectedBalance`) and is refused with `BALANCE_CHANGED` if that is no longer the current one.
 

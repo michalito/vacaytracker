@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { User, VacationRequest } from '#lib/types/index.js';
+import type { OwnVacationListResponse, User, VacationRequest } from '#lib/types/index.js';
 
 vi.mock('#lib/api/vacation.js', () => ({
 	vacationApi: { list: vi.fn(), create: vi.fn(), cancel: vi.fn() }
 }));
 vi.mock('#lib/api/admin.js', () => ({
-	adminApi: { pendingRequests: vi.fn() }
+	adminApi: { listUsers: vi.fn(), pendingRequests: vi.fn() }
 }));
 vi.mock('#lib/api/auth.js', () => ({
-	authApi: { login: vi.fn(), me: vi.fn() }
+	authApi: { login: vi.fn() }
 }));
 vi.mock('#lib/api/calendar.js', () => ({
 	calendarApi: { getMonth: vi.fn() }
@@ -64,10 +64,18 @@ describe('vacation store', () => {
 	let calendarApi: (typeof import('#lib/api/calendar.js'))['calendarApi'];
 	let ApiException: (typeof import('#lib/api/client.js'))['ApiException'];
 
+	function answer(requests: VacationRequest[], vacationBalance: number): OwnVacationListResponse {
+		return { requests, total: requests.length, vacationBalance };
+	}
+
 	/** What the server answers from now on */
 	function serve(requests: VacationRequest[], balance = 20): void {
-		vi.mocked(vacationApi.list).mockResolvedValue({ requests, total: requests.length });
-		vi.mocked(authApi.me).mockResolvedValue(mockUser(balance));
+		vi.mocked(vacationApi.list).mockResolvedValue(answer(requests, balance));
+	}
+
+	async function signIn(user: User): Promise<void> {
+		vi.mocked(authApi.login).mockResolvedValue({ token: 'token', user });
+		await auth.login(user.email, 'password');
 	}
 
 	beforeEach(async () => {
@@ -86,8 +94,7 @@ describe('vacation store', () => {
 		({ ApiException } = await import('#lib/api/client.js'));
 
 		vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [], month: 6, year: 2025 });
-		vi.mocked(authApi.login).mockResolvedValue({ token: 'token', user: mockUser(20) });
-		await auth.login('user@test.com', 'password');
+		await signIn(mockUser(20));
 		serve([]);
 	});
 
@@ -128,32 +135,20 @@ describe('vacation store', () => {
 			expect(ids(vacation.requests)).toEqual(['1']);
 		});
 
-		it('uses the balance when only the requests cannot be loaded', async () => {
-			serve([], 12);
-			vi.mocked(vacationApi.list).mockRejectedValue(new Error('Requests are down'));
+		it('does not pretend that there are no requests when they cannot be loaded', async () => {
+			vi.mocked(vacationApi.list).mockRejectedValue(new Error('Network failure'));
 
 			await vacation.fetchRequests();
 
-			expect(auth.user?.vacationBalance).toBe(12);
-			expect(vacation.error).toBe('Requests are down');
+			expect(vacation.error).toBe('Network failure');
 			expect(vacation.hasLoaded).toBe(false);
-		});
-
-		it('uses the requests when only the balance cannot be loaded', async () => {
-			serve([mockRequest()]);
-			vi.mocked(authApi.me).mockRejectedValue(new Error('Balance is down'));
-
-			await vacation.fetchRequests();
-
-			expect(ids(vacation.requests)).toEqual(['1']);
-			expect(vacation.error).toBe('Balance is down');
-			expect(vacation.hasLoaded).toBe(true);
+			expect(vacation.isLoading).toBe(false);
 		});
 
 		it('does not call data fresh after a failed refresh', async () => {
 			serve([mockRequest()], 20);
 			await vacation.fetchRequests();
-			vi.mocked(authApi.me).mockRejectedValueOnce(new Error('Network failure'));
+			vi.mocked(vacationApi.list).mockRejectedValueOnce(new Error('Network failure'));
 			await vacation.fetchRequests({ force: true });
 
 			serve([mockRequest({ status: 'approved' })], 15);
@@ -177,15 +172,14 @@ describe('vacation store', () => {
 		});
 
 		it('ignores an older answer that arrives after a newer one', async () => {
-			let answerOld!: (value: { requests: VacationRequest[]; total: number }) => void;
-			vi.mocked(vacationApi.list).mockReturnValueOnce(new Promise((r) => (answerOld = r)));
-			vi.mocked(authApi.me).mockResolvedValueOnce(mockUser(20));
-			const old = vacation.fetchRequests();
+			const old = Promise.withResolvers<OwnVacationListResponse>();
+			vi.mocked(vacationApi.list).mockReturnValueOnce(old.promise);
+			const loading = vacation.fetchRequests();
 
 			serve([mockRequest({ status: 'approved' })], 15);
 			await vacation.fetchRequests({ force: true });
-			answerOld({ requests: [mockRequest()], total: 1 });
-			await old;
+			old.resolve(answer([mockRequest()], 20));
+			await loading;
 
 			expect(vacation.requests[0].status).toBe('approved');
 			expect(auth.user?.vacationBalance).toBe(15);
@@ -284,6 +278,31 @@ describe('vacation store', () => {
 			expect(calendarApi.getMonth).toHaveBeenCalled();
 		});
 
+		it("updates an admin's list of balances, also if it was read before the approval", async () => {
+			const captain: User = { ...mockUser(20), role: 'admin' };
+			await signIn(captain);
+			const list = (vacationBalance: number) => ({
+				users: [{ ...captain, vacationBalance }],
+				pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+				totalBalance: vacationBalance
+			});
+			const before = Promise.withResolvers<ReturnType<typeof list>>();
+			vi.mocked(adminApi.listUsers).mockReturnValueOnce(before.promise);
+			const loading = admin.fetchUsers({ limit: 20 });
+			vi.mocked(adminApi.listUsers).mockResolvedValue(list(15));
+			const created = mockRequest({ status: 'approved' });
+			vi.mocked(vacationApi.create).mockResolvedValue(created);
+			serve([created], 15);
+
+			await vacation.createRequest(DATES);
+			await settle();
+			before.resolve(list(20));
+			await loading;
+
+			expect(admin.users[0].vacationBalance).toBe(15);
+			expect(admin.totalBalance).toBe(15);
+		});
+
 		it('leaves the team calendar alone while the request is pending', async () => {
 			vi.mocked(vacationApi.create).mockResolvedValue(mockRequest());
 
@@ -344,33 +363,44 @@ describe('vacation store', () => {
 		});
 
 		// Requested before the user became an admin; admins' own requests are never pending
-		it.each(['has not been reviewed', 'was just rejected by someone else'])(
-			'takes an own request that %s out of the review queue',
-			async (state) => {
-				vi.mocked(authApi.login).mockResolvedValue({
-					token: 'token',
-					user: { ...mockUser(20), role: 'admin' }
-				});
-				await auth.login('user@test.com', 'password');
-				vi.mocked(adminApi.pendingRequests).mockResolvedValue({
+		describe('for an admin', () => {
+			beforeEach(async () => {
+				await signIn({ ...mockUser(20), role: 'admin' });
+				vi.mocked(adminApi.pendingRequests).mockResolvedValueOnce({
 					requests: [mockRequest()],
 					total: 1
 				});
 				await admin.fetchPendingRequests();
-				const conflict = new ApiException('CANNOT_CANCEL_REJECTED', 'Already rejected', 409);
-				if (state === 'has not been reviewed') {
-					vi.mocked(vacationApi.cancel).mockResolvedValue(undefined);
-				} else {
-					vi.mocked(vacationApi.cancel).mockRejectedValue(conflict);
-				}
+				expect(ids(admin.pendingRequests)).toEqual(['1']);
 				vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
+			});
 
-				await vacation.cancelRequest('1').catch((e) => expect(e).toBe(conflict));
+			it('takes the request out of the review queue', async () => {
+				vi.mocked(vacationApi.cancel).mockResolvedValue(undefined);
+
+				await vacation.cancelRequest('1');
 				await settle();
 
 				expect(admin.pendingRequests).toEqual([]);
-			}
-		);
+			});
+
+			it('shows an approval by another admin in the review queue and the balances', async () => {
+				vi.mocked(adminApi.listUsers).mockResolvedValue({
+					users: [],
+					pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
+					totalBalance: 0
+				});
+				await admin.fetchUsers({ limit: 20 });
+				const conflict = new ApiException('CANNOT_CANCEL_APPROVED', 'Already approved', 409);
+				vi.mocked(vacationApi.cancel).mockRejectedValue(conflict);
+
+				await expect(vacation.cancelRequest('1')).rejects.toBe(conflict);
+				await settle();
+
+				expect(admin.pendingRequests).toEqual([]);
+				expect(adminApi.listUsers).toHaveBeenCalledTimes(2);
+			});
+		});
 
 		it('keeps the request when the server cannot be reached', async () => {
 			vi.mocked(vacationApi.cancel).mockRejectedValue(new TypeError('Failed to fetch'));

@@ -7,7 +7,7 @@ import type { TeamVacation, User, VacationRequest } from '#lib/types/index.js';
 vi.mock('#lib/api/admin.js', () => ({
 	adminApi: { listUsers: vi.fn(), pendingRequests: vi.fn(), reviewRequest: vi.fn() }
 }));
-vi.mock('#lib/api/auth.js', () => ({ authApi: { login: vi.fn(), me: vi.fn() } }));
+vi.mock('#lib/api/auth.js', () => ({ authApi: { login: vi.fn() } }));
 vi.mock('#lib/api/calendar.js', () => ({ calendarApi: { getMonth: vi.fn() } }));
 vi.mock('#lib/api/settings.js', () => ({ settingsApi: { getPublic: vi.fn() } }));
 vi.mock('#lib/api/vacation.js', () => ({ vacationApi: { list: vi.fn() } }));
@@ -65,7 +65,6 @@ describe('dashboard page', () => {
 		vi.mocked(calendarApi.getMonth).mockRejectedValue(new Error('Calendar is down'));
 		vi.mocked(settingsApi.getPublic).mockRejectedValue(new Error('Settings are down'));
 		vi.mocked(vacationApi.list).mockRejectedValue(new Error('Requests are down'));
-		vi.mocked(authApi.me).mockResolvedValue({ ...captain, vacationBalance: 12 });
 		vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [pending], total: 1 });
 		vi.mocked(adminApi.listUsers).mockResolvedValue({
 			users: [captain],
@@ -77,8 +76,8 @@ describe('dashboard page', () => {
 
 		expect(await screen.findByText('Alice Smith')).toBeInTheDocument();
 		await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
-		// The balance did load, the requests did not
-		expect(figure('days left')).toHaveTextContent('12');
+		// The balance from signing in, with a warning that it may be out of date
+		expect(figure('days left')).toHaveTextContent('20');
 		expect(screen.queryByRole('tab', { name: 'Pending' })).not.toBeInTheDocument();
 		// The size of the crew did load, the vacations did not: that is not the same as nobody
 		expect(figure('Total Crew')).toHaveTextContent('2');
@@ -86,9 +85,10 @@ describe('dashboard page', () => {
 		expect(figure('Upcoming This Week')).toHaveTextContent('–');
 		expect(screen.queryByText('No one is currently on vacation')).not.toBeInTheDocument();
 
-		vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0 });
+		vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0, vacationBalance: 12 });
 		await retry('Your balance and requests could not be loaded');
 		expect(await screen.findByRole('tab', { name: 'Pending' })).toBeInTheDocument();
+		expect(figure('days left')).toHaveTextContent('12');
 
 		vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [], month: 1, year: 2030 });
 		await retry('The team overview could not be loaded');
@@ -124,8 +124,11 @@ describe('dashboard page', () => {
 				vacations: month === 7 ? [bobs] : []
 			}));
 			vi.mocked(settingsApi.getPublic).mockRejectedValue(new Error('not needed'));
-			vi.mocked(vacationApi.list).mockResolvedValue({ requests: [own], total: 1 });
-			vi.mocked(authApi.me).mockResolvedValue(captain);
+			vi.mocked(vacationApi.list).mockResolvedValue({
+				requests: [own],
+				total: 1,
+				vacationBalance: 20
+			});
 			vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
 			vi.mocked(adminApi.listUsers).mockResolvedValue({
 				users: [captain],

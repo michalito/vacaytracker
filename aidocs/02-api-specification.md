@@ -493,7 +493,7 @@ Content-Type: application/json
 
 ### GET /api/vacation/requests
 
-Get current user's vacation requests with optional filtering.
+Get the current user's vacation requests, with optional filtering, and the days they have left.
 
 **Auth Required:** Yes (Employee or Admin)
 
@@ -529,9 +529,19 @@ Authorization: Bearer <token>
       "updatedAt": "2024-01-11T09:00:00Z"
     }
   ],
-  "total": 1
+  "total": 1,
+  "vacationBalance": 15
 }
 ```
+
+`vacationBalance` does not depend on the filters. It is read in the same transaction as the requests, because an approval changes both.
+
+**Errors:**
+
+| Code | Status | Condition |
+|------|--------|-----------|
+| `USER_NOT_FOUND` | 404 | The account has been deleted |
+| `VALIDATION_ERROR` | 400 | Invalid status or year |
 
 **Implementation File:** `internal/handler/vacation.go`
 

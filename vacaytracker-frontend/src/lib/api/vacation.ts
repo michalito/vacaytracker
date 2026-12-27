@@ -1,7 +1,7 @@
 import { request } from './client';
 import type {
 	VacationRequest,
-	VacationListResponse,
+	OwnVacationListResponse,
 	TeamVacationResponse,
 	CreateVacationForm
 } from '#lib/types/index.js';
@@ -14,7 +14,7 @@ export const vacationApi = {
 		});
 	},
 
-	list: (params?: { status?: string; year?: number }): Promise<VacationListResponse> => {
+	list: (params?: { status?: string; year?: number }): Promise<OwnVacationListResponse> => {
 		const searchParams = new URLSearchParams();
 		if (params?.status) searchParams.set('status', params.status);
 		if (params?.year) searchParams.set('year', params.year.toString());

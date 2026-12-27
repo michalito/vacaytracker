@@ -84,9 +84,19 @@ func (s *VacationService) GetByID(ctx context.Context, requestID string) (*domai
 	return requireRequest(ctx, s.vacationRepo, requestID)
 }
 
-// ListByUser retrieves vacation requests for a user
-func (s *VacationService) ListByUser(ctx context.Context, userID string, status *domain.VacationStatus, year *int) ([]*domain.VacationRequest, error) {
-	return s.vacationRepo.ListByUser(ctx, userID, status, year)
+// ListByUser retrieves a user's vacation requests and balance. An approval changes both, so
+// they are read in one transaction.
+func (s *VacationService) ListByUser(ctx context.Context, userID string, status *domain.VacationStatus, year *int) (requests []*domain.VacationRequest, balance int, err error) {
+	err = s.transactor.WithinTx(ctx, func(tx repository.Repositories) error {
+		user, err := requireUser(ctx, tx.Users, userID)
+		if err != nil {
+			return err
+		}
+		balance = user.VacationBalance
+		requests, err = tx.Vacations.ListByUser(ctx, userID, status, year)
+		return err
+	})
+	return requests, balance, err
 }
 
 // ListPending retrieves all pending vacation requests (for admin)

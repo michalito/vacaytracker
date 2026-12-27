@@ -1,4 +1,3 @@
-import { authApi } from '#lib/api/auth.js';
 import { isStateConflict } from '#lib/api/client.js';
 import { vacationApi } from '#lib/api/vacation.js';
 // admin and vacation import each other: a change to an admin's own request concerns both. That
@@ -13,8 +12,8 @@ import { createSequence } from '#lib/utils/sequence.js';
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 /**
- * The signed-in user's own requests. The days they have left are `auth.user.vacationBalance`,
- * which every fetch updates as well: a review changes both.
+ * The signed-in user's own requests. The days they have left are `auth.user.vacationBalance`.
+ * A review changes both, so the API answers with both and every fetch updates both.
  */
 function createVacationStore() {
 	let requests = $state<VacationRequest[]>([]);
@@ -65,26 +64,20 @@ function createVacationStore() {
 		error = null;
 		// Later fetches refresh in the background: the current list stays visible
 		isLoading = !hasLoaded;
-
-		// Each answer is used even if the other one fails
-		const [list, user] = await Promise.allSettled([vacationApi.list(), authApi.me()]);
-		if (!isLatest()) return;
-
-		if (list.status === 'fulfilled') {
-			requests = list.value.requests;
+		try {
+			const response = await vacationApi.list();
+			if (!isLatest()) return;
+			requests = response.requests;
+			auth.updateUser({ vacationBalance: response.vacationBalance });
 			hasLoaded = true;
-		}
-		if (user.status === 'fulfilled') {
-			auth.updateUser({ vacationBalance: user.value.vacationBalance });
-		}
-		const failure = [list, user].find((result) => result.status === 'rejected');
-		if (failure) {
-			console.error('Failed to fetch requests and balance:', failure.reason);
-			error = failure.reason instanceof Error ? failure.reason.message : 'Failed to fetch requests';
-		} else {
 			cachedAt = Date.now();
+		} catch (e) {
+			if (!isLatest()) return;
+			console.error('Failed to fetch requests and balance:', e);
+			error = e instanceof Error ? e.message : 'Failed to fetch requests';
+		} finally {
+			if (isLatest()) isLoading = false;
 		}
-		isLoading = false;
 	}
 
 	// Someone who became an admin can have a pending request from before, which they and the other
@@ -93,9 +86,15 @@ function createVacationStore() {
 		if (auth.isAdmin) admin.fetchPendingRequests({ force: true });
 	}
 
+	// An approval of an own request also shows in the team calendar and an admin's list of balances
+	function refreshAfterApproval(): void {
+		calendar.refresh();
+		if (auth.isAdmin) admin.refreshUsers();
+	}
+
 	// The server refused a change because this page was out of date, for example after a review
 	async function reloadAfterConflict(): Promise<void> {
-		calendar.refresh();
+		refreshAfterApproval();
 		refreshReviewQueue();
 		await fetchRequests({ force: true });
 	}
@@ -107,7 +106,7 @@ function createVacationStore() {
 			if (!requests.some((r) => r.id === created.id)) requests = [created, ...requests];
 			fetchRequests({ force: true });
 			// Requests from admins are approved immediately
-			if (created.status === 'approved') calendar.refresh();
+			if (created.status === 'approved') refreshAfterApproval();
 			return created;
 		} catch (e) {
 			if (isStateConflict(e)) reloadAfterConflict();
