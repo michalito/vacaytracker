@@ -122,23 +122,6 @@ func TestVacationRequestStatus(t *testing.T) {
 	}
 }
 
-func TestVacationCanBeCancelled(t *testing.T) {
-	pending := &VacationRequest{Status: StatusPending}
-	if !pending.CanBeCancelled() {
-		t.Error("Pending requests should be cancellable")
-	}
-
-	approved := &VacationRequest{Status: StatusApproved}
-	if approved.CanBeCancelled() {
-		t.Error("Approved requests should not be cancellable")
-	}
-
-	rejected := &VacationRequest{Status: StatusRejected}
-	if rejected.CanBeCancelled() {
-		t.Error("Rejected requests should not be cancellable")
-	}
-}
-
 func TestIsValidStatus(t *testing.T) {
 	if !IsValidStatus("pending") {
 		t.Error("'pending' should be a valid status")

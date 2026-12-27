@@ -10,81 +10,158 @@ import (
 	"vacaytracker-api/internal/repository"
 )
 
-// UserService handles user management business logic
+// UserService handles user management business logic.
+//
+// Business rule violations are returned as *dto.AppError. Any other error is unexpected.
 type UserService struct {
 	userRepo    repository.UserRepository
+	transactor  repository.Transactor
 	authService *AuthService
 }
 
 // NewUserService creates a new UserService
-func NewUserService(userRepo repository.UserRepository, authService *AuthService) *UserService {
+func NewUserService(userRepo repository.UserRepository, transactor repository.Transactor, authService *AuthService) *UserService {
 	return &UserService{
 		userRepo:    userRepo,
+		transactor:  transactor,
 		authService: authService,
 	}
 }
 
-// Create creates a new user
+// Create creates a new user. Without an explicit balance the user gets the company's
+// default vacation days.
 func (s *UserService) Create(ctx context.Context, req dto.CreateUserRequest) (*domain.User, error) {
-	// Check if email exists
-	exists, err := s.userRepo.EmailExists(ctx, req.Email)
+	// Hash before the transaction: it is slow by design and would block the database
+	hash, err := s.authService.HashPassword(req.Password)
 	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to check email")
+		return nil, err
+	}
+
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.User, error) {
+		return createUser(ctx, tx, req, hash)
+	})
+}
+
+// Update updates a user's information. Fields that are absent from the request keep their value.
+func (s *UserService) Update(ctx context.Context, id string, req dto.UpdateUserRequest, currentUserID string) (*domain.User, error) {
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.User, error) {
+		return updateUser(ctx, tx, id, req, currentUserID)
+	})
+}
+
+// Delete deletes a user
+func (s *UserService) Delete(ctx context.Context, id, currentUserID string) error {
+	// Cannot delete self
+	if id == currentUserID {
+		return dto.ErrForbiddenError("cannot delete your own account")
+	}
+
+	return s.transactor.WithinTx(ctx, func(tx repository.Repositories) error {
+		return deleteUser(ctx, tx, id)
+	})
+}
+
+// GetByID retrieves a user by ID
+func (s *UserService) GetByID(ctx context.Context, id string) (*domain.User, error) {
+	return requireUser(ctx, s.userRepo, id)
+}
+
+// List lists all users with optional filtering and pagination
+func (s *UserService) List(ctx context.Context, role *domain.Role, search string, page, limit int) ([]*domain.User, int, error) {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 || limit > 100 {
+		limit = 20
+	}
+
+	return s.userRepo.GetAll(ctx, role, search, limit, (page-1)*limit)
+}
+
+// UpdateBalance sets a user's vacation balance to an absolute value
+func (s *UserService) UpdateBalance(ctx context.Context, id string, balance int) (*domain.User, error) {
+	if balance < 0 {
+		return nil, dto.ErrValidationError("vacation balance cannot be negative")
+	}
+
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.User, error) {
+		if _, err := requireUser(ctx, tx.Users, id); err != nil {
+			return nil, err
+		}
+		if err := tx.Users.UpdateVacationBalance(ctx, id, balance); err != nil {
+			return nil, err
+		}
+		return requireUser(ctx, tx.Users, id)
+	})
+}
+
+// ResetAllBalances sets every employee's vacation balance to the specified value.
+// Admins are not affected.
+func (s *UserService) ResetAllBalances(ctx context.Context, defaultDays int) (int, error) {
+	if defaultDays < 0 {
+		return 0, dto.ErrValidationError("default vacation days cannot be negative")
+	}
+
+	count, err := s.userRepo.UpdateAllBalances(ctx, defaultDays)
+	return int(count), err
+}
+
+// ============================================
+// Transaction bodies
+//
+// These are functions rather than methods so that the transaction's repositories are the
+// only ones they can reach (see repository.Transactor).
+// ============================================
+
+func createUser(ctx context.Context, tx repository.Repositories, req dto.CreateUserRequest, passwordHash string) (*domain.User, error) {
+	exists, err := tx.Users.EmailExists(ctx, req.Email)
+	if err != nil {
+		return nil, err
 	}
 	if exists {
 		return nil, dto.ErrConflictError("email already exists")
 	}
 
-	// Hash password
-	hash, err := s.authService.HashPassword(req.Password)
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to hash password")
-	}
-
-	// Set defaults
-	balance := 25
-	if req.VacationBalance != nil {
-		balance = *req.VacationBalance
-	}
-
-	var startDate *string
-	if req.StartDate != "" {
-		startDate = &req.StartDate
-	}
-
 	user := &domain.User{
 		ID:               uuid.New().String(),
 		Email:            req.Email,
-		PasswordHash:     hash,
+		PasswordHash:     passwordHash,
 		Name:             req.Name,
 		Role:             domain.Role(req.Role),
-		VacationBalance:  balance,
-		StartDate:        startDate,
 		EmailPreferences: domain.DefaultEmailPreferences(),
 	}
-
-	if err := s.userRepo.Create(ctx, user); err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to create user")
+	if req.StartDate != "" {
+		user.StartDate = &req.StartDate
 	}
 
-	return user, nil
+	if req.VacationBalance != nil {
+		user.VacationBalance = *req.VacationBalance
+	} else {
+		settings, err := tx.Settings.Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		user.VacationBalance = settings.DefaultVacationDays
+	}
+
+	if err := tx.Users.Create(ctx, user); err != nil {
+		return nil, err
+	}
+
+	return requireUser(ctx, tx.Users, user.ID)
 }
 
-// Update updates a user's information
-func (s *UserService) Update(ctx context.Context, id string, req dto.UpdateUserRequest, currentUserID string) (*domain.User, error) {
-	user, err := s.userRepo.GetByID(ctx, id)
+func updateUser(ctx context.Context, tx repository.Repositories, id string, req dto.UpdateUserRequest, currentUserID string) (*domain.User, error) {
+	user, err := requireUser(ctx, tx.Users, id)
 	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to get user")
-	}
-	if user == nil {
-		return nil, dto.ErrNotFoundError("user")
+		return nil, err
 	}
 
 	// Check email uniqueness if changing
 	if req.Email != "" && req.Email != user.Email {
-		exists, err := s.userRepo.EmailExistsExcluding(ctx, req.Email, id)
+		exists, err := tx.Users.EmailExistsExcluding(ctx, req.Email, id)
 		if err != nil {
-			return nil, dto.ErrInternalErrorWithMessage("failed to check email")
+			return nil, err
 		}
 		if exists {
 			return nil, dto.ErrConflictError("email already exists")
@@ -100,13 +177,9 @@ func (s *UserService) Update(ctx context.Context, id string, req dto.UpdateUserR
 		}
 
 		// Cannot demote if last admin
-		if user.Role == domain.RoleAdmin && req.Role == string(domain.RoleEmployee) {
-			count, err := s.userRepo.CountByRole(ctx, domain.RoleAdmin)
-			if err != nil {
-				return nil, dto.ErrInternalErrorWithMessage("failed to count admins")
-			}
-			if count <= 1 {
-				return nil, dto.ErrForbiddenError("cannot demote the last admin")
+		if user.IsAdmin() {
+			if err := requireAnotherAdmin(ctx, tx.Users, "cannot demote the last admin"); err != nil {
+				return nil, err
 			}
 		}
 
@@ -117,116 +190,57 @@ func (s *UserService) Update(ctx context.Context, id string, req dto.UpdateUserR
 	if req.Name != "" {
 		user.Name = req.Name
 	}
-	if req.VacationBalance != nil {
-		user.VacationBalance = *req.VacationBalance
-	}
 	if req.StartDate != "" {
 		user.StartDate = &req.StartDate
 	}
 
-	if err := s.userRepo.Update(ctx, user); err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to update user")
+	if err := tx.Users.UpdateProfile(ctx, user); err != nil {
+		return nil, err
+	}
+	if req.VacationBalance != nil {
+		if err := tx.Users.UpdateVacationBalance(ctx, id, *req.VacationBalance); err != nil {
+			return nil, err
+		}
 	}
 
+	return requireUser(ctx, tx.Users, id)
+}
+
+func deleteUser(ctx context.Context, tx repository.Repositories, id string) error {
+	user, err := requireUser(ctx, tx.Users, id)
+	if err != nil {
+		return err
+	}
+
+	if user.IsAdmin() {
+		if err := requireAnotherAdmin(ctx, tx.Users, "cannot delete the last admin"); err != nil {
+			return err
+		}
+	}
+
+	return tx.Users.Delete(ctx, id)
+}
+
+// requireUser loads a user that must exist
+func requireUser(ctx context.Context, users repository.UserRepository, id string) (*domain.User, error) {
+	user, err := users.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return nil, dto.ErrUserNotFoundError()
+	}
 	return user, nil
 }
 
-// Delete deletes a user
-func (s *UserService) Delete(ctx context.Context, id, currentUserID string) error {
-	// Cannot delete self
-	if id == currentUserID {
-		return dto.ErrForbiddenError("cannot delete your own account")
-	}
-
-	user, err := s.userRepo.GetByID(ctx, id)
+// requireAnotherAdmin returns a forbidden error unless at least two admins exist
+func requireAnotherAdmin(ctx context.Context, users repository.UserRepository, message string) error {
+	count, err := users.CountByRole(ctx, domain.RoleAdmin)
 	if err != nil {
-		return dto.ErrInternalErrorWithMessage("failed to get user")
+		return err
 	}
-	if user == nil {
-		return dto.ErrNotFoundError("user")
+	if count <= 1 {
+		return dto.ErrForbiddenError(message)
 	}
-
-	// Cannot delete last admin
-	if user.Role == domain.RoleAdmin {
-		count, err := s.userRepo.CountByRole(ctx, domain.RoleAdmin)
-		if err != nil {
-			return dto.ErrInternalErrorWithMessage("failed to count admins")
-		}
-		if count <= 1 {
-			return dto.ErrForbiddenError("cannot delete the last admin")
-		}
-	}
-
-	if err := s.userRepo.Delete(ctx, id); err != nil {
-		return dto.ErrInternalErrorWithMessage("failed to delete user")
-	}
-
 	return nil
-}
-
-// GetByID retrieves a user by ID
-func (s *UserService) GetByID(ctx context.Context, id string) (*domain.User, error) {
-	user, err := s.userRepo.GetByID(ctx, id)
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to get user")
-	}
-	if user == nil {
-		return nil, dto.ErrNotFoundError("user")
-	}
-	return user, nil
-}
-
-// List lists all users with optional filtering and pagination
-func (s *UserService) List(ctx context.Context, role *domain.Role, search string, page, limit int) ([]*domain.User, int, error) {
-	if page < 1 {
-		page = 1
-	}
-	if limit < 1 || limit > 100 {
-		limit = 20
-	}
-
-	offset := (page - 1) * limit
-
-	users, total, err := s.userRepo.GetAll(ctx, role, search, limit, offset)
-	if err != nil {
-		return nil, 0, dto.ErrInternalErrorWithMessage("failed to list users")
-	}
-
-	return users, total, nil
-}
-
-// UpdateBalance updates a user's vacation balance
-func (s *UserService) UpdateBalance(ctx context.Context, id string, balance int) (*domain.User, error) {
-	user, err := s.userRepo.GetByID(ctx, id)
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to get user")
-	}
-	if user == nil {
-		return nil, dto.ErrNotFoundError("user")
-	}
-
-	if balance < 0 {
-		return nil, dto.ErrValidationError("vacation balance cannot be negative")
-	}
-
-	if err := s.userRepo.UpdateVacationBalance(ctx, id, balance); err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to update vacation balance")
-	}
-
-	user.VacationBalance = balance
-	return user, nil
-}
-
-// ResetAllBalances resets all employee vacation balances to the specified default value
-func (s *UserService) ResetAllBalances(ctx context.Context, defaultDays int) (int, error) {
-	if defaultDays < 0 {
-		return 0, dto.ErrValidationError("default vacation days cannot be negative")
-	}
-
-	count, err := s.userRepo.UpdateAllBalances(ctx, defaultDays)
-	if err != nil {
-		return 0, dto.ErrInternalErrorWithMessage("failed to reset vacation balances")
-	}
-
-	return int(count), nil
 }

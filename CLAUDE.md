@@ -138,7 +138,11 @@ DB → Repositories (user, vacation, settings)
 - `/api/auth/*`, `/api/vacation/*`, `/api/settings/*` — Authenticated (AuthMiddleware)
 - `/api/admin/*` — Authenticated + admin role (AuthMiddleware + AdminMiddleware)
 
-**Error handling**: Centralized `AppError` type in `internal/dto/errors.go` with HTTP status, error code constants, and structured JSON response. Handlers check for `AppError` to return appropriate status codes.
+**Error handling**: Services return `*dto.AppError` (`internal/dto/errors.go`: code, message, HTTP status) for broken business rules and pass unexpected errors on unchanged. Handlers hand every service error to `respondError` (`internal/handler/respond.go`), which logs unexpected ones and answers 500.
+
+**Transactions**: Work that reads and then writes runs in `Transactor.WithinTx`, which hands out repositories bound to the transaction. The database has one connection, so using any other repository inside the function deadlocks. Write transaction bodies as plain functions (`approveRequest(ctx, tx, ...)`), not service methods, so that the service's own repositories are out of reach.
+
+**Vacation balance**: `users.vacation_balance` is the number of days left, not a yearly allowance. Approval deducts the days in the same transaction that changes the status; pending requests reserve nothing. Reviewed requests cannot be cancelled or reviewed again. `Review`, `DeletePending` and `DeductVacationBalance` check their precondition in SQL. Test these rules against `testutil.SetupTestDB`, not mocks.
 
 **Email sends** are non-blocking — handlers dispatch emails via goroutines.
 
@@ -218,6 +222,7 @@ Email (optional):
 
 Server:
 - `PORT` (default: 3000), `ENV`, `APP_URL`
+- `TZ` (default: UTC in Docker) — decides which day is "today" when a request is checked for past dates
 
 Database:
 - `DB_PATH` (default: ./data/vacaytracker.db)

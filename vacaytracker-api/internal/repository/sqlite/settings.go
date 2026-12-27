@@ -11,11 +11,11 @@ import (
 
 // SettingsRepository handles settings database operations
 type SettingsRepository struct {
-	db *DB
+	db querier
 }
 
 // NewSettingsRepository creates a new SettingsRepository
-func NewSettingsRepository(db *DB) *SettingsRepository {
+func NewSettingsRepository(db querier) *SettingsRepository {
 	return &SettingsRepository{db: db}
 }
 
@@ -29,7 +29,7 @@ func (r *SettingsRepository) Get(ctx context.Context) (*domain.Settings, error) 
 
 	var settings domain.Settings
 	var weekendPolicyJSON, newsletterJSON string
-	var updatedAt string
+	var updatedAt timestamp
 
 	err := r.db.QueryRowContext(ctx, query).Scan(
 		&settings.ID,
@@ -50,7 +50,7 @@ func (r *SettingsRepository) Get(ctx context.Context) (*domain.Settings, error) 
 
 	settings.WeekendPolicy, _ = domain.ParseWeekendPolicy(weekendPolicyJSON)
 	settings.Newsletter, _ = domain.ParseNewsletterConfig(newsletterJSON)
-	settings.UpdatedAt, _ = time.Parse(time.RFC3339, updatedAt)
+	settings.UpdatedAt = updatedAt.Time
 
 	return &settings, nil
 }

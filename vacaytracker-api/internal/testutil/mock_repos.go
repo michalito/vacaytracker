@@ -2,7 +2,6 @@ package testutil
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	"vacaytracker-api/internal/domain"
@@ -12,23 +11,23 @@ import (
 // MockUserRepository is a mock implementation of repository.UserRepository.
 // Set function fields to customize behavior per test.
 type MockUserRepository struct {
-	CreateFn                func(ctx context.Context, user *domain.User) error
-	GetByIDFn               func(ctx context.Context, id string) (*domain.User, error)
-	GetByEmailFn            func(ctx context.Context, email string) (*domain.User, error)
-	GetAllFn                func(ctx context.Context, role *domain.Role, search string, limit, offset int) ([]*domain.User, int, error)
-	GetByRoleFn             func(ctx context.Context, role domain.Role) ([]*domain.User, error)
-	CountByRoleFn           func(ctx context.Context, role domain.Role) (int, error)
-	UpdateFn                func(ctx context.Context, user *domain.User) error
-	UpdatePasswordFn        func(ctx context.Context, id, passwordHash string) error
-	UpdateEmailPreferencesFn func(ctx context.Context, id string, prefs domain.EmailPreferences) error
-	UpdateVacationBalanceFn  func(ctx context.Context, id string, balance int) error
-	UpdateVacationBalanceTxFn func(ctx context.Context, tx *sql.Tx, id string, balance int) error
-	DeleteFn                func(ctx context.Context, id string) error
-	EmailExistsFn           func(ctx context.Context, email string) (bool, error)
-	EmailExistsExcludingFn  func(ctx context.Context, email, excludeID string) (bool, error)
+	CreateFn                  func(ctx context.Context, user *domain.User) error
+	GetByIDFn                 func(ctx context.Context, id string) (*domain.User, error)
+	GetByEmailFn              func(ctx context.Context, email string) (*domain.User, error)
+	GetAllFn                  func(ctx context.Context, role *domain.Role, search string, limit, offset int) ([]*domain.User, int, error)
+	GetByRoleFn               func(ctx context.Context, role domain.Role) ([]*domain.User, error)
+	CountByRoleFn             func(ctx context.Context, role domain.Role) (int, error)
+	UpdateProfileFn           func(ctx context.Context, user *domain.User) error
+	UpdatePasswordFn          func(ctx context.Context, id, passwordHash string) error
+	UpdateEmailPreferencesFn  func(ctx context.Context, id string, prefs domain.EmailPreferences) error
+	UpdateVacationBalanceFn   func(ctx context.Context, id string, balance int) error
+	DeductVacationBalanceFn   func(ctx context.Context, id string, days int) error
+	DeleteFn                  func(ctx context.Context, id string) error
+	EmailExistsFn             func(ctx context.Context, email string) (bool, error)
+	EmailExistsExcludingFn    func(ctx context.Context, email, excludeID string) (bool, error)
 	GetNewsletterRecipientsFn func(ctx context.Context) ([]*domain.User, error)
-	GetLowBalanceUsersFn    func(ctx context.Context, threshold int) ([]*domain.User, error)
-	UpdateAllBalancesFn     func(ctx context.Context, balance int) (int64, error)
+	GetLowBalanceUsersFn      func(ctx context.Context, threshold int) ([]*domain.User, error)
+	UpdateAllBalancesFn       func(ctx context.Context, balance int) (int64, error)
 }
 
 func (m *MockUserRepository) Create(ctx context.Context, user *domain.User) error {
@@ -73,9 +72,9 @@ func (m *MockUserRepository) CountByRole(ctx context.Context, role domain.Role) 
 	return 0, nil
 }
 
-func (m *MockUserRepository) Update(ctx context.Context, user *domain.User) error {
-	if m.UpdateFn != nil {
-		return m.UpdateFn(ctx, user)
+func (m *MockUserRepository) UpdateProfile(ctx context.Context, user *domain.User) error {
+	if m.UpdateProfileFn != nil {
+		return m.UpdateProfileFn(ctx, user)
 	}
 	return nil
 }
@@ -101,9 +100,9 @@ func (m *MockUserRepository) UpdateVacationBalance(ctx context.Context, id strin
 	return nil
 }
 
-func (m *MockUserRepository) UpdateVacationBalanceTx(ctx context.Context, tx *sql.Tx, id string, balance int) error {
-	if m.UpdateVacationBalanceTxFn != nil {
-		return m.UpdateVacationBalanceTxFn(ctx, tx, id, balance)
+func (m *MockUserRepository) DeductVacationBalance(ctx context.Context, id string, days int) error {
+	if m.DeductVacationBalanceFn != nil {
+		return m.DeductVacationBalanceFn(ctx, id, days)
 	}
 	return nil
 }
@@ -152,29 +151,20 @@ func (m *MockUserRepository) UpdateAllBalances(ctx context.Context, balance int)
 
 // MockVacationRepository is a mock implementation of repository.VacationRepository.
 type MockVacationRepository struct {
-	CreateFn        func(ctx context.Context, req *domain.VacationRequest) error
-	CreateTxFn      func(ctx context.Context, tx *sql.Tx, req *domain.VacationRequest) error
-	GetByIDFn       func(ctx context.Context, id string) (*domain.VacationRequest, error)
-	ListByUserFn    func(ctx context.Context, userID string, status *domain.VacationStatus, year *int) ([]*domain.VacationRequest, error)
-	ListPendingFn   func(ctx context.Context) ([]*domain.VacationRequest, error)
-	ListTeamFn      func(ctx context.Context, month, year int) ([]*domain.TeamVacation, error)
-	UpdateStatusFn  func(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error
-	UpdateStatusTxFn func(ctx context.Context, tx *sql.Tx, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error
-	DeleteFn        func(ctx context.Context, id string) error
-	HasOverlapFn    func(ctx context.Context, userID, startDate, endDate string) (bool, error)
+	CreateFn          func(ctx context.Context, req *domain.VacationRequest) error
+	GetByIDFn         func(ctx context.Context, id string) (*domain.VacationRequest, error)
+	ListByUserFn      func(ctx context.Context, userID string, status *domain.VacationStatus, year *int) ([]*domain.VacationRequest, error)
+	ListPendingFn     func(ctx context.Context) ([]*domain.VacationRequest, error)
+	ListTeamFn        func(ctx context.Context, month, year int) ([]*domain.TeamVacation, error)
+	ReviewFn          func(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error
+	DeletePendingFn   func(ctx context.Context, id string) error
+	HasOverlapFn      func(ctx context.Context, userID, startDate, endDate string) (bool, error)
 	GetMonthlyStatsFn func(ctx context.Context, year, month int) (*repository.MonthlyStats, error)
 }
 
 func (m *MockVacationRepository) Create(ctx context.Context, req *domain.VacationRequest) error {
 	if m.CreateFn != nil {
 		return m.CreateFn(ctx, req)
-	}
-	return nil
-}
-
-func (m *MockVacationRepository) CreateTx(ctx context.Context, tx *sql.Tx, req *domain.VacationRequest) error {
-	if m.CreateTxFn != nil {
-		return m.CreateTxFn(ctx, tx, req)
 	}
 	return nil
 }
@@ -207,23 +197,16 @@ func (m *MockVacationRepository) ListTeam(ctx context.Context, month, year int) 
 	return nil, nil
 }
 
-func (m *MockVacationRepository) UpdateStatus(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error {
-	if m.UpdateStatusFn != nil {
-		return m.UpdateStatusFn(ctx, id, status, reviewedBy, rejectionReason)
+func (m *MockVacationRepository) Review(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error {
+	if m.ReviewFn != nil {
+		return m.ReviewFn(ctx, id, status, reviewedBy, rejectionReason)
 	}
 	return nil
 }
 
-func (m *MockVacationRepository) UpdateStatusTx(ctx context.Context, tx *sql.Tx, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error {
-	if m.UpdateStatusTxFn != nil {
-		return m.UpdateStatusTxFn(ctx, tx, id, status, reviewedBy, rejectionReason)
-	}
-	return nil
-}
-
-func (m *MockVacationRepository) Delete(ctx context.Context, id string) error {
-	if m.DeleteFn != nil {
-		return m.DeleteFn(ctx, id)
+func (m *MockVacationRepository) DeletePending(ctx context.Context, id string) error {
+	if m.DeletePendingFn != nil {
+		return m.DeletePendingFn(ctx, id)
 	}
 	return nil
 }
@@ -244,8 +227,8 @@ func (m *MockVacationRepository) GetMonthlyStats(ctx context.Context, year, mont
 
 // MockSettingsRepository is a mock implementation of repository.SettingsRepository.
 type MockSettingsRepository struct {
-	GetFn                    func(ctx context.Context) (*domain.Settings, error)
-	UpdateFn                 func(ctx context.Context, settings *domain.Settings) error
+	GetFn                      func(ctx context.Context) (*domain.Settings, error)
+	UpdateFn                   func(ctx context.Context, settings *domain.Settings) error
 	UpdateLastNewsletterSentFn func(ctx context.Context, sentAt time.Time) error
 }
 
@@ -271,15 +254,13 @@ func (m *MockSettingsRepository) UpdateLastNewsletterSent(ctx context.Context, s
 	return nil
 }
 
-// MockTransactor is a mock implementation of repository.Transactor.
+// MockTransactor is a mock implementation of repository.Transactor that runs the unit of
+// work directly on the given repositories, without any transaction semantics. Test anything
+// that depends on atomicity or rollback against SetupTestDB instead.
 type MockTransactor struct {
-	TransactionFn func(fn func(tx *sql.Tx) error) error
+	Repos repository.Repositories
 }
 
-func (m *MockTransactor) Transaction(fn func(tx *sql.Tx) error) error {
-	if m.TransactionFn != nil {
-		return m.TransactionFn(fn)
-	}
-	// Default: execute the function with a nil tx (for simple tests)
-	return fn(nil)
+func (m *MockTransactor) WithinTx(_ context.Context, fn func(tx repository.Repositories) error) error {
+	return fn(m.Repos)
 }

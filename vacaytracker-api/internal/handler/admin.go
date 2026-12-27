@@ -23,7 +23,6 @@ type AdminHandler struct {
 	userService       *service.UserService
 	userRepo          repository.UserRepository
 	vacationService   *service.VacationService
-	vacationRepo      repository.VacationRepository
 	settingsRepo      repository.SettingsRepository
 	emailService      *service.EmailService
 	newsletterService *service.NewsletterService
@@ -35,7 +34,6 @@ func NewAdminHandler(
 	userService *service.UserService,
 	userRepo repository.UserRepository,
 	vacationService *service.VacationService,
-	vacationRepo repository.VacationRepository,
 	settingsRepo repository.SettingsRepository,
 	emailService *service.EmailService,
 	newsletterService *service.NewsletterService,
@@ -45,7 +43,6 @@ func NewAdminHandler(
 		userService:       userService,
 		userRepo:          userRepo,
 		vacationService:   vacationService,
-		vacationRepo:      vacationRepo,
 		settingsRepo:      settingsRepo,
 		emailService:      emailService,
 		newsletterService: newsletterService,
@@ -91,14 +88,7 @@ func (h *AdminHandler) ListUsers(c *gin.Context) {
 
 	users, total, err := h.userService.List(c.Request.Context(), role, search, page, limit)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to list users",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -127,10 +117,7 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 	var req dto.CreateUserRequest
 
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid request body: " + err.Error(),
-		})
+		respondInvalidBody(c, err)
 		return
 	}
 
@@ -139,14 +126,7 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 
 	user, err := h.userService.Create(c.Request.Context(), req)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to create user",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -163,14 +143,7 @@ func (h *AdminHandler) GetUser(c *gin.Context) {
 
 	user, err := h.userService.GetByID(c.Request.Context(), userID)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to get user",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -185,23 +158,13 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 
 	var req dto.UpdateUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid request body: " + err.Error(),
-		})
+		respondInvalidBody(c, err)
 		return
 	}
 
 	user, err := h.userService.Update(c.Request.Context(), userID, req, currentUserID)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to update user",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -216,14 +179,7 @@ func (h *AdminHandler) DeleteUser(c *gin.Context) {
 
 	err := h.userService.Delete(c.Request.Context(), userID, currentUserID)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to delete user",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -239,23 +195,13 @@ func (h *AdminHandler) UpdateBalance(c *gin.Context) {
 
 	var req dto.UpdateVacationBalanceRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid request body: " + err.Error(),
-		})
+		respondInvalidBody(c, err)
 		return
 	}
 
-	user, err := h.userService.UpdateBalance(c.Request.Context(), userID, req.VacationBalance)
+	user, err := h.userService.UpdateBalance(c.Request.Context(), userID, *req.VacationBalance)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to update balance",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -271,14 +217,7 @@ func (h *AdminHandler) UpdateBalance(c *gin.Context) {
 func (h *AdminHandler) ListPending(c *gin.Context) {
 	requests, err := h.vacationService.ListPending(c.Request.Context())
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to list pending requests",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -302,10 +241,7 @@ func (h *AdminHandler) Review(c *gin.Context) {
 
 	var req dto.ReviewVacationRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid request body: " + err.Error(),
-		})
+		respondInvalidBody(c, err)
 		return
 	}
 
@@ -330,14 +266,7 @@ func (h *AdminHandler) Review(c *gin.Context) {
 	}
 
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to review request",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -377,24 +306,14 @@ func (h *AdminHandler) ResetBalances(c *gin.Context) {
 	// Get settings to determine default vacation days
 	settings, err := h.settingsRepo.Get(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-			Code:    dto.ErrInternal,
-			Message: "Failed to get settings",
-		})
+		respondError(c, err)
 		return
 	}
 
 	// Reset all balances
 	count, err := h.userService.ResetAllBalances(c.Request.Context(), settings.DefaultVacationDays)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to reset balances",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -415,10 +334,7 @@ func (h *AdminHandler) ResetBalances(c *gin.Context) {
 func (h *AdminHandler) GetSettings(c *gin.Context) {
 	settings, err := h.settingsRepo.Get(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-			Code:    dto.ErrInternal,
-			Message: "Failed to get settings",
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -430,20 +346,14 @@ func (h *AdminHandler) GetSettings(c *gin.Context) {
 func (h *AdminHandler) UpdateSettings(c *gin.Context) {
 	var req dto.UpdateSettingsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid request body: " + err.Error(),
-		})
+		respondInvalidBody(c, err)
 		return
 	}
 
 	// Get current settings
 	settings, err := h.settingsRepo.Get(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-			Code:    dto.ErrInternal,
-			Message: "Failed to get settings",
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -479,15 +389,16 @@ func (h *AdminHandler) UpdateSettings(c *gin.Context) {
 
 	// Save settings
 	if err := h.settingsRepo.Update(c.Request.Context(), settings); err != nil {
-		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-			Code:    dto.ErrInternal,
-			Message: "Failed to update settings",
-		})
+		respondError(c, err)
 		return
 	}
 
 	// Fetch updated settings
-	settings, _ = h.settingsRepo.Get(c.Request.Context())
+	settings, err = h.settingsRepo.Get(c.Request.Context())
+	if err != nil {
+		respondError(c, err)
+		return
+	}
 
 	c.JSON(http.StatusOK, dto.ToSettingsResponse(settings))
 }
@@ -539,10 +450,7 @@ func (h *AdminHandler) PreviewNewsletter(c *gin.Context) {
 func (h *AdminHandler) SendTestEmail(c *gin.Context) {
 	var req dto.TestEmailRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid request: " + err.Error(),
-		})
+		respondInvalidBody(c, err)
 		return
 	}
 
@@ -550,10 +458,7 @@ func (h *AdminHandler) SendTestEmail(c *gin.Context) {
 	userID := middleware.GetUserID(c)
 	admin, err := h.userRepo.GetByID(c.Request.Context(), userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-			Code:    dto.ErrInternal,
-			Message: "Failed to get user: " + err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
@@ -651,10 +556,7 @@ func (h *AdminHandler) SendTestEmail(c *gin.Context) {
 func (h *AdminHandler) PreviewEmail(c *gin.Context) {
 	var req dto.PreviewEmailRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid request: " + err.Error(),
-		})
+		respondInvalidBody(c, err)
 		return
 	}
 
@@ -662,10 +564,7 @@ func (h *AdminHandler) PreviewEmail(c *gin.Context) {
 	userID := middleware.GetUserID(c)
 	admin, err := h.userRepo.GetByID(c.Request.Context(), userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-			Code:    dto.ErrInternal,
-			Message: "Failed to get user: " + err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 

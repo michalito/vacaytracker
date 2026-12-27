@@ -8,6 +8,7 @@ services:
       - "3001:3000"  # Random host port -> container 3000
     environment:
       - PORT=3000
+      - TZ=${TZ:-UTC}  # decides which day is "today" for new requests
       - ENV=production
       - DB_PATH=/app/data/vacaytracker.db
       - JWT_SECRET=${JWT_SECRET}

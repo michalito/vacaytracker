@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -122,7 +123,7 @@ func (db *DB) executeMigration(dir, filename, version string) error {
 	}
 
 	// Execute migration within a transaction
-	return db.Transaction(func(tx *sql.Tx) error {
+	return db.transaction(context.Background(), func(tx *sql.Tx) error {
 		// Execute the migration SQL
 		if _, err := tx.Exec(string(content)); err != nil {
 			return fmt.Errorf("failed to execute migration SQL: %w", err)

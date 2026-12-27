@@ -2,8 +2,6 @@ package sqlite_test
 
 import (
 	"context"
-	"database/sql"
-	"fmt"
 	"testing"
 	"time"
 
@@ -39,7 +37,7 @@ func intPtr(i int) *int { return &i }
 func statusPtr(s domain.VacationStatus) *domain.VacationStatus { return &s }
 
 // ---------------------------------------------------------------------------
-// 1. Create & GetByID
+// Create & GetByID
 // ---------------------------------------------------------------------------
 
 func TestVacationCreate_AndGetByID(t *testing.T) {
@@ -65,14 +63,12 @@ func TestVacationCreate_AndGetByID(t *testing.T) {
 	assert.Nil(t, req.ReviewedBy)
 	assert.Nil(t, req.ReviewedAt)
 	assert.Nil(t, req.RejectionReason)
-	// CreatedAt/UpdatedAt are set by the DB via datetime('now') DEFAULT.
-	// The DB format may or may not match time.RFC3339 depending on the SQLite
-	// driver, so we only assert they were populated if the parse succeeded.
-	// The important assertion is that GetByID returned a fully-populated struct.
+	assert.WithinDuration(t, time.Now(), req.CreatedAt, time.Minute)
+	assert.WithinDuration(t, time.Now(), req.UpdatedAt, time.Minute)
 }
 
 // ---------------------------------------------------------------------------
-// 2. Create with reason
+// Create with reason
 // ---------------------------------------------------------------------------
 
 func TestVacationCreate_WithReason(t *testing.T) {
@@ -101,7 +97,7 @@ func TestVacationCreate_WithReason(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. GetByID not found
+// GetByID not found
 // ---------------------------------------------------------------------------
 
 func TestVacationGetByID_NotFound(t *testing.T) {
@@ -114,38 +110,7 @@ func TestVacationGetByID_NotFound(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 4. CreateTx
-// ---------------------------------------------------------------------------
-
-func TestVacationCreateTx(t *testing.T) {
-	db, userRepo, vacRepo := setupRepos(t)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, userRepo, "user1", "bob@test.com", "Bob Jones", domain.RoleEmployee, 20)
-
-	err := db.Transaction(func(tx *sql.Tx) error {
-		vac := &domain.VacationRequest{
-			ID:        "vac-tx1",
-			UserID:    "user1",
-			StartDate: "2027-08-10",
-			EndDate:   "2027-08-14",
-			TotalDays: 5,
-			Status:    domain.StatusPending,
-		}
-		return vacRepo.CreateTx(ctx, tx, vac)
-	})
-	require.NoError(t, err)
-
-	got, err := vacRepo.GetByID(ctx, "vac-tx1")
-	require.NoError(t, err)
-	require.NotNil(t, got)
-	assert.Equal(t, "vac-tx1", got.ID)
-	assert.Equal(t, "Bob Jones", got.UserName)
-	assert.Equal(t, "bob@test.com", got.UserEmail)
-}
-
-// ---------------------------------------------------------------------------
-// 5. ListByUser no filters
+// ListByUser no filters
 // ---------------------------------------------------------------------------
 
 func TestVacationListByUser_NoFilters(t *testing.T) {
@@ -178,7 +143,7 @@ func TestVacationListByUser_NoFilters(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 6. ListByUser filter by status
+// ListByUser filter by status
 // ---------------------------------------------------------------------------
 
 func TestVacationListByUser_FilterByStatus(t *testing.T) {
@@ -201,7 +166,7 @@ func TestVacationListByUser_FilterByStatus(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 7. ListByUser filter by year
+// ListByUser filter by year
 // ---------------------------------------------------------------------------
 
 func TestVacationListByUser_FilterByYear(t *testing.T) {
@@ -220,7 +185,7 @@ func TestVacationListByUser_FilterByYear(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 8. ListByUser both filters
+// ListByUser both filters
 // ---------------------------------------------------------------------------
 
 func TestVacationListByUser_BothFilters(t *testing.T) {
@@ -240,7 +205,7 @@ func TestVacationListByUser_BothFilters(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 9. ListByUser empty result
+// ListByUser empty result
 // ---------------------------------------------------------------------------
 
 func TestVacationListByUser_Empty(t *testing.T) {
@@ -255,7 +220,7 @@ func TestVacationListByUser_Empty(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 10. ListPending
+// ListPending
 // ---------------------------------------------------------------------------
 
 func TestVacationListPending(t *testing.T) {
@@ -277,7 +242,7 @@ func TestVacationListPending(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 11. ListPending excludes approved/rejected
+// ListPending excludes approved/rejected
 // ---------------------------------------------------------------------------
 
 func TestVacationListPending_ExcludesNonPending(t *testing.T) {
@@ -298,7 +263,7 @@ func TestVacationListPending_ExcludesNonPending(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 12. ListTeam
+// ListTeam
 // ---------------------------------------------------------------------------
 
 func TestVacationListTeam(t *testing.T) {
@@ -325,7 +290,7 @@ func TestVacationListTeam(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 13. ListTeam cross-month spanning
+// ListTeam cross-month spanning
 // ---------------------------------------------------------------------------
 
 func TestVacationListTeam_CrossMonthSpanning(t *testing.T) {
@@ -351,7 +316,7 @@ func TestVacationListTeam_CrossMonthSpanning(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 14. ListTeam excludes non-approved
+// ListTeam excludes non-approved
 // ---------------------------------------------------------------------------
 
 func TestVacationListTeam_ExcludesNonApproved(t *testing.T) {
@@ -371,10 +336,10 @@ func TestVacationListTeam_ExcludesNonApproved(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 15. UpdateStatus to approved
+// Review: approve
 // ---------------------------------------------------------------------------
 
-func TestVacationUpdateStatus_Approved(t *testing.T) {
+func TestVacationReview_Approved(t *testing.T) {
 	_, userRepo, vacRepo := setupRepos(t)
 	ctx := context.Background()
 
@@ -383,7 +348,7 @@ func TestVacationUpdateStatus_Approved(t *testing.T) {
 	testutil.CreateTestVacation(t, vacRepo, "vac1", "user1", "2027-06-01", "2027-06-05", 5, domain.StatusPending)
 
 	before := time.Now().UTC().Add(-time.Second)
-	err := vacRepo.UpdateStatus(ctx, "vac1", domain.StatusApproved, "admin1", nil)
+	err := vacRepo.Review(ctx, "vac1", domain.StatusApproved, "admin1", nil)
 	require.NoError(t, err)
 	after := time.Now().UTC().Add(time.Second)
 
@@ -403,10 +368,10 @@ func TestVacationUpdateStatus_Approved(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 16. UpdateStatus to rejected with reason
+// Review: reject with reason
 // ---------------------------------------------------------------------------
 
-func TestVacationUpdateStatus_RejectedWithReason(t *testing.T) {
+func TestVacationReview_RejectedWithReason(t *testing.T) {
 	_, userRepo, vacRepo := setupRepos(t)
 	ctx := context.Background()
 
@@ -415,7 +380,7 @@ func TestVacationUpdateStatus_RejectedWithReason(t *testing.T) {
 	testutil.CreateTestVacation(t, vacRepo, "vac1", "user1", "2027-06-01", "2027-06-05", 5, domain.StatusPending)
 
 	reason := "Team coverage insufficient"
-	err := vacRepo.UpdateStatus(ctx, "vac1", domain.StatusRejected, "admin1", &reason)
+	err := vacRepo.Review(ctx, "vac1", domain.StatusRejected, "admin1", &reason)
 	require.NoError(t, err)
 
 	got, err := vacRepo.GetByID(ctx, "vac1")
@@ -431,50 +396,10 @@ func TestVacationUpdateStatus_RejectedWithReason(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 17. UpdateStatusTx
+// Delete
 // ---------------------------------------------------------------------------
 
-func TestVacationUpdateStatusTx(t *testing.T) {
-	db, userRepo, vacRepo := setupRepos(t)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, userRepo, "user1", "u@test.com", "User", domain.RoleEmployee, 25)
-	testutil.CreateTestUser(t, userRepo, "admin1", "admin@test.com", "Admin", domain.RoleAdmin, 25)
-	testutil.CreateTestVacation(t, vacRepo, "vac-tx", "user1", "2027-09-01", "2027-09-05", 5, domain.StatusPending)
-
-	err := db.Transaction(func(tx *sql.Tx) error {
-		return vacRepo.UpdateStatusTx(ctx, tx, "vac-tx", domain.StatusApproved, "admin1", nil)
-	})
-	require.NoError(t, err)
-
-	got, err := vacRepo.GetByID(ctx, "vac-tx")
-	require.NoError(t, err)
-	require.NotNil(t, got)
-
-	assert.Equal(t, domain.StatusApproved, got.Status)
-	require.NotNil(t, got.ReviewedBy)
-	assert.Equal(t, "admin1", *got.ReviewedBy)
-	require.NotNil(t, got.ReviewedAt)
-}
-
-// ---------------------------------------------------------------------------
-// 18. UpdateStatus non-existent
-// ---------------------------------------------------------------------------
-
-func TestVacationUpdateStatus_NonExistent(t *testing.T) {
-	_, _, vacRepo := setupRepos(t)
-	ctx := context.Background()
-
-	err := vacRepo.UpdateStatus(ctx, "nonexistent", domain.StatusApproved, "admin1", nil)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "vacation request not found")
-}
-
-// ---------------------------------------------------------------------------
-// 19. Delete
-// ---------------------------------------------------------------------------
-
-func TestVacationDelete(t *testing.T) {
+func TestVacationDeletePending(t *testing.T) {
 	_, userRepo, vacRepo := setupRepos(t)
 	ctx := context.Background()
 
@@ -487,7 +412,7 @@ func TestVacationDelete(t *testing.T) {
 	require.NotNil(t, got)
 
 	// Delete
-	err = vacRepo.Delete(ctx, "vac-del")
+	err = vacRepo.DeletePending(ctx, "vac-del")
 	require.NoError(t, err)
 
 	// Verify it's gone
@@ -497,20 +422,42 @@ func TestVacationDelete(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 20. Delete non-existent
+// Guarded writes: only pending requests can be reviewed or deleted
 // ---------------------------------------------------------------------------
 
-func TestVacationDelete_NonExistent(t *testing.T) {
-	_, _, vacRepo := setupRepos(t)
-	ctx := context.Background()
+func TestVacationGuardedWrites_RequirePendingRequest(t *testing.T) {
+	for _, status := range []domain.VacationStatus{domain.StatusApproved, domain.StatusRejected} {
+		t.Run(string(status), func(t *testing.T) {
+			_, userRepo, vacRepo := setupRepos(t)
+			ctx := context.Background()
 
-	err := vacRepo.Delete(ctx, "nonexistent")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "vacation request not found")
+			testutil.CreateTestUser(t, userRepo, "user1", "u@test.com", "User", domain.RoleEmployee, 25)
+			testutil.CreateTestUser(t, userRepo, "admin1", "admin@test.com", "Admin", domain.RoleAdmin, 25)
+			testutil.CreateTestVacation(t, vacRepo, "vac1", "user1", "2027-06-01", "2027-06-05", 5, status)
+
+			assert.ErrorIs(t, vacRepo.Review(ctx, "vac1", domain.StatusApproved, "admin1", nil), repository.ErrNotPending)
+			assert.ErrorIs(t, vacRepo.Review(ctx, "vac1", domain.StatusRejected, "admin1", nil), repository.ErrNotPending)
+			assert.ErrorIs(t, vacRepo.DeletePending(ctx, "vac1"), repository.ErrNotPending)
+
+			got, err := vacRepo.GetByID(ctx, "vac1")
+			require.NoError(t, err)
+			require.NotNil(t, got)
+			assert.Equal(t, status, got.Status)
+			assert.Nil(t, got.ReviewedBy)
+		})
+	}
+
+	t.Run("missing", func(t *testing.T) {
+		_, _, vacRepo := setupRepos(t)
+		ctx := context.Background()
+
+		assert.ErrorIs(t, vacRepo.Review(ctx, "nonexistent", domain.StatusApproved, "admin1", nil), repository.ErrNotPending)
+		assert.ErrorIs(t, vacRepo.DeletePending(ctx, "nonexistent"), repository.ErrNotPending)
+	})
 }
 
 // ---------------------------------------------------------------------------
-// 21. HasOverlap true
+// HasOverlap true
 // ---------------------------------------------------------------------------
 
 func TestVacationHasOverlap_True(t *testing.T) {
@@ -527,7 +474,7 @@ func TestVacationHasOverlap_True(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 22. HasOverlap false
+// HasOverlap false
 // ---------------------------------------------------------------------------
 
 func TestVacationHasOverlap_False(t *testing.T) {
@@ -544,7 +491,7 @@ func TestVacationHasOverlap_False(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 23. HasOverlap excludes rejected
+// HasOverlap excludes rejected
 // ---------------------------------------------------------------------------
 
 func TestVacationHasOverlap_ExcludesRejected(t *testing.T) {
@@ -561,7 +508,7 @@ func TestVacationHasOverlap_ExcludesRejected(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 24. HasOverlap various overlap patterns
+// HasOverlap various overlap patterns
 // ---------------------------------------------------------------------------
 
 func TestVacationHasOverlap_VariousPatterns(t *testing.T) {
@@ -573,9 +520,9 @@ func TestVacationHasOverlap_VariousPatterns(t *testing.T) {
 	testutil.CreateTestVacation(t, vacRepo, "v1", "user1", "2027-06-10", "2027-06-20", 9, domain.StatusPending)
 
 	tests := []struct {
-		name      string
-		start     string
-		end       string
+		name        string
+		start       string
+		end         string
 		wantOverlap bool
 	}{
 		{
@@ -693,7 +640,7 @@ func TestVacationHasOverlap_DifferentUser(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// 25. GetMonthlyStats
+// GetMonthlyStats
 // ---------------------------------------------------------------------------
 
 func TestVacationGetMonthlyStats(t *testing.T) {
@@ -824,83 +771,6 @@ func TestVacationListTeam_FieldValues(t *testing.T) {
 	assert.Equal(t, "2027-06-10", tv.StartDate)
 	assert.Equal(t, "2027-06-15", tv.EndDate)
 	assert.Equal(t, 5, tv.TotalDays)
-}
-
-// ---------------------------------------------------------------------------
-// Additional: UpdateStatusTx with rejection reason
-// ---------------------------------------------------------------------------
-
-func TestVacationUpdateStatusTx_RejectedWithReason(t *testing.T) {
-	db, userRepo, vacRepo := setupRepos(t)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, userRepo, "user1", "u@test.com", "User", domain.RoleEmployee, 25)
-	testutil.CreateTestUser(t, userRepo, "admin1", "admin@test.com", "Admin", domain.RoleAdmin, 25)
-	testutil.CreateTestVacation(t, vacRepo, "vac-txr", "user1", "2027-09-10", "2027-09-15", 4, domain.StatusPending)
-
-	reason := "Budget constraints"
-	err := db.Transaction(func(tx *sql.Tx) error {
-		return vacRepo.UpdateStatusTx(ctx, tx, "vac-txr", domain.StatusRejected, "admin1", &reason)
-	})
-	require.NoError(t, err)
-
-	got, err := vacRepo.GetByID(ctx, "vac-txr")
-	require.NoError(t, err)
-	require.NotNil(t, got)
-
-	assert.Equal(t, domain.StatusRejected, got.Status)
-	require.NotNil(t, got.RejectionReason)
-	assert.Equal(t, "Budget constraints", *got.RejectionReason)
-}
-
-// ---------------------------------------------------------------------------
-// Additional: UpdateStatusTx non-existent in transaction
-// ---------------------------------------------------------------------------
-
-func TestVacationUpdateStatusTx_NonExistent(t *testing.T) {
-	db, _, vacRepo := setupRepos(t)
-	ctx := context.Background()
-
-	var txErr error
-	err := db.Transaction(func(tx *sql.Tx) error {
-		txErr = vacRepo.UpdateStatusTx(ctx, tx, "nonexistent", domain.StatusApproved, "admin1", nil)
-		return txErr
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "vacation request not found")
-}
-
-// ---------------------------------------------------------------------------
-// Additional: CreateTx rolls back on error
-// ---------------------------------------------------------------------------
-
-func TestVacationCreateTx_Rollback(t *testing.T) {
-	db, userRepo, vacRepo := setupRepos(t)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, userRepo, "user1", "u@test.com", "User", domain.RoleEmployee, 25)
-
-	// Transaction that creates a vacation and then returns an error
-	err := db.Transaction(func(tx *sql.Tx) error {
-		vac := &domain.VacationRequest{
-			ID:        "vac-rollback",
-			UserID:    "user1",
-			StartDate: "2027-10-01",
-			EndDate:   "2027-10-05",
-			TotalDays: 5,
-			Status:    domain.StatusPending,
-		}
-		if err := vacRepo.CreateTx(ctx, tx, vac); err != nil {
-			return err
-		}
-		return fmt.Errorf("simulated error to trigger rollback")
-	})
-	require.Error(t, err)
-
-	// The vacation should not have been persisted
-	got, err := vacRepo.GetByID(ctx, "vac-rollback")
-	require.NoError(t, err)
-	assert.Nil(t, got)
 }
 
 // ---------------------------------------------------------------------------

@@ -3,21 +3,25 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 
 	"vacaytracker-api/internal/domain"
+	"vacaytracker-api/internal/repository"
 )
+
+// userColumns lists the columns scanUser expects, in order
+const userColumns = "id, email, password_hash, name, role, vacation_balance, start_date, email_preferences, created_at, updated_at"
 
 // UserRepository handles user database operations
 type UserRepository struct {
-	db *DB
+	db querier
 }
 
 // NewUserRepository creates a new UserRepository
-func NewUserRepository(db *DB) *UserRepository {
+func NewUserRepository(db querier) *UserRepository {
 	return &UserRepository{db: db}
 }
 
@@ -63,30 +67,30 @@ func (r *UserRepository) Create(ctx context.Context, user *domain.User) error {
 // GetByID retrieves a user by their ID
 func (r *UserRepository) GetByID(ctx context.Context, id string) (*domain.User, error) {
 	query := `
-		SELECT id, email, password_hash, name, role, vacation_balance, start_date, email_preferences, created_at, updated_at
+		SELECT ` + userColumns + `
 		FROM users
 		WHERE id = ?
 	`
 
-	return r.scanUser(r.db.QueryRowContext(ctx, query, id))
+	return r.getOne(ctx, query, id)
 }
 
 // GetByEmail retrieves a user by their email address
 func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*domain.User, error) {
 	query := `
-		SELECT id, email, password_hash, name, role, vacation_balance, start_date, email_preferences, created_at, updated_at
+		SELECT ` + userColumns + `
 		FROM users
 		WHERE email = ?
 	`
 
-	return r.scanUser(r.db.QueryRowContext(ctx, query, email))
+	return r.getOne(ctx, query, email)
 }
 
 // GetAll retrieves all users with optional filtering and pagination
 func (r *UserRepository) GetAll(ctx context.Context, role *domain.Role, search string, limit, offset int) ([]*domain.User, int, error) {
 	// Build query with filters
 	baseQuery := "FROM users WHERE 1=1"
-	args := []interface{}{}
+	args := []any{}
 
 	if role != nil {
 		baseQuery += " AND role = ?"
@@ -108,7 +112,7 @@ func (r *UserRepository) GetAll(ctx context.Context, role *domain.Role, search s
 
 	// Get users with pagination
 	selectQuery := `
-		SELECT id, email, password_hash, name, role, vacation_balance, start_date, email_preferences, created_at, updated_at
+		SELECT ` + userColumns + `
 	` + baseQuery + " ORDER BY created_at DESC LIMIT ? OFFSET ?"
 	args = append(args, limit, offset)
 
@@ -118,7 +122,7 @@ func (r *UserRepository) GetAll(ctx context.Context, role *domain.Role, search s
 	}
 	defer rows.Close()
 
-	users, err := r.scanUsers(rows)
+	users, err := scanUsers(rows)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -129,7 +133,7 @@ func (r *UserRepository) GetAll(ctx context.Context, role *domain.Role, search s
 // GetByRole retrieves all users with a specific role
 func (r *UserRepository) GetByRole(ctx context.Context, role domain.Role) ([]*domain.User, error) {
 	query := `
-		SELECT id, email, password_hash, name, role, vacation_balance, start_date, email_preferences, created_at, updated_at
+		SELECT ` + userColumns + `
 		FROM users
 		WHERE role = ?
 		ORDER BY name ASC
@@ -141,7 +145,7 @@ func (r *UserRepository) GetByRole(ctx context.Context, role domain.Role) ([]*do
 	}
 	defer rows.Close()
 
-	return r.scanUsers(rows)
+	return scanUsers(rows)
 }
 
 // CountByRole counts users with a specific role
@@ -156,43 +160,16 @@ func (r *UserRepository) CountByRole(ctx context.Context, role domain.Role) (int
 	return count, nil
 }
 
-// Update updates an existing user
-func (r *UserRepository) Update(ctx context.Context, user *domain.User) error {
-	emailPrefsJSON, err := user.EmailPreferences.ToJSONString()
-	if err != nil {
-		return fmt.Errorf("failed to serialize email preferences: %w", err)
-	}
+// UpdateProfile saves a user's email, name, role and start date
+func (r *UserRepository) UpdateProfile(ctx context.Context, user *domain.User) error {
+	query := `UPDATE users SET email = ?, name = ?, role = ?, start_date = ? WHERE id = ?`
 
-	query := `
-		UPDATE users
-		SET email = ?, name = ?, role = ?, vacation_balance = ?, start_date = ?, email_preferences = ?
-		WHERE id = ?
-	`
-
-	result, err := r.db.ExecContext(ctx, query,
-		user.Email,
-		user.Name,
-		string(user.Role),
-		user.VacationBalance,
-		user.StartDate,
-		emailPrefsJSON,
-		user.ID,
-	)
-
+	result, err := r.db.ExecContext(ctx, query, user.Email, user.Name, string(user.Role), user.StartDate, user.ID)
 	if err != nil {
 		return fmt.Errorf("failed to update user: %w", err)
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
-
-	if rowsAffected == 0 {
-		return sql.ErrNoRows
-	}
-
-	return nil
+	return requireRow(result, sql.ErrNoRows)
 }
 
 // UpdatePassword updates a user's password hash
@@ -204,16 +181,7 @@ func (r *UserRepository) UpdatePassword(ctx context.Context, id, passwordHash st
 		return fmt.Errorf("failed to update password: %w", err)
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
-
-	if rowsAffected == 0 {
-		return sql.ErrNoRows
-	}
-
-	return nil
+	return requireRow(result, sql.ErrNoRows)
 }
 
 // UpdateEmailPreferences updates a user's email preferences
@@ -230,16 +198,7 @@ func (r *UserRepository) UpdateEmailPreferences(ctx context.Context, id string, 
 		return fmt.Errorf("failed to update email preferences: %w", err)
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
-
-	if rowsAffected == 0 {
-		return sql.ErrNoRows
-	}
-
-	return nil
+	return requireRow(result, sql.ErrNoRows)
 }
 
 // UpdateVacationBalance updates a user's vacation balance
@@ -251,37 +210,19 @@ func (r *UserRepository) UpdateVacationBalance(ctx context.Context, id string, b
 		return fmt.Errorf("failed to update vacation balance: %w", err)
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
-
-	if rowsAffected == 0 {
-		return sql.ErrNoRows
-	}
-
-	return nil
+	return requireRow(result, sql.ErrNoRows)
 }
 
-// UpdateVacationBalanceTx updates a user's vacation balance within a transaction
-func (r *UserRepository) UpdateVacationBalanceTx(ctx context.Context, tx *sql.Tx, id string, balance int) error {
-	query := `UPDATE users SET vacation_balance = ? WHERE id = ?`
+// DeductVacationBalance subtracts days from a user's vacation balance
+func (r *UserRepository) DeductVacationBalance(ctx context.Context, id string, days int) error {
+	query := `UPDATE users SET vacation_balance = vacation_balance - ? WHERE id = ? AND vacation_balance >= ?`
 
-	result, err := tx.ExecContext(ctx, query, balance, id)
+	result, err := r.db.ExecContext(ctx, query, days, id, days)
 	if err != nil {
-		return fmt.Errorf("failed to update vacation balance: %w", err)
+		return fmt.Errorf("failed to deduct vacation balance: %w", err)
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
-
-	if rowsAffected == 0 {
-		return sql.ErrNoRows
-	}
-
-	return nil
+	return requireRow(result, repository.ErrInsufficientBalance)
 }
 
 // Delete removes a user from the database
@@ -293,16 +234,7 @@ func (r *UserRepository) Delete(ctx context.Context, id string) error {
 		return fmt.Errorf("failed to delete user: %w", err)
 	}
 
-	rowsAffected, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("failed to get rows affected: %w", err)
-	}
-
-	if rowsAffected == 0 {
-		return sql.ErrNoRows
-	}
-
-	return nil
+	return requireRow(result, sql.ErrNoRows)
 }
 
 // EmailExists checks if an email address is already in use
@@ -332,7 +264,7 @@ func (r *UserRepository) EmailExistsExcluding(ctx context.Context, email, exclud
 // GetNewsletterRecipients returns users who have weeklyDigest email preference enabled
 func (r *UserRepository) GetNewsletterRecipients(ctx context.Context) ([]*domain.User, error) {
 	query := `
-		SELECT id, email, password_hash, name, role, vacation_balance, start_date, email_preferences, created_at, updated_at
+		SELECT ` + userColumns + `
 		FROM users
 		WHERE json_extract(email_preferences, '$.weeklyDigest') = 1
 		ORDER BY name ASC
@@ -344,13 +276,13 @@ func (r *UserRepository) GetNewsletterRecipients(ctx context.Context) ([]*domain
 	}
 	defer rows.Close()
 
-	return r.scanUsers(rows)
+	return scanUsers(rows)
 }
 
 // GetLowBalanceUsers returns users with vacation balance at or below the threshold
 func (r *UserRepository) GetLowBalanceUsers(ctx context.Context, threshold int) ([]*domain.User, error) {
 	query := `
-		SELECT id, email, password_hash, name, role, vacation_balance, start_date, email_preferences, created_at, updated_at
+		SELECT ` + userColumns + `
 		FROM users
 		WHERE vacation_balance <= ? AND role = 'employee'
 		ORDER BY vacation_balance ASC
@@ -362,7 +294,7 @@ func (r *UserRepository) GetLowBalanceUsers(ctx context.Context, threshold int) 
 	}
 	defer rows.Close()
 
-	return r.scanUsers(rows)
+	return scanUsers(rows)
 }
 
 // UpdateAllBalances resets vacation balance for all employees to the specified value
@@ -382,88 +314,54 @@ func (r *UserRepository) UpdateAllBalances(ctx context.Context, balance int) (in
 	return rowsAffected, nil
 }
 
-// scanUser scans a single user row
-func (r *UserRepository) scanUser(row *sql.Row) (*domain.User, error) {
+// getOne runs a query for at most one user; it returns nil if there is none
+func (r *UserRepository) getOne(ctx context.Context, query string, args ...any) (*domain.User, error) {
+	user, err := scanUser(r.db.QueryRowContext(ctx, query, args...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return user, err
+}
+
+// scanUser scans one row of userColumns
+func scanUser(row scanner) (*domain.User, error) {
 	var user domain.User
-	var role string
-	var startDate sql.NullString
 	var emailPrefsJSON string
-	var createdAt, updatedAt string
+	var createdAt, updatedAt timestamp
 
 	err := row.Scan(
 		&user.ID,
 		&user.Email,
 		&user.PasswordHash,
 		&user.Name,
-		&role,
+		&user.Role,
 		&user.VacationBalance,
-		&startDate,
+		&user.StartDate,
 		&emailPrefsJSON,
 		&createdAt,
 		&updatedAt,
 	)
-
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, nil
-		}
 		return nil, fmt.Errorf("failed to scan user: %w", err)
 	}
 
-	user.Role = domain.Role(role)
-
-	if startDate.Valid {
-		user.StartDate = &startDate.String
-	}
-
 	user.EmailPreferences, _ = domain.ParseEmailPreferences(emailPrefsJSON)
-
-	user.CreatedAt, _ = time.Parse("2006-01-02 15:04:05", createdAt)
-	user.UpdatedAt, _ = time.Parse("2006-01-02 15:04:05", updatedAt)
+	user.CreatedAt = createdAt.Time
+	user.UpdatedAt = updatedAt.Time
 
 	return &user, nil
 }
 
 // scanUsers scans multiple user rows
-func (r *UserRepository) scanUsers(rows *sql.Rows) ([]*domain.User, error) {
+func scanUsers(rows *sql.Rows) ([]*domain.User, error) {
 	var users []*domain.User
 
 	for rows.Next() {
-		var user domain.User
-		var role string
-		var startDate sql.NullString
-		var emailPrefsJSON string
-		var createdAt, updatedAt string
-
-		err := rows.Scan(
-			&user.ID,
-			&user.Email,
-			&user.PasswordHash,
-			&user.Name,
-			&role,
-			&user.VacationBalance,
-			&startDate,
-			&emailPrefsJSON,
-			&createdAt,
-			&updatedAt,
-		)
-
+		user, err := scanUser(rows)
 		if err != nil {
-			return nil, fmt.Errorf("failed to scan user row: %w", err)
+			return nil, err
 		}
-
-		user.Role = domain.Role(role)
-
-		if startDate.Valid {
-			user.StartDate = &startDate.String
-		}
-
-		user.EmailPreferences, _ = domain.ParseEmailPreferences(emailPrefsJSON)
-
-		user.CreatedAt, _ = time.Parse("2006-01-02 15:04:05", createdAt)
-		user.UpdatedAt, _ = time.Parse("2006-01-02 15:04:05", updatedAt)
-
-		users = append(users, &user)
+		users = append(users, user)
 	}
 
 	if err := rows.Err(); err != nil {

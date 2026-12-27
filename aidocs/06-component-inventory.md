@@ -17,7 +17,7 @@
 | Entity | File | Fields | Methods |
 |--------|------|--------|---------|
 | **User** | `internal/domain/user.go` | id, email, passwordHash, name, role, vacationBalance, startDate, emailPreferences, createdAt, updatedAt | IsAdmin(), IsEmployee() |
-| **VacationRequest** | `internal/domain/vacation.go` | id, userId, startDate, endDate, totalDays, reason, status, reviewedBy, reviewedAt, rejectionReason, createdAt, updatedAt | IsPending(), IsApproved(), IsRejected(), CanBeCancelled() |
+| **VacationRequest** | `internal/domain/vacation.go` | id, userId, startDate, endDate, totalDays, reason, status, reviewedBy, reviewedAt, rejectionReason, createdAt, updatedAt | IsPending(), IsApproved(), IsRejected() |
 | **TeamVacation** | `internal/domain/vacation.go` | id, userId, userName, startDate, endDate, totalDays | - |
 | **Settings** | `internal/domain/settings.go` | id, weekendPolicy, newsletter, defaultVacationDays, vacationResetMonth, updatedAt | - |
 | **EmailPreferences** | `internal/domain/user.go` | vacationUpdates, weeklyDigest, teamNotifications | ToJSONString() |
@@ -28,17 +28,18 @@
 
 | Repository | File | Methods |
 |------------|------|---------|
-| **UserRepository** | `internal/repository/sqlite/user.go` | Create, GetByID, GetByEmail, List, Update, UpdatePassword, UpdateBalance, UpdateEmailPreferences, Delete, CountByRole, EmailExists |
-| **VacationRepository** | `internal/repository/sqlite/vacation.go` | Create, GetByID, ListByUser, ListPending, ListTeam, UpdateStatus, Delete |
-| **SettingsRepository** | `internal/repository/sqlite/settings.go` | Get, Update |
+| **UserRepository** | `internal/repository/sqlite/user.go` | Create, GetByID, GetByEmail, GetAll, GetByRole, CountByRole, UpdateProfile, UpdatePassword, UpdateEmailPreferences, UpdateVacationBalance, DeductVacationBalance, UpdateAllBalances, Delete, EmailExists, EmailExistsExcluding, GetNewsletterRecipients, GetLowBalanceUsers |
+| **VacationRepository** | `internal/repository/sqlite/vacation.go` | Create, GetByID, ListByUser, ListPending, ListTeam, Review, DeletePending, HasOverlap, GetMonthlyStats |
+| **SettingsRepository** | `internal/repository/sqlite/settings.go` | Get, Update, UpdateLastNewsletterSent |
+| **Transactor** | `internal/repository/sqlite/sqlite.go` | WithinTx (runs a function with repositories that share one transaction) |
 
 ### Services
 
 | Service | File | Dependencies | Methods |
 |---------|------|--------------|---------|
 | **AuthService** | `internal/service/auth.go` | UserRepository, Config | HashPassword, VerifyPassword, GenerateToken, ValidateToken, Login, ChangePassword, CreateInitialAdmin |
-| **UserService** | `internal/service/user.go` | UserRepository, AuthService | Create, Update, Delete |
-| **VacationService** | `internal/service/vacation.go` | VacationRepository, UserRepository, SettingsRepository | Create, Cancel, Approve, Reject |
+| **UserService** | `internal/service/user.go` | UserRepository, Transactor, AuthService | Create, Update, Delete, GetByID, List, UpdateBalance, ResetAllBalances |
+| **VacationService** | `internal/service/vacation.go` | VacationRepository, Transactor | Create, Cancel, Approve, Reject, GetByID, ListByUser, ListPending, ListTeam |
 | **EmailService** | `internal/service/email.go` | Config | SendWelcome, SendRequestSubmitted, SendRequestApproved, SendRequestRejected, SendAdminNotification |
 
 ### Handlers
@@ -48,7 +49,7 @@
 | **HealthHandler** | `internal/handler/health.go` | Check | GET /health |
 | **AuthHandler** | `internal/handler/auth.go` | Login, Me, ChangePassword, UpdateEmailPreferences | POST /api/auth/login, GET /api/auth/me, PUT /api/auth/password, PUT /api/auth/email-preferences |
 | **VacationHandler** | `internal/handler/vacation.go` | Create, List, Get, Cancel, Team | POST /api/vacation/request, GET /api/vacation/requests, GET /api/vacation/requests/:id, DELETE /api/vacation/requests/:id, GET /api/vacation/team |
-| **AdminHandler** | `internal/handler/admin.go` | ListUsers, CreateUser, GetUser, UpdateUser, DeleteUser, PendingRequests, ApproveRequest, RejectRequest, GetSettings, UpdateSettings | /api/admin/* |
+| **AdminHandler** | `internal/handler/admin.go` | ListUsers, CreateUser, GetUser, UpdateUser, DeleteUser, UpdateBalance, ResetBalances, ListPending, Review, GetSettings, UpdateSettings, SendNewsletter, PreviewNewsletter, SendTestEmail, PreviewEmail | /api/admin/* |
 
 ### Middleware
 
@@ -199,23 +200,25 @@ main.go
 │   └── sqlite.UserRepository
 ├── service.UserService
 │   ├── sqlite.UserRepository
+│   ├── sqlite.DB (Transactor)
 │   └── service.AuthService
 ├── service.VacationService
 │   ├── sqlite.VacationRepository
-│   ├── sqlite.UserRepository
-│   └── sqlite.SettingsRepository
+│   └── sqlite.DB (Transactor)
 ├── handler.HealthHandler
 ├── handler.AuthHandler
 │   ├── service.AuthService
 │   └── sqlite.UserRepository
 ├── handler.VacationHandler
 │   ├── service.VacationService
-│   └── sqlite.VacationRepository
+│   ├── service.EmailService
+│   └── sqlite.UserRepository
 ├── handler.AdminHandler
 │   ├── service.UserService
 │   ├── service.VacationService
+│   ├── service.EmailService
+│   ├── service.NewsletterService
 │   ├── sqlite.UserRepository
-│   ├── sqlite.VacationRepository
 │   └── sqlite.SettingsRepository
 └── middleware.AuthMiddleware
     └── service.AuthService

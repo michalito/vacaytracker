@@ -137,12 +137,12 @@ type TeamVacationItem struct {
 
 // SettingsResponse represents application settings
 type SettingsResponse struct {
-	ID                  string                   `json:"id"`
-	WeekendPolicy       domain.WeekendPolicy     `json:"weekendPolicy"`
-	Newsletter          domain.NewsletterConfig  `json:"newsletter"`
-	DefaultVacationDays int                      `json:"defaultVacationDays"`
-	VacationResetMonth  int                      `json:"vacationResetMonth"`
-	UpdatedAt           string                   `json:"updatedAt"`
+	ID                  string                  `json:"id"`
+	WeekendPolicy       domain.WeekendPolicy    `json:"weekendPolicy"`
+	Newsletter          domain.NewsletterConfig `json:"newsletter"`
+	DefaultVacationDays int                     `json:"defaultVacationDays"`
+	VacationResetMonth  int                     `json:"vacationResetMonth"`
+	UpdatedAt           string                  `json:"updatedAt"`
 }
 
 // ToSettingsResponse converts domain Settings to response
@@ -212,11 +212,4 @@ type ResetBalancesResponse struct {
 // MessageResponse represents a simple message response
 type MessageResponse struct {
 	Message string `json:"message"`
-}
-
-// SuccessResponse represents a success response with optional data
-type SuccessResponse struct {
-	Success bool        `json:"success"`
-	Message string      `json:"message,omitempty"`
-	Data    interface{} `json:"data,omitempty"`
 }

@@ -1,9 +1,9 @@
-package service_test
+package service
 
 import (
 	"context"
-	"database/sql"
-	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,1310 +12,517 @@ import (
 
 	"vacaytracker-api/internal/domain"
 	"vacaytracker-api/internal/dto"
-	"vacaytracker-api/internal/service"
+	"vacaytracker-api/internal/repository/sqlite"
 	"vacaytracker-api/internal/testutil"
 )
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+// These tests run against a real database, because the rules they check (balances and
+// request statuses never disagree) depend on its transactions.
 
-// newTestEmployee returns a domain.User with the employee role and the given balance.
-func newTestEmployee(id string, balance int) *domain.User {
-	return &domain.User{
-		ID:              id,
-		Email:           id + "@example.com",
-		Name:            "Test Employee",
-		Role:            domain.RoleEmployee,
-		VacationBalance: balance,
+// monday14June is "now" in these tests, so that the dates in them never end up in the past
+var monday14June = time.Date(2027, time.June, 14, 9, 0, 0, 0, time.UTC)
+
+type vacationFixture struct {
+	*VacationService
+	db       *sqlite.DB
+	users    *sqlite.UserRepository
+	requests *sqlite.VacationRepository
+}
+
+// newVacationFixture sets up the employees "emp" and "other" and the admin "admin",
+// with 10 vacation days each
+func newVacationFixture(t *testing.T) *vacationFixture {
+	t.Helper()
+	db := testutil.SetupTestDB(t)
+	f := &vacationFixture{
+		db:       db,
+		users:    sqlite.NewUserRepository(db),
+		requests: sqlite.NewVacationRepository(db),
 	}
+	f.VacationService = NewVacationService(f.requests, db)
+	f.now = func() time.Time { return monday14June }
+
+	testutil.CreateTestUser(t, f.users, "emp", "emp@test.com", "Employee", domain.RoleEmployee, 10)
+	testutil.CreateTestUser(t, f.users, "other", "other@test.com", "Other Employee", domain.RoleEmployee, 10)
+	testutil.CreateTestUser(t, f.users, "admin", "admin@test.com", "Admin", domain.RoleAdmin, 10)
+	return f
 }
 
-// newTestAdmin returns a domain.User with the admin role and the given balance.
-func newTestAdmin(id string, balance int) *domain.User {
-	return &domain.User{
-		ID:              id,
-		Email:           id + "@example.com",
-		Name:            "Test Admin",
-		Role:            domain.RoleAdmin,
-		VacationBalance: balance,
-	}
+// addRequest stores a request of "emp" for the given number of days. All of them have the
+// same dates: the overlap rule only applies to requests made through the service.
+func (f *vacationFixture) addRequest(t *testing.T, id string, days int, status domain.VacationStatus) {
+	t.Helper()
+	testutil.CreateTestVacation(t, f.requests, id, "emp", "2027-07-05", "2027-07-09", days, status)
 }
 
-// newPendingRequest returns a domain.VacationRequest in pending status.
-func newPendingRequest(id, userID string, totalDays int) *domain.VacationRequest {
-	return &domain.VacationRequest{
-		ID:        id,
-		UserID:    userID,
-		UserName:  "Test User",
-		UserEmail: userID + "@example.com",
-		StartDate: "2027-06-16",
-		EndDate:   "2027-06-20",
-		TotalDays: totalDays,
-		Status:    domain.StatusPending,
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
-	}
+func (f *vacationFixture) balance(t *testing.T, userID string) int {
+	t.Helper()
+	user, err := f.users.GetByID(context.Background(), userID)
+	require.NoError(t, err)
+	require.NotNil(t, user)
+	return user.VacationBalance
 }
 
-// newApprovedRequest returns a domain.VacationRequest in approved status.
-func newApprovedRequest(id, userID string, totalDays int) *domain.VacationRequest {
-	r := newPendingRequest(id, userID, totalDays)
-	r.Status = domain.StatusApproved
-	reviewedBy := "admin-1"
-	reviewedAt := time.Now()
-	r.ReviewedBy = &reviewedBy
-	r.ReviewedAt = &reviewedAt
-	return r
+// request returns the stored request, or nil if it no longer exists
+func (f *vacationFixture) request(t *testing.T, id string) *domain.VacationRequest {
+	t.Helper()
+	request, err := f.requests.GetByID(context.Background(), id)
+	require.NoError(t, err)
+	return request
 }
 
-// newRejectedRequest returns a domain.VacationRequest in rejected status.
-func newRejectedRequest(id, userID string, totalDays int) *domain.VacationRequest {
-	r := newPendingRequest(id, userID, totalDays)
-	r.Status = domain.StatusRejected
-	reviewedBy := "admin-1"
-	reviewedAt := time.Now()
-	reason := "not enough coverage"
-	r.ReviewedBy = &reviewedBy
-	r.ReviewedAt = &reviewedAt
-	r.RejectionReason = &reason
-	return r
+func (f *vacationFixture) requestsOf(t *testing.T, userID string) []*domain.VacationRequest {
+	t.Helper()
+	requests, err := f.requests.ListByUser(context.Background(), userID, nil, nil)
+	require.NoError(t, err)
+	return requests
 }
 
-// assertVacationAppError verifies the error is an *dto.AppError with the expected code.
-func assertVacationAppError(t *testing.T, err error, expectedCode string) {
+func assertAppError(t *testing.T, err error, code string) {
 	t.Helper()
 	var appErr *dto.AppError
-	require.ErrorAs(t, err, &appErr, "expected an *dto.AppError")
-	assert.Equal(t, expectedCode, appErr.Code)
-}
-
-// newServiceBundle wires up the mock repositories and returns the service plus
-// references to each mock so tests can configure per-test behaviour.
-type serviceDeps struct {
-	svc          *service.VacationService
-	vacationRepo *testutil.MockVacationRepository
-	userRepo     *testutil.MockUserRepository
-	settingsRepo *testutil.MockSettingsRepository
-	transactor   *testutil.MockTransactor
-}
-
-func newServiceBundle() *serviceDeps {
-	vr := &testutil.MockVacationRepository{}
-	ur := &testutil.MockUserRepository{}
-	sr := &testutil.MockSettingsRepository{}
-	tx := &testutil.MockTransactor{}
-	svc := service.NewVacationService(vr, ur, sr, tx)
-	return &serviceDeps{
-		svc:          svc,
-		vacationRepo: vr,
-		userRepo:     ur,
-		settingsRepo: sr,
-		transactor:   tx,
+	if assert.ErrorAs(t, err, &appErr) {
+		assert.Equal(t, code, appErr.Code)
 	}
 }
 
-// =========================================================================
+// ============================================
 // Create
-// =========================================================================
+// ============================================
 
-func TestCreate_EmployeeCreatesPendingRequest(t *testing.T) {
-	d := newServiceBundle()
+func TestVacationCreate(t *testing.T) {
+	tests := []struct {
+		name          string
+		userID        string
+		start, end    string
+		reason        string
+		wantDays      int
+		wantStatus    domain.VacationStatus
+		wantRemaining int
+	}{
+		{"employee request waits for review", "emp", "21/06/2027", "25/06/2027", "Beach", 5, domain.StatusPending, 10},
+		{"admin request is approved immediately", "admin", "21/06/2027", "25/06/2027", "", 5, domain.StatusApproved, 5},
+		{"weekends are free", "emp", "25/06/2027", "28/06/2027", "", 2, domain.StatusPending, 10},
+		{"single day, starting today", "emp", "14/06/2027", "14/06/2027", "", 1, domain.StatusPending, 10},
+		{"whole balance", "admin", "21/06/2027", "02/07/2027", "", 10, domain.StatusApproved, 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newVacationFixture(t)
+
+			created, err := f.Create(context.Background(), tt.userID, dto.CreateVacationRequest{
+				StartDate: tt.start, EndDate: tt.end, Reason: tt.reason,
+			})
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.userID, created.UserID)
+			assert.Equal(t, tt.wantDays, created.TotalDays)
+			assert.Equal(t, tt.wantStatus, created.Status)
+			if tt.reason == "" {
+				assert.Nil(t, created.Reason)
+			} else {
+				require.NotNil(t, created.Reason)
+				assert.Equal(t, tt.reason, *created.Reason)
+			}
+			assert.Equal(t, f.request(t, created.ID), created, "returns the request as stored")
+			assert.Equal(t, tt.wantRemaining, f.balance(t, tt.userID))
+		})
+	}
+}
+
+func TestVacationCreate_FollowsWeekendPolicy(t *testing.T) {
+	f := newVacationFixture(t)
 	ctx := context.Background()
-	userID := "emp-1"
-	employee := newTestEmployee(userID, 20)
+	settingsRepo := sqlite.NewSettingsRepository(f.db)
+	settings, err := settingsRepo.Get(ctx)
+	require.NoError(t, err)
+	settings.WeekendPolicy.ExcludeWeekends = false
+	require.NoError(t, settingsRepo.Update(ctx, settings))
 
-	d.userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
-		if id == userID {
-			return employee, nil
-		}
-		return nil, nil
-	}
-	d.vacationRepo.HasOverlapFn = func(_ context.Context, _, _, _ string) (bool, error) {
-		return false, nil
-	}
-	var createdReq *domain.VacationRequest
-	d.vacationRepo.CreateFn = func(_ context.Context, req *domain.VacationRequest) error {
-		createdReq = req
-		return nil
-	}
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if createdReq != nil && createdReq.ID == id {
-			return createdReq, nil
-		}
-		return nil, nil
-	}
-
-	// 14/06/2027 is Monday, 18/06/2027 is Friday => 5 business days
-	result, err := d.svc.Create(ctx, userID, dto.CreateVacationRequest{
-		StartDate: "14/06/2027",
-		EndDate:   "18/06/2027",
-	})
+	created, err := f.Create(ctx, "emp", dto.CreateVacationRequest{StartDate: "25/06/2027", EndDate: "28/06/2027"})
 
 	require.NoError(t, err)
-	require.NotNil(t, result)
-	assert.Equal(t, domain.StatusPending, result.Status)
-	assert.Equal(t, 5, result.TotalDays)
-	assert.Equal(t, userID, result.UserID)
-	assert.Equal(t, "2027-06-14", result.StartDate)
-	assert.Equal(t, "2027-06-18", result.EndDate)
-	assert.Nil(t, result.Reason)
+	assert.Equal(t, 4, created.TotalDays)
 }
 
-func TestCreate_EmployeeWithReason(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	employee := newTestEmployee(userID, 20)
-
-	d.userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
-		if id == userID {
-			return employee, nil
-		}
-		return nil, nil
-	}
-	d.vacationRepo.HasOverlapFn = func(_ context.Context, _, _, _ string) (bool, error) {
-		return false, nil
-	}
-	var createdReq *domain.VacationRequest
-	d.vacationRepo.CreateFn = func(_ context.Context, req *domain.VacationRequest) error {
-		createdReq = req
-		return nil
-	}
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if createdReq != nil && createdReq.ID == id {
-			return createdReq, nil
-		}
-		return nil, nil
+func TestVacationCreate_Rejections(t *testing.T) {
+	tests := []struct {
+		name       string
+		userID     string
+		start, end string
+		wantCode   string
+	}{
+		{"start date in the wrong format", "emp", "2027-06-21", "25/06/2027", dto.ErrValidation},
+		{"end date in the wrong format", "emp", "21/06/2027", "soon", dto.ErrValidation},
+		{"end before start", "emp", "25/06/2027", "21/06/2027", dto.ErrInvalidDateRange},
+		{"starts yesterday", "emp", "13/06/2027", "18/06/2027", dto.ErrDateInPast},
+		{"only weekend days", "emp", "19/06/2027", "20/06/2027", dto.ErrValidation},
+		{"more days than the balance", "emp", "21/06/2027", "05/07/2027", dto.ErrInsufficientBalance},
+		{"unknown user", "nobody", "21/06/2027", "25/06/2027", dto.ErrUserNotFound},
+		{"shares its first day with another request", "emp", "09/07/2027", "12/07/2027", dto.ErrOverlappingRequest},
+		{"shares its last day with another request", "emp", "02/07/2027", "05/07/2027", dto.ErrOverlappingRequest},
 	}
 
-	result, err := d.svc.Create(ctx, userID, dto.CreateVacationRequest{
-		StartDate: "14/06/2027",
-		EndDate:   "18/06/2027",
-		Reason:    "Family vacation",
-	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newVacationFixture(t)
+			f.addRequest(t, "existing", 5, domain.StatusPending)
 
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.NotNil(t, result.Reason)
-	assert.Equal(t, "Family vacation", *result.Reason)
+			created, err := f.Create(context.Background(), tt.userID, dto.CreateVacationRequest{
+				StartDate: tt.start, EndDate: tt.end,
+			})
+
+			assertAppError(t, err, tt.wantCode)
+			assert.Nil(t, created)
+			assert.Len(t, f.requestsOf(t, "emp"), 1, "nothing was stored")
+		})
+	}
 }
 
-func TestCreate_AdminAutoApproves(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	adminID := "admin-1"
-	admin := newTestAdmin(adminID, 20)
+// Just after midnight in Athens it is still the day before in UTC
+func TestVacationCreate_TodayFollowsServerTimezone(t *testing.T) {
+	f := newVacationFixture(t)
+	athens := time.FixedZone("EEST", 3*60*60)
+	f.now = func() time.Time { return time.Date(2027, time.June, 15, 0, 30, 0, 0, athens) }
 
-	d.userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
-		if id == adminID {
-			return admin, nil
-		}
-		return nil, nil
-	}
-	d.vacationRepo.HasOverlapFn = func(_ context.Context, _, _, _ string) (bool, error) {
-		return false, nil
-	}
+	_, err := f.Create(context.Background(), "emp", dto.CreateVacationRequest{StartDate: "14/06/2027", EndDate: "14/06/2027"})
+	assertAppError(t, err, dto.ErrDateInPast)
 
-	var createdReq *domain.VacationRequest
-	var balanceUpdated bool
-	d.vacationRepo.CreateTxFn = func(_ context.Context, _ *sql.Tx, req *domain.VacationRequest) error {
-		createdReq = req
-		return nil
-	}
-	d.userRepo.UpdateVacationBalanceTxFn = func(_ context.Context, _ *sql.Tx, id string, balance int) error {
-		assert.Equal(t, adminID, id)
-		assert.Equal(t, 15, balance) // 20 - 5
-		balanceUpdated = true
-		return nil
-	}
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if createdReq != nil && createdReq.ID == id {
-			return createdReq, nil
-		}
-		return nil, nil
-	}
-
-	result, err := d.svc.Create(ctx, adminID, dto.CreateVacationRequest{
-		StartDate: "14/06/2027",
-		EndDate:   "18/06/2027",
-	})
-
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	assert.Equal(t, domain.StatusApproved, result.Status)
-	assert.True(t, balanceUpdated, "balance should have been deducted in transaction")
+	_, err = f.Create(context.Background(), "emp", dto.CreateVacationRequest{StartDate: "15/06/2027", EndDate: "15/06/2027"})
+	assert.NoError(t, err)
 }
 
-func TestCreate_InvalidStartDateFormat(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	_, err := d.svc.Create(ctx, "emp-1", dto.CreateVacationRequest{
-		StartDate: "2027-06-16", // wrong format: ISO instead of DD/MM/YYYY
-		EndDate:   "20/06/2027",
-	})
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrValidation)
-}
-
-func TestCreate_InvalidEndDateFormat(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	_, err := d.svc.Create(ctx, "emp-1", dto.CreateVacationRequest{
-		StartDate: "16/06/2027",
-		EndDate:   "invalid-date",
-	})
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrValidation)
-}
-
-func TestCreate_EndBeforeStart(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	_, err := d.svc.Create(ctx, "emp-1", dto.CreateVacationRequest{
-		StartDate: "20/06/2027",
-		EndDate:   "16/06/2027",
-	})
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrValidation)
-	assert.Contains(t, err.Error(), "end date must be after or equal to start date")
-}
-
-func TestCreate_StartInPast(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	_, err := d.svc.Create(ctx, "emp-1", dto.CreateVacationRequest{
-		StartDate: "01/01/2020",
-		EndDate:   "05/01/2020",
-	})
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrValidation)
-	assert.Contains(t, err.Error(), "start date cannot be in the past")
-}
-
-func TestCreate_ZeroBusinessDays_WeekendOnly(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	// 19/06/2027 is Saturday, 20/06/2027 is Sunday
-	// With default settings (exclude weekends), this yields 0 business days.
-	_, err := d.svc.Create(ctx, "emp-1", dto.CreateVacationRequest{
-		StartDate: "19/06/2027",
-		EndDate:   "20/06/2027",
-	})
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrValidation)
-	assert.Contains(t, err.Error(), "zero vacation days")
-}
-
-func TestCreate_InsufficientBalance(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	employee := newTestEmployee(userID, 2) // only 2 days available
-
-	d.userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
-		if id == userID {
-			return employee, nil
-		}
-		return nil, nil
-	}
-
-	// 14/06/2027 Mon - 18/06/2027 Fri => 5 business days, but balance is 2
-	_, err := d.svc.Create(ctx, userID, dto.CreateVacationRequest{
-		StartDate: "14/06/2027",
-		EndDate:   "18/06/2027",
-	})
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInsufficientBalance)
-}
-
-func TestCreate_OverlappingRequest(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	employee := newTestEmployee(userID, 20)
-
-	d.userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
-		if id == userID {
-			return employee, nil
-		}
-		return nil, nil
-	}
-	d.vacationRepo.HasOverlapFn = func(_ context.Context, _, _, _ string) (bool, error) {
-		return true, nil
-	}
-
-	_, err := d.svc.Create(ctx, userID, dto.CreateVacationRequest{
-		StartDate: "16/06/2027",
-		EndDate:   "20/06/2027",
-	})
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrOverlappingRequest)
-}
-
-func TestCreate_UserNotFound(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	// userRepo.GetByID returns nil by default (user not found)
-	d.vacationRepo.HasOverlapFn = func(_ context.Context, _, _, _ string) (bool, error) {
-		return false, nil
-	}
-
-	_, err := d.svc.Create(ctx, "nonexistent", dto.CreateVacationRequest{
-		StartDate: "16/06/2027",
-		EndDate:   "20/06/2027",
-	})
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrNotFound)
-}
-
-func TestCreate_SettingsRepoError(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	d.settingsRepo.GetFn = func(_ context.Context) (*domain.Settings, error) {
-		return nil, errors.New("db connection lost")
-	}
-
-	_, err := d.svc.Create(ctx, "emp-1", dto.CreateVacationRequest{
-		StartDate: "16/06/2027",
-		EndDate:   "20/06/2027",
-	})
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInternal)
-}
-
-func TestCreate_SingleDay(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	employee := newTestEmployee(userID, 20)
-
-	d.userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
-		if id == userID {
-			return employee, nil
-		}
-		return nil, nil
-	}
-	d.vacationRepo.HasOverlapFn = func(_ context.Context, _, _, _ string) (bool, error) {
-		return false, nil
-	}
-	var createdReq *domain.VacationRequest
-	d.vacationRepo.CreateFn = func(_ context.Context, req *domain.VacationRequest) error {
-		createdReq = req
-		return nil
-	}
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if createdReq != nil && createdReq.ID == id {
-			return createdReq, nil
-		}
-		return nil, nil
-	}
-
-	// 16/06/2027 is a Wednesday => 1 business day
-	result, err := d.svc.Create(ctx, userID, dto.CreateVacationRequest{
-		StartDate: "16/06/2027",
-		EndDate:   "16/06/2027",
-	})
-
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	assert.Equal(t, 1, result.TotalDays)
-}
-
-func TestCreate_CreateRepoError(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	employee := newTestEmployee(userID, 20)
-
-	d.userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
-		if id == userID {
-			return employee, nil
-		}
-		return nil, nil
-	}
-	d.vacationRepo.HasOverlapFn = func(_ context.Context, _, _, _ string) (bool, error) {
-		return false, nil
-	}
-	d.vacationRepo.CreateFn = func(_ context.Context, _ *domain.VacationRequest) error {
-		return errors.New("write failed")
-	}
-
-	_, err := d.svc.Create(ctx, userID, dto.CreateVacationRequest{
-		StartDate: "16/06/2027",
-		EndDate:   "20/06/2027",
-	})
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInternal)
-}
-
-func TestCreate_AdminTransactionError(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	adminID := "admin-1"
-	admin := newTestAdmin(adminID, 20)
-
-	d.userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
-		if id == adminID {
-			return admin, nil
-		}
-		return nil, nil
-	}
-	d.vacationRepo.HasOverlapFn = func(_ context.Context, _, _, _ string) (bool, error) {
-		return false, nil
-	}
-	d.transactor.TransactionFn = func(_ func(tx *sql.Tx) error) error {
-		return errors.New("transaction failed")
-	}
-
-	_, err := d.svc.Create(ctx, adminID, dto.CreateVacationRequest{
-		StartDate: "16/06/2027",
-		EndDate:   "20/06/2027",
-	})
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInternal)
-}
-
-func TestCreate_HasOverlapRepoError(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	employee := newTestEmployee(userID, 20)
-
-	d.userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
-		if id == userID {
-			return employee, nil
-		}
-		return nil, nil
-	}
-	d.vacationRepo.HasOverlapFn = func(_ context.Context, _, _, _ string) (bool, error) {
-		return false, errors.New("db error")
-	}
-
-	_, err := d.svc.Create(ctx, userID, dto.CreateVacationRequest{
-		StartDate: "16/06/2027",
-		EndDate:   "20/06/2027",
-	})
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInternal)
-}
-
-// =========================================================================
+// ============================================
 // Cancel
-// =========================================================================
+// ============================================
 
-func TestCancel_Success(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	requestID := "req-1"
+func TestVacationCancel(t *testing.T) {
+	f := newVacationFixture(t)
+	f.addRequest(t, "req", 5, domain.StatusPending)
 
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			return newPendingRequest(requestID, userID, 5), nil
-		}
-		return nil, nil
+	require.NoError(t, f.Cancel(context.Background(), "req", "emp"))
+
+	assert.Nil(t, f.request(t, "req"))
+	assert.Equal(t, 10, f.balance(t, "emp"))
+}
+
+func TestVacationCancel_Rejections(t *testing.T) {
+	tests := []struct {
+		name      string
+		status    domain.VacationStatus
+		requestID string
+		userID    string
+		wantCode  string
+	}{
+		{"unknown request", domain.StatusPending, "nope", "emp", dto.ErrRequestNotFound},
+		{"someone else's request", domain.StatusPending, "req", "other", dto.ErrForbidden},
+		{"someone else's request, as admin", domain.StatusPending, "req", "admin", dto.ErrForbidden},
+		{"approved request", domain.StatusApproved, "req", "emp", dto.ErrCannotCancelApproved},
+		{"rejected request", domain.StatusRejected, "req", "emp", dto.ErrCannotCancelRejected},
 	}
-	deleted := false
-	d.vacationRepo.DeleteFn = func(_ context.Context, id string) error {
-		assert.Equal(t, requestID, id)
-		deleted = true
-		return nil
-	}
 
-	err := d.svc.Cancel(ctx, requestID, userID)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newVacationFixture(t)
+			f.addRequest(t, "req", 5, tt.status)
+
+			assertAppError(t, f.Cancel(context.Background(), tt.requestID, tt.userID), tt.wantCode)
+			assert.NotNil(t, f.request(t, "req"))
+		})
+	}
+}
+
+// ============================================
+// Approve and reject
+// ============================================
+
+func TestVacationApprove(t *testing.T) {
+	f := newVacationFixture(t)
+	f.addRequest(t, "req", 4, domain.StatusPending)
+
+	approved, err := f.Approve(context.Background(), "req", "admin")
 
 	require.NoError(t, err)
-	assert.True(t, deleted)
+	assert.Equal(t, domain.StatusApproved, approved.Status)
+	require.NotNil(t, approved.ReviewedBy)
+	assert.Equal(t, "admin", *approved.ReviewedBy)
+	assert.NotNil(t, approved.ReviewedAt)
+	assert.Equal(t, f.request(t, "req"), approved, "returns the request as stored")
+	assert.Equal(t, 6, f.balance(t, "emp"))
+	assert.Equal(t, 10, f.balance(t, "admin"), "the reviewer's own balance is untouched")
 }
 
-func TestCancel_NotFound(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
+// Pending requests do not reserve days, so the balance can run out before the review
+func TestVacationApprove_ChecksCurrentBalance(t *testing.T) {
+	f := newVacationFixture(t)
+	f.addRequest(t, "req", 5, domain.StatusPending)
+	require.NoError(t, f.users.UpdateVacationBalance(context.Background(), "emp", 4))
 
-	// GetByID returns nil by default
-	err := d.svc.Cancel(ctx, "nonexistent", "emp-1")
+	_, err := f.Approve(context.Background(), "req", "admin")
 
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrNotFound)
+	assertAppError(t, err, dto.ErrInsufficientBalance)
+	assert.Equal(t, domain.StatusPending, f.request(t, "req").Status)
+	assert.Equal(t, 4, f.balance(t, "emp"))
 }
 
-func TestCancel_NotOwner(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	requestID := "req-1"
+func TestVacationReject(t *testing.T) {
+	reason := "Not enough crew that week"
 
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			return newPendingRequest(requestID, "emp-1", 5), nil
+	for name, reason := range map[string]*string{"with a reason": &reason, "without a reason": nil} {
+		t.Run(name, func(t *testing.T) {
+			f := newVacationFixture(t)
+			f.addRequest(t, "req", 5, domain.StatusPending)
+
+			rejected, err := f.Reject(context.Background(), "req", "admin", reason)
+
+			require.NoError(t, err)
+			assert.Equal(t, domain.StatusRejected, rejected.Status)
+			assert.Equal(t, reason, rejected.RejectionReason)
+			assert.Equal(t, f.request(t, "req"), rejected, "returns the request as stored")
+			assert.Equal(t, 10, f.balance(t, "emp"))
+		})
+	}
+}
+
+func TestVacationReview_OnlyOnce(t *testing.T) {
+	for _, status := range []domain.VacationStatus{domain.StatusApproved, domain.StatusRejected} {
+		t.Run(string(status), func(t *testing.T) {
+			f := newVacationFixture(t)
+			f.addRequest(t, "req", 5, status)
+
+			_, err := f.Approve(context.Background(), "req", "admin")
+			assertAppError(t, err, dto.ErrRequestAlreadyProcessed)
+			_, err = f.Reject(context.Background(), "req", "admin", nil)
+			assertAppError(t, err, dto.ErrRequestAlreadyProcessed)
+
+			assert.Equal(t, status, f.request(t, "req").Status)
+			assert.Equal(t, 10, f.balance(t, "emp"))
+		})
+	}
+}
+
+func TestVacationReview_UnknownRequest(t *testing.T) {
+	f := newVacationFixture(t)
+
+	_, err := f.Approve(context.Background(), "nope", "admin")
+	assertAppError(t, err, dto.ErrRequestNotFound)
+	_, err = f.Reject(context.Background(), "nope", "admin", nil)
+	assertAppError(t, err, dto.ErrRequestNotFound)
+	_, err = f.GetByID(context.Background(), "nope")
+	assertAppError(t, err, dto.ErrRequestNotFound)
+}
+
+// ============================================
+// Concurrency
+//
+// The handlers run in parallel, so two clicks or two admins can hit the same request or the
+// same balance at once. Each test repeats its race to give a bad interleaving a chance.
+// ============================================
+
+const raceRounds = 20
+
+// race runs the functions at the same time and returns their errors in order
+func race(fns ...func() error) []error {
+	errs := make([]error, len(fns))
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i, fn := range fns {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs[i] = fn()
+		}()
+	}
+	close(start)
+	wg.Wait()
+	return errs
+}
+
+// splitErrors counts the successes and returns the other results
+func splitErrors(errs []error) (succeeded int, failures []error) {
+	for _, err := range errs {
+		if err == nil {
+			succeeded++
+		} else {
+			failures = append(failures, err)
 		}
-		return nil, nil
 	}
-
-	err := d.svc.Cancel(ctx, requestID, "emp-2") // different user
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrForbidden)
-	assert.Contains(t, err.Error(), "your own requests")
+	return succeeded, failures
 }
 
-func TestCancel_AlreadyApproved(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	requestID := "req-1"
+func (f *vacationFixture) approval(id string) func() error {
+	return func() error {
+		_, err := f.Approve(context.Background(), id, "admin")
+		return err
+	}
+}
 
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			return newApprovedRequest(requestID, userID, 5), nil
+func TestVacationRace_ApprovalsOfOneUserAllDeduct(t *testing.T) {
+	f := newVacationFixture(t)
+	for round := range raceRounds {
+		require.NoError(t, f.users.UpdateVacationBalance(context.Background(), "emp", 10))
+		var approvals []func() error
+		for i := range 4 {
+			id := fmt.Sprintf("req-%d-%d", round, i)
+			f.addRequest(t, id, 2, domain.StatusPending)
+			approvals = append(approvals, f.approval(id))
 		}
-		return nil, nil
+
+		succeeded, _ := splitErrors(race(approvals...))
+
+		require.Equal(t, 4, succeeded)
+		require.Equal(t, 2, f.balance(t, "emp"))
 	}
-
-	err := d.svc.Cancel(ctx, requestID, userID)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrForbidden)
-	assert.Contains(t, err.Error(), "approved")
 }
 
-func TestCancel_AlreadyRejected(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	requestID := "req-1"
-
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			return newRejectedRequest(requestID, userID, 5), nil
+func TestVacationRace_ApprovalsCannotOverdraw(t *testing.T) {
+	f := newVacationFixture(t)
+	for round := range raceRounds {
+		require.NoError(t, f.users.UpdateVacationBalance(context.Background(), "emp", 10))
+		var approvals []func() error
+		for i := range 4 {
+			id := fmt.Sprintf("req-%d-%d", round, i)
+			f.addRequest(t, id, 4, domain.StatusPending)
+			approvals = append(approvals, f.approval(id))
 		}
-		return nil, nil
+
+		succeeded, failures := splitErrors(race(approvals...))
+
+		require.Equal(t, 2, succeeded)
+		for _, err := range failures {
+			assertAppError(t, err, dto.ErrInsufficientBalance)
+		}
+		require.Equal(t, 2, f.balance(t, "emp"))
 	}
-
-	err := d.svc.Cancel(ctx, requestID, userID)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrForbidden)
-	assert.Contains(t, err.Error(), "rejected")
 }
 
-func TestCancel_GetByIDRepoError(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
+func TestVacationRace_RequestIsReviewedOnce(t *testing.T) {
+	f := newVacationFixture(t)
+	for round := range raceRounds {
+		require.NoError(t, f.users.UpdateVacationBalance(context.Background(), "emp", 10))
+		id := fmt.Sprintf("req-%d", round)
+		f.addRequest(t, id, 3, domain.StatusPending)
 
-	d.vacationRepo.GetByIDFn = func(_ context.Context, _ string) (*domain.VacationRequest, error) {
-		return nil, errors.New("db failure")
+		succeeded, failures := splitErrors(race(
+			f.approval(id),
+			f.approval(id),
+			func() error {
+				_, err := f.Reject(context.Background(), id, "admin", nil)
+				return err
+			},
+		))
+
+		require.Equal(t, 1, succeeded)
+		for _, err := range failures {
+			assertAppError(t, err, dto.ErrRequestAlreadyProcessed)
+		}
+		if f.request(t, id).IsApproved() {
+			require.Equal(t, 7, f.balance(t, "emp"))
+		} else {
+			require.Equal(t, 10, f.balance(t, "emp"))
+		}
 	}
-
-	err := d.svc.Cancel(ctx, "req-1", "emp-1")
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInternal)
 }
 
-// =========================================================================
-// Approve
-// =========================================================================
+func TestVacationRace_CancelAgainstApprove(t *testing.T) {
+	f := newVacationFixture(t)
+	for round := range raceRounds {
+		require.NoError(t, f.users.UpdateVacationBalance(context.Background(), "emp", 10))
+		id := fmt.Sprintf("req-%d", round)
+		f.addRequest(t, id, 3, domain.StatusPending)
 
-func TestApprove_Success(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	adminID := "admin-1"
-	userID := "emp-1"
-	requestID := "req-1"
-	totalDays := 5
-	initialBalance := 20
+		errs := race(
+			f.approval(id),
+			func() error { return f.Cancel(context.Background(), id, "emp") },
+		)
+		approveErr, cancelErr := errs[0], errs[1]
 
-	pendingReq := newPendingRequest(requestID, userID, totalDays)
-	user := newTestEmployee(userID, initialBalance)
+		if approveErr == nil {
+			assertAppError(t, cancelErr, dto.ErrCannotCancelApproved)
+			require.NotNil(t, f.request(t, id))
+			require.Equal(t, 7, f.balance(t, "emp"))
+		} else {
+			assertAppError(t, approveErr, dto.ErrRequestNotFound)
+			require.NoError(t, cancelErr)
+			require.Nil(t, f.request(t, id))
+			require.Equal(t, 10, f.balance(t, "emp"))
+		}
+	}
+}
 
-	callCount := 0
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			callCount++
-			if callCount == 1 {
-				return pendingReq, nil
+func TestVacationRace_DoubleSubmitCreatesOneRequest(t *testing.T) {
+	f := newVacationFixture(t)
+	for _, userID := range []string{"emp", "admin"} {
+		submit := func() error {
+			_, err := f.Create(context.Background(), userID, dto.CreateVacationRequest{
+				StartDate: "21/06/2027", EndDate: "23/06/2027",
+			})
+			return err
+		}
+
+		succeeded, failures := splitErrors(race(submit, submit, submit, submit))
+
+		require.Equal(t, 1, succeeded)
+		for _, err := range failures {
+			assertAppError(t, err, dto.ErrOverlappingRequest)
+		}
+		require.Len(t, f.requestsOf(t, userID), 1)
+	}
+	assert.Equal(t, 7, f.balance(t, "admin"), "deducted once")
+}
+
+// ============================================
+// Lists and unexpected errors
+// ============================================
+
+func TestVacationListTeam_ValidatesMonthAndYear(t *testing.T) {
+	tests := []struct {
+		month, year int
+		valid       bool
+	}{
+		{1, 2000, true}, {12, 2100, true},
+		{0, 2027, false}, {13, 2027, false}, {-1, 2027, false},
+		{6, 1999, false}, {6, 2101, false},
+	}
+
+	f := newVacationFixture(t)
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%d/%d", tt.month, tt.year), func(t *testing.T) {
+			_, err := f.ListTeam(context.Background(), tt.month, tt.year)
+			if tt.valid {
+				assert.NoError(t, err)
+			} else {
+				assertAppError(t, err, dto.ErrValidation)
 			}
-			// After approval, return an approved copy
-			approved := *pendingReq
-			approved.Status = domain.StatusApproved
-			return &approved, nil
-		}
-		return nil, nil
+		})
 	}
-	d.userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
-		if id == userID {
-			return user, nil
-		}
-		return nil, nil
-	}
-
-	var statusUpdated, balanceDeducted bool
-	d.vacationRepo.UpdateStatusTxFn = func(_ context.Context, _ *sql.Tx, id string, status domain.VacationStatus, reviewedBy string, reason *string) error {
-		assert.Equal(t, requestID, id)
-		assert.Equal(t, domain.StatusApproved, status)
-		assert.Equal(t, adminID, reviewedBy)
-		assert.Nil(t, reason)
-		statusUpdated = true
-		return nil
-	}
-	d.userRepo.UpdateVacationBalanceTxFn = func(_ context.Context, _ *sql.Tx, id string, balance int) error {
-		assert.Equal(t, userID, id)
-		assert.Equal(t, initialBalance-totalDays, balance) // 20 - 5 = 15
-		balanceDeducted = true
-		return nil
-	}
-
-	result, err := d.svc.Approve(ctx, requestID, adminID)
-
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	assert.Equal(t, domain.StatusApproved, result.Status)
-	assert.True(t, statusUpdated)
-	assert.True(t, balanceDeducted)
 }
 
-func TestApprove_NotFound(t *testing.T) {
-	d := newServiceBundle()
+// Database failures must not look like business errors: the handler logs them and answers 500
+func TestVacationService_UnexpectedErrorsAreNotAppErrors(t *testing.T) {
+	f := newVacationFixture(t)
+	require.NoError(t, f.db.Close())
 	ctx := context.Background()
 
-	_, err := d.svc.Approve(ctx, "nonexistent", "admin-1")
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrNotFound)
-}
-
-func TestApprove_AlreadyProcessed_Approved(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	requestID := "req-1"
-
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			return newApprovedRequest(requestID, "emp-1", 5), nil
-		}
-		return nil, nil
-	}
-
-	_, err := d.svc.Approve(ctx, requestID, "admin-1")
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrAlreadyExists) // ErrConflictError uses ErrAlreadyExists code
-	assert.Contains(t, err.Error(), "already been processed")
-}
-
-func TestApprove_AlreadyProcessed_Rejected(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	requestID := "req-1"
-
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			return newRejectedRequest(requestID, "emp-1", 5), nil
-		}
-		return nil, nil
-	}
-
-	_, err := d.svc.Approve(ctx, requestID, "admin-1")
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrAlreadyExists)
-}
-
-func TestApprove_InsufficientBalance(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	requestID := "req-1"
-
-	pendingReq := newPendingRequest(requestID, userID, 10)
-	user := newTestEmployee(userID, 3) // only 3 days left
-
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			return pendingReq, nil
-		}
-		return nil, nil
-	}
-	d.userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
-		if id == userID {
-			return user, nil
-		}
-		return nil, nil
-	}
-
-	_, err := d.svc.Approve(ctx, requestID, "admin-1")
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInsufficientBalance)
-
-	var appErr *dto.AppError
-	require.ErrorAs(t, err, &appErr)
-	assert.Equal(t, 10, appErr.Details["requested"])
-	assert.Equal(t, 3, appErr.Details["available"])
-}
-
-func TestApprove_UserNotFound(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	requestID := "req-1"
-
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			return newPendingRequest(requestID, "ghost-user", 5), nil
-		}
-		return nil, nil
-	}
-	// userRepo.GetByID returns nil by default => user not found
-
-	_, err := d.svc.Approve(ctx, requestID, "admin-1")
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrNotFound)
-}
-
-func TestApprove_TransactionError(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	requestID := "req-1"
-
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			return newPendingRequest(requestID, userID, 5), nil
-		}
-		return nil, nil
-	}
-	d.userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
-		if id == userID {
-			return newTestEmployee(userID, 20), nil
-		}
-		return nil, nil
-	}
-	d.transactor.TransactionFn = func(_ func(tx *sql.Tx) error) error {
-		return errors.New("transaction failed")
-	}
-
-	_, err := d.svc.Approve(ctx, requestID, "admin-1")
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInternal)
-}
-
-// =========================================================================
-// Reject
-// =========================================================================
-
-func TestReject_Success(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	adminID := "admin-1"
-	requestID := "req-1"
-	userID := "emp-1"
-
-	callCount := 0
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			callCount++
-			if callCount == 1 {
-				return newPendingRequest(requestID, userID, 5), nil
-			}
-			return newRejectedRequest(requestID, userID, 5), nil
-		}
-		return nil, nil
-	}
-
-	var statusUpdated bool
-	d.vacationRepo.UpdateStatusFn = func(_ context.Context, id string, status domain.VacationStatus, reviewedBy string, reason *string) error {
-		assert.Equal(t, requestID, id)
-		assert.Equal(t, domain.StatusRejected, status)
-		assert.Equal(t, adminID, reviewedBy)
-		assert.Nil(t, reason)
-		statusUpdated = true
-		return nil
-	}
-
-	result, err := d.svc.Reject(ctx, requestID, adminID, nil)
-
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	assert.Equal(t, domain.StatusRejected, result.Status)
-	assert.True(t, statusUpdated)
-}
-
-func TestReject_WithReason(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	adminID := "admin-1"
-	requestID := "req-1"
-	userID := "emp-1"
-	reason := "not enough team coverage"
-
-	callCount := 0
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			callCount++
-			if callCount == 1 {
-				return newPendingRequest(requestID, userID, 5), nil
-			}
-			rejected := newRejectedRequest(requestID, userID, 5)
-			rejected.RejectionReason = &reason
-			return rejected, nil
-		}
-		return nil, nil
-	}
-
-	d.vacationRepo.UpdateStatusFn = func(_ context.Context, _ string, _ domain.VacationStatus, _ string, r *string) error {
-		require.NotNil(t, r)
-		assert.Equal(t, reason, *r)
-		return nil
-	}
-
-	result, err := d.svc.Reject(ctx, requestID, adminID, &reason)
-
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.NotNil(t, result.RejectionReason)
-	assert.Equal(t, reason, *result.RejectionReason)
-}
-
-func TestReject_NotFound(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	_, err := d.svc.Reject(ctx, "nonexistent", "admin-1", nil)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrNotFound)
-}
-
-func TestReject_AlreadyProcessed(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	requestID := "req-1"
-
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			return newApprovedRequest(requestID, "emp-1", 5), nil
-		}
-		return nil, nil
-	}
-
-	_, err := d.svc.Reject(ctx, requestID, "admin-1", nil)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrAlreadyExists)
-	assert.Contains(t, err.Error(), "already been processed")
-}
-
-func TestReject_UpdateStatusError(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	requestID := "req-1"
-
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			return newPendingRequest(requestID, "emp-1", 5), nil
-		}
-		return nil, nil
-	}
-	d.vacationRepo.UpdateStatusFn = func(_ context.Context, _ string, _ domain.VacationStatus, _ string, _ *string) error {
-		return errors.New("update failed")
-	}
-
-	_, err := d.svc.Reject(ctx, requestID, "admin-1", nil)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInternal)
-}
-
-// =========================================================================
-// GetByID
-// =========================================================================
-
-func TestVacationGetByID_Success(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	requestID := "req-1"
-	expected := newPendingRequest(requestID, "emp-1", 5)
-
-	d.vacationRepo.GetByIDFn = func(_ context.Context, id string) (*domain.VacationRequest, error) {
-		if id == requestID {
-			return expected, nil
-		}
-		return nil, nil
-	}
-
-	result, err := d.svc.GetByID(ctx, requestID)
-
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	assert.Equal(t, requestID, result.ID)
-	assert.Equal(t, expected.UserID, result.UserID)
-	assert.Equal(t, expected.TotalDays, result.TotalDays)
-}
-
-func TestVacationGetByID_NotFound(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	_, err := d.svc.GetByID(ctx, "nonexistent")
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrNotFound)
-}
-
-func TestVacationGetByID_RepoError(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	d.vacationRepo.GetByIDFn = func(_ context.Context, _ string) (*domain.VacationRequest, error) {
-		return nil, errors.New("db failure")
-	}
-
-	_, err := d.svc.GetByID(ctx, "req-1")
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInternal)
-}
-
-// =========================================================================
-// ListByUser
-// =========================================================================
-
-func TestListByUser_NoFilters(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	expected := []*domain.VacationRequest{
-		newPendingRequest("req-1", userID, 5),
-		newApprovedRequest("req-2", userID, 3),
-	}
-
-	d.vacationRepo.ListByUserFn = func(_ context.Context, uid string, status *domain.VacationStatus, year *int) ([]*domain.VacationRequest, error) {
-		assert.Equal(t, userID, uid)
-		assert.Nil(t, status)
-		assert.Nil(t, year)
-		return expected, nil
-	}
-
-	results, err := d.svc.ListByUser(ctx, userID, nil, nil)
-
-	require.NoError(t, err)
-	assert.Len(t, results, 2)
-}
-
-func TestListByUser_FilterByStatus(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	status := domain.StatusPending
-
-	d.vacationRepo.ListByUserFn = func(_ context.Context, uid string, s *domain.VacationStatus, year *int) ([]*domain.VacationRequest, error) {
-		assert.Equal(t, userID, uid)
-		require.NotNil(t, s)
-		assert.Equal(t, domain.StatusPending, *s)
-		assert.Nil(t, year)
-		return []*domain.VacationRequest{newPendingRequest("req-1", userID, 5)}, nil
-	}
-
-	results, err := d.svc.ListByUser(ctx, userID, &status, nil)
-
-	require.NoError(t, err)
-	assert.Len(t, results, 1)
-}
-
-func TestListByUser_FilterByYear(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	year := 2027
-
-	d.vacationRepo.ListByUserFn = func(_ context.Context, uid string, status *domain.VacationStatus, y *int) ([]*domain.VacationRequest, error) {
-		assert.Equal(t, userID, uid)
-		assert.Nil(t, status)
-		require.NotNil(t, y)
-		assert.Equal(t, 2027, *y)
-		return []*domain.VacationRequest{newPendingRequest("req-1", userID, 5)}, nil
-	}
-
-	results, err := d.svc.ListByUser(ctx, userID, nil, &year)
-
-	require.NoError(t, err)
-	assert.Len(t, results, 1)
-}
-
-func TestListByUser_FilterByStatusAndYear(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	userID := "emp-1"
-	status := domain.StatusApproved
-	year := 2027
-
-	d.vacationRepo.ListByUserFn = func(_ context.Context, uid string, s *domain.VacationStatus, y *int) ([]*domain.VacationRequest, error) {
-		assert.Equal(t, userID, uid)
-		require.NotNil(t, s)
-		assert.Equal(t, domain.StatusApproved, *s)
-		require.NotNil(t, y)
-		assert.Equal(t, 2027, *y)
-		return []*domain.VacationRequest{}, nil
-	}
-
-	results, err := d.svc.ListByUser(ctx, userID, &status, &year)
-
-	require.NoError(t, err)
-	assert.Empty(t, results)
-}
-
-func TestListByUser_RepoError(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	d.vacationRepo.ListByUserFn = func(_ context.Context, _ string, _ *domain.VacationStatus, _ *int) ([]*domain.VacationRequest, error) {
-		return nil, errors.New("db error")
-	}
-
-	_, err := d.svc.ListByUser(ctx, "emp-1", nil, nil)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInternal)
-}
-
-// =========================================================================
-// ListPending
-// =========================================================================
-
-func TestListPending_Success(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	expected := []*domain.VacationRequest{
-		newPendingRequest("req-1", "emp-1", 5),
-		newPendingRequest("req-2", "emp-2", 3),
-	}
-
-	d.vacationRepo.ListPendingFn = func(_ context.Context) ([]*domain.VacationRequest, error) {
-		return expected, nil
-	}
-
-	results, err := d.svc.ListPending(ctx)
-
-	require.NoError(t, err)
-	assert.Len(t, results, 2)
-	assert.Equal(t, domain.StatusPending, results[0].Status)
-	assert.Equal(t, domain.StatusPending, results[1].Status)
-}
-
-func TestListPending_Empty(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	d.vacationRepo.ListPendingFn = func(_ context.Context) ([]*domain.VacationRequest, error) {
-		return []*domain.VacationRequest{}, nil
-	}
-
-	results, err := d.svc.ListPending(ctx)
-
-	require.NoError(t, err)
-	assert.Empty(t, results)
-}
-
-func TestListPending_RepoError(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	d.vacationRepo.ListPendingFn = func(_ context.Context) ([]*domain.VacationRequest, error) {
-		return nil, errors.New("db error")
-	}
-
-	_, err := d.svc.ListPending(ctx)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInternal)
-}
-
-// =========================================================================
-// ListTeam
-// =========================================================================
-
-func TestListTeam_Success(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-	expected := []*domain.TeamVacation{
-		{
-			ID:        "req-1",
-			UserID:    "emp-1",
-			UserName:  "Alice",
-			StartDate: "2027-06-16",
-			EndDate:   "2027-06-20",
-			TotalDays: 5,
+	calls := map[string]func() error{
+		"Create": func() error {
+			_, err := f.Create(ctx, "emp", dto.CreateVacationRequest{StartDate: "21/06/2027", EndDate: "23/06/2027"})
+			return err
 		},
-		{
-			ID:        "req-2",
-			UserID:    "emp-2",
-			UserName:  "Bob",
-			StartDate: "2027-06-23",
-			EndDate:   "2027-06-25",
-			TotalDays: 3,
-		},
+		"Cancel":  func() error { return f.Cancel(ctx, "req", "emp") },
+		"Approve": f.approval("req"),
+		"Reject":  func() error { _, err := f.Reject(ctx, "req", "admin", nil); return err },
+		"GetByID": func() error { _, err := f.GetByID(ctx, "req"); return err },
 	}
 
-	d.vacationRepo.ListTeamFn = func(_ context.Context, month, year int) ([]*domain.TeamVacation, error) {
-		assert.Equal(t, 6, month)
-		assert.Equal(t, 2027, year)
-		return expected, nil
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			err := call()
+			require.Error(t, err)
+			var appErr *dto.AppError
+			assert.NotErrorAs(t, err, &appErr)
+		})
 	}
-
-	results, err := d.svc.ListTeam(ctx, 6, 2027)
-
-	require.NoError(t, err)
-	assert.Len(t, results, 2)
-	assert.Equal(t, "Alice", results[0].UserName)
-	assert.Equal(t, "Bob", results[1].UserName)
-}
-
-func TestListTeam_InvalidMonth_Zero(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	_, err := d.svc.ListTeam(ctx, 0, 2027)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrValidation)
-	assert.Contains(t, err.Error(), "month must be between 1 and 12")
-}
-
-func TestListTeam_InvalidMonth_Thirteen(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	_, err := d.svc.ListTeam(ctx, 13, 2027)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrValidation)
-	assert.Contains(t, err.Error(), "month must be between 1 and 12")
-}
-
-func TestListTeam_InvalidMonth_Negative(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	_, err := d.svc.ListTeam(ctx, -1, 2027)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrValidation)
-}
-
-func TestListTeam_InvalidYear_TooLow(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	_, err := d.svc.ListTeam(ctx, 6, 1999)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrValidation)
-	assert.Contains(t, err.Error(), "invalid year")
-}
-
-func TestListTeam_InvalidYear_TooHigh(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	_, err := d.svc.ListTeam(ctx, 6, 2101)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrValidation)
-	assert.Contains(t, err.Error(), "invalid year")
-}
-
-func TestListTeam_BoundaryMonth_One(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	d.vacationRepo.ListTeamFn = func(_ context.Context, month, year int) ([]*domain.TeamVacation, error) {
-		assert.Equal(t, 1, month)
-		return []*domain.TeamVacation{}, nil
-	}
-
-	results, err := d.svc.ListTeam(ctx, 1, 2027)
-
-	require.NoError(t, err)
-	assert.Empty(t, results)
-}
-
-func TestListTeam_BoundaryMonth_Twelve(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	d.vacationRepo.ListTeamFn = func(_ context.Context, month, year int) ([]*domain.TeamVacation, error) {
-		assert.Equal(t, 12, month)
-		return []*domain.TeamVacation{}, nil
-	}
-
-	results, err := d.svc.ListTeam(ctx, 12, 2027)
-
-	require.NoError(t, err)
-	assert.Empty(t, results)
-}
-
-func TestListTeam_BoundaryYear_2000(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	d.vacationRepo.ListTeamFn = func(_ context.Context, month, year int) ([]*domain.TeamVacation, error) {
-		assert.Equal(t, 2000, year)
-		return []*domain.TeamVacation{}, nil
-	}
-
-	results, err := d.svc.ListTeam(ctx, 6, 2000)
-
-	require.NoError(t, err)
-	assert.Empty(t, results)
-}
-
-func TestListTeam_BoundaryYear_2100(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	d.vacationRepo.ListTeamFn = func(_ context.Context, month, year int) ([]*domain.TeamVacation, error) {
-		assert.Equal(t, 2100, year)
-		return []*domain.TeamVacation{}, nil
-	}
-
-	results, err := d.svc.ListTeam(ctx, 6, 2100)
-
-	require.NoError(t, err)
-	assert.Empty(t, results)
-}
-
-func TestListTeam_RepoError(t *testing.T) {
-	d := newServiceBundle()
-	ctx := context.Background()
-
-	d.vacationRepo.ListTeamFn = func(_ context.Context, _, _ int) ([]*domain.TeamVacation, error) {
-		return nil, errors.New("db error")
-	}
-
-	_, err := d.svc.ListTeam(ctx, 6, 2027)
-
-	require.Error(t, err)
-	assertVacationAppError(t, err, dto.ErrInternal)
 }

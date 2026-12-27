@@ -2,7 +2,6 @@ package handler_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"vacaytracker-api/internal/domain"
 	"vacaytracker-api/internal/dto"
 	"vacaytracker-api/internal/handler"
+	"vacaytracker-api/internal/repository"
 	"vacaytracker-api/internal/service"
 	"vacaytracker-api/internal/testutil"
 )
@@ -31,7 +31,6 @@ type adminTestDeps struct {
 	userRepo     *testutil.MockUserRepository
 	vacRepo      *testutil.MockVacationRepository
 	settingsRepo *testutil.MockSettingsRepository
-	transactor   *testutil.MockTransactor
 	handler      *handler.AdminHandler
 	router       *gin.Engine
 }
@@ -43,7 +42,9 @@ func setupAdminTest(t *testing.T) *adminTestDeps {
 	userRepo := &testutil.MockUserRepository{}
 	vacRepo := &testutil.MockVacationRepository{}
 	settingsRepo := &testutil.MockSettingsRepository{}
-	transactor := &testutil.MockTransactor{}
+	transactor := &testutil.MockTransactor{
+		Repos: repository.Repositories{Users: userRepo, Vacations: vacRepo, Settings: settingsRepo},
+	}
 
 	cfg := &config.Config{
 		JWTSecret: "test-secret-key-that-is-at-least-32-chars",
@@ -51,12 +52,12 @@ func setupAdminTest(t *testing.T) *adminTestDeps {
 	}
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret)
-	userService := service.NewUserService(userRepo, authService)
-	vacationService := service.NewVacationService(vacRepo, userRepo, settingsRepo, transactor)
+	userService := service.NewUserService(userRepo, transactor, authService)
+	vacationService := service.NewVacationService(vacRepo, transactor)
 	emailService := service.NewEmailService(cfg)
 	newsletterService := service.NewNewsletterService(cfg, userRepo, vacRepo, settingsRepo, emailService)
 
-	h := handler.NewAdminHandler(cfg, userService, userRepo, vacationService, vacRepo, settingsRepo, emailService, newsletterService)
+	h := handler.NewAdminHandler(cfg, userService, userRepo, vacationService, settingsRepo, emailService, newsletterService)
 
 	r := gin.New()
 	admin := r.Group("/api/admin")
@@ -82,7 +83,6 @@ func setupAdminTest(t *testing.T) *adminTestDeps {
 		userRepo:     userRepo,
 		vacRepo:      vacRepo,
 		settingsRepo: settingsRepo,
-		transactor:   transactor,
 		handler:      h,
 		router:       r,
 	}
@@ -204,6 +204,9 @@ func TestAdminCreateUser_Success(t *testing.T) {
 		return false, nil
 	}
 	deps.userRepo.CreateFn = func(ctx context.Context, user *domain.User) error {
+		deps.userRepo.GetByIDFn = func(ctx context.Context, id string) (*domain.User, error) {
+			return user, nil
+		}
 		return nil
 	}
 
@@ -308,7 +311,7 @@ func TestAdminGetUser_NotFound(t *testing.T) {
 
 	var resp dto.ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrNotFound, resp.Code)
+	assert.Equal(t, dto.ErrUserNotFound, resp.Code)
 }
 
 // ===================================================================
@@ -329,7 +332,7 @@ func TestAdminUpdateUser_Success(t *testing.T) {
 	deps.userRepo.EmailExistsExcludingFn = func(ctx context.Context, email, excludeID string) (bool, error) {
 		return false, nil
 	}
-	deps.userRepo.UpdateFn = func(ctx context.Context, u *domain.User) error {
+	deps.userRepo.UpdateProfileFn = func(ctx context.Context, u *domain.User) error {
 		return nil
 	}
 
@@ -367,7 +370,7 @@ func TestAdminUpdateUser_NotFound(t *testing.T) {
 
 	var resp dto.ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrNotFound, resp.Code)
+	assert.Equal(t, dto.ErrUserNotFound, resp.Code)
 }
 
 func TestAdminUpdateUser_InvalidBody(t *testing.T) {
@@ -449,7 +452,7 @@ func TestAdminDeleteUser_NotFound(t *testing.T) {
 
 	var resp dto.ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrNotFound, resp.Code)
+	assert.Equal(t, dto.ErrUserNotFound, resp.Code)
 }
 
 // ===================================================================
@@ -468,6 +471,7 @@ func TestAdminUpdateBalance_Success(t *testing.T) {
 		return nil, nil
 	}
 	deps.userRepo.UpdateVacationBalanceFn = func(ctx context.Context, id string, balance int) error {
+		user.VacationBalance = balance
 		return nil
 	}
 
@@ -504,7 +508,7 @@ func TestAdminUpdateBalance_UserNotFound(t *testing.T) {
 
 	var resp dto.ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrNotFound, resp.Code)
+	assert.Equal(t, dto.ErrUserNotFound, resp.Code)
 }
 
 func TestAdminUpdateBalance_InvalidBody(t *testing.T) {
@@ -589,7 +593,7 @@ func TestAdminReview_ApproveSuccess(t *testing.T) {
 		return nil, nil
 	}
 
-	deps.vacRepo.UpdateStatusTxFn = func(ctx context.Context, tx *sql.Tx, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error {
+	deps.vacRepo.ReviewFn = func(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error {
 		assert.Equal(t, "vac-1", id)
 		assert.Equal(t, domain.StatusApproved, status)
 		assert.Equal(t, "admin-1", reviewedBy)
@@ -597,9 +601,10 @@ func TestAdminReview_ApproveSuccess(t *testing.T) {
 		return nil
 	}
 
-	deps.userRepo.UpdateVacationBalanceTxFn = func(ctx context.Context, tx *sql.Tx, id string, balance int) error {
+	deducted := 0
+	deps.userRepo.DeductVacationBalanceFn = func(ctx context.Context, id string, days int) error {
 		assert.Equal(t, "user-10", id)
-		assert.Equal(t, 17, balance) // 20 - 3
+		deducted += days
 		return nil
 	}
 
@@ -616,6 +621,7 @@ func TestAdminReview_ApproveSuccess(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "vac-1", resp.ID)
 	assert.Equal(t, "approved", resp.Status)
+	assert.Equal(t, 3, deducted)
 }
 
 func TestAdminReview_RejectSuccess(t *testing.T) {
@@ -640,7 +646,7 @@ func TestAdminReview_RejectSuccess(t *testing.T) {
 		return nil, nil
 	}
 
-	deps.vacRepo.UpdateStatusFn = func(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error {
+	deps.vacRepo.ReviewFn = func(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error {
 		assert.Equal(t, "vac-2", id)
 		assert.Equal(t, domain.StatusRejected, status)
 		assert.Equal(t, "admin-1", reviewedBy)
@@ -864,7 +870,7 @@ func TestAdminReview_VacationNotFound(t *testing.T) {
 
 	var resp dto.ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrNotFound, resp.Code)
+	assert.Equal(t, dto.ErrRequestNotFound, resp.Code)
 }
 
 func TestAdminReview_AlreadyProcessed(t *testing.T) {
@@ -891,7 +897,7 @@ func TestAdminReview_AlreadyProcessed(t *testing.T) {
 
 	var resp dto.ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrAlreadyExists, resp.Code)
+	assert.Equal(t, dto.ErrRequestAlreadyProcessed, resp.Code)
 }
 
 func TestAdminGetSettings_RepoError(t *testing.T) {
@@ -983,6 +989,9 @@ func TestAdminCreateUser_WithCustomBalance(t *testing.T) {
 		return false, nil
 	}
 	deps.userRepo.CreateFn = func(ctx context.Context, user *domain.User) error {
+		deps.userRepo.GetByIDFn = func(ctx context.Context, id string) (*domain.User, error) {
+			return user, nil
+		}
 		return nil
 	}
 
@@ -1070,4 +1079,42 @@ func TestAdminResetBalances_SettingsRepoError(t *testing.T) {
 	var resp dto.ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, dto.ErrInternal, resp.Code)
+}
+
+// ===================================================================
+// Balance limits, the same wherever a balance can be set
+// ===================================================================
+
+func TestAdminBalanceLimits(t *testing.T) {
+	routes := []struct {
+		name, method, path, body string
+		okStatus                 int
+	}{
+		{"create user", http.MethodPost, "/api/admin/users", `{"email":"new@test.com","password":"securePass1","name":"New User","role":"employee","vacationBalance":%s}`, http.StatusCreated},
+		{"update user", http.MethodPut, "/api/admin/users/user-42", `{"vacationBalance":%s}`, http.StatusOK},
+		{"update balance", http.MethodPut, "/api/admin/users/user-42/balance", `{"vacationBalance":%s}`, http.StatusOK},
+	}
+	balances := map[string]bool{"0": true, "365": true, "-1": false, "366": false, "1.5": false}
+
+	for _, route := range routes {
+		for balance, valid := range balances {
+			t.Run(route.name+" "+balance, func(t *testing.T) {
+				deps := setupAdminTest(t)
+				deps.userRepo.GetByIDFn = func(ctx context.Context, id string) (*domain.User, error) {
+					return sampleUser(id, "emp@test.com", "Employee", domain.RoleEmployee, 20), nil
+				}
+
+				req := httptest.NewRequest(route.method, route.path, strings.NewReader(fmt.Sprintf(route.body, balance)))
+				req.Header.Set("Content-Type", "application/json")
+				w := httptest.NewRecorder()
+				deps.router.ServeHTTP(w, req)
+
+				if valid {
+					assert.Equal(t, route.okStatus, w.Code, w.Body.String())
+				} else {
+					assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+				}
+			})
+		}
+	}
 }

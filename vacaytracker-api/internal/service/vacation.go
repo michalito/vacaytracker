@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,42 +13,27 @@ import (
 	"vacaytracker-api/internal/repository"
 )
 
-// Vacation service errors
-var (
-	ErrInsufficientBalance  = errors.New("insufficient vacation balance")
-	ErrInvalidDateRange     = errors.New("end date must be after start date")
-	ErrDateInPast           = errors.New("start date cannot be in the past")
-	ErrRequestNotFound      = errors.New("vacation request not found")
-	ErrCannotCancelApproved = errors.New("cannot cancel approved request")
-	ErrCannotCancelRejected = errors.New("cannot cancel rejected request")
-	ErrAlreadyProcessed     = errors.New("request already processed")
-	ErrAccessDenied         = errors.New("access denied")
-)
-
-// VacationService handles vacation request business logic
+// VacationService handles the life of a vacation request: created, then approved, rejected
+// or cancelled. A request's days leave the user's balance in the same transaction that
+// approves it.
+//
+// Business rule violations are returned as *dto.AppError. Any other error is unexpected.
 type VacationService struct {
-	vacationRepo repository.VacationRepository
-	userRepo     repository.UserRepository
-	settingsRepo repository.SettingsRepository
+	vacationRepo repository.VacationRepository // reads only; writes go through transactor
 	transactor   repository.Transactor
+	now          func() time.Time
 }
 
 // NewVacationService creates a new VacationService
-func NewVacationService(
-	vacationRepo repository.VacationRepository,
-	userRepo repository.UserRepository,
-	settingsRepo repository.SettingsRepository,
-	transactor repository.Transactor,
-) *VacationService {
+func NewVacationService(vacationRepo repository.VacationRepository, transactor repository.Transactor) *VacationService {
 	return &VacationService{
 		vacationRepo: vacationRepo,
-		userRepo:     userRepo,
-		settingsRepo: settingsRepo,
 		transactor:   transactor,
+		now:          time.Now,
 	}
 }
 
-// Create creates a new vacation request
+// Create creates a new vacation request. Requests from admins are approved immediately.
 func (s *VacationService) Create(ctx context.Context, userID string, req dto.CreateVacationRequest) (*domain.VacationRequest, error) {
 	// Parse dates (DD/MM/YYYY -> time.Time)
 	startDate, err := parseDDMMYYYY(req.StartDate)
@@ -63,236 +46,52 @@ func (s *VacationService) Create(ctx context.Context, userID string, req dto.Cre
 		return nil, dto.ErrValidationError(fmt.Sprintf("invalid end date format: %v", err))
 	}
 
-	// Validate date range
 	if endDate.Before(startDate) {
-		return nil, dto.ErrValidationError("end date must be after or equal to start date")
+		return nil, dto.ErrInvalidDateRangeError()
+	}
+	if startDate.Before(calendarDate(s.now())) {
+		return nil, dto.ErrDateInPastError()
 	}
 
-	// Check if start date is in the past
-	today := time.Now().UTC().Truncate(24 * time.Hour)
-	if startDate.Before(today) {
-		return nil, dto.ErrValidationError("start date cannot be in the past")
-	}
-
-	// Get settings for business day calculation
-	settings, err := s.settingsRepo.Get(ctx)
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to get settings")
-	}
-
-	// Calculate business days
-	totalDays := calculateBusinessDays(startDate, endDate, settings.WeekendPolicy)
-	if totalDays == 0 {
-		return nil, dto.ErrValidationError("selected dates result in zero vacation days")
-	}
-
-	// Get user and check balance
-	user, err := s.userRepo.GetByID(ctx, userID)
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to get user")
-	}
-	if user == nil {
-		return nil, dto.ErrNotFoundError("user")
-	}
-
-	if user.VacationBalance < totalDays {
-		return nil, dto.ErrInsufficientBalanceError(totalDays, user.VacationBalance)
-	}
-
-	// Format dates for storage
-	startDateStr := startDate.Format("2006-01-02")
-	endDateStr := endDate.Format("2006-01-02")
-
-	// Check for overlapping requests
-	hasOverlap, err := s.vacationRepo.HasOverlap(ctx, userID, startDateStr, endDateStr)
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to check for overlapping requests")
-	}
-	if hasOverlap {
-		return nil, dto.ErrOverlappingRequestError()
-	}
-
-	// Create request - auto-approve for admins
-	status := domain.StatusPending
-	if user.IsAdmin() {
-		status = domain.StatusApproved
-	}
-
-	vacation := &domain.VacationRequest{
-		ID:        uuid.New().String(),
-		UserID:    userID,
-		StartDate: startDateStr,
-		EndDate:   endDateStr,
-		TotalDays: totalDays,
-		Status:    status,
-	}
-
-	if req.Reason != "" {
-		vacation.Reason = &req.Reason
-	}
-
-	// For admins, create request and deduct balance atomically
-	if user.IsAdmin() {
-		newBalance := user.VacationBalance - totalDays
-		if newBalance < 0 {
-			newBalance = 0
-		}
-
-		err = s.transactor.Transaction(func(tx *sql.Tx) error {
-			if err := s.vacationRepo.CreateTx(ctx, tx, vacation); err != nil {
-				return err
-			}
-			if err := s.userRepo.UpdateVacationBalanceTx(ctx, tx, userID, newBalance); err != nil {
-				return err
-			}
-			return nil
-		})
-
-		if err != nil {
-			return nil, dto.ErrInternalErrorWithMessage("failed to create vacation request")
-		}
-	} else {
-		if err := s.vacationRepo.Create(ctx, vacation); err != nil {
-			return nil, dto.ErrInternalErrorWithMessage("failed to create vacation request")
-		}
-	}
-
-	// Fetch the created request with user info
-	return s.vacationRepo.GetByID(ctx, vacation.ID)
-}
-
-// Cancel cancels a pending vacation request
-func (s *VacationService) Cancel(ctx context.Context, requestID, userID string) error {
-	request, err := s.vacationRepo.GetByID(ctx, requestID)
-	if err != nil {
-		return dto.ErrInternalErrorWithMessage("failed to get vacation request")
-	}
-	if request == nil {
-		return dto.ErrNotFoundError("vacation request")
-	}
-
-	// Check ownership
-	if request.UserID != userID {
-		return dto.ErrForbiddenError("you can only cancel your own requests")
-	}
-
-	// Check status
-	if request.IsApproved() {
-		return dto.ErrForbiddenError("cannot cancel approved request")
-	}
-	if request.IsRejected() {
-		return dto.ErrForbiddenError("cannot cancel rejected request")
-	}
-
-	return s.vacationRepo.Delete(ctx, requestID)
-}
-
-// Approve approves a pending request and deducts balance atomically using a transaction
-func (s *VacationService) Approve(ctx context.Context, requestID, adminID string) (*domain.VacationRequest, error) {
-	request, err := s.vacationRepo.GetByID(ctx, requestID)
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to get vacation request")
-	}
-	if request == nil {
-		return nil, dto.ErrNotFoundError("vacation request")
-	}
-
-	if !request.IsPending() {
-		return nil, dto.ErrConflictError("request has already been processed")
-	}
-
-	// Get user to check balance
-	user, err := s.userRepo.GetByID(ctx, request.UserID)
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to get user")
-	}
-	if user == nil {
-		return nil, dto.ErrNotFoundError("user")
-	}
-
-	// Check if user still has enough balance
-	if user.VacationBalance < request.TotalDays {
-		return nil, dto.ErrInsufficientBalanceError(request.TotalDays, user.VacationBalance)
-	}
-
-	// Calculate new balance
-	newBalance := user.VacationBalance - request.TotalDays
-	if newBalance < 0 {
-		newBalance = 0
-	}
-
-	// Execute status update and balance deduction atomically in a transaction
-	err = s.transactor.Transaction(func(tx *sql.Tx) error {
-		// Update status
-		if err := s.vacationRepo.UpdateStatusTx(ctx, tx, requestID, domain.StatusApproved, adminID, nil); err != nil {
-			return err
-		}
-
-		// Deduct vacation balance
-		if err := s.userRepo.UpdateVacationBalanceTx(ctx, tx, request.UserID, newBalance); err != nil {
-			return err
-		}
-
-		return nil
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.VacationRequest, error) {
+		return createRequest(ctx, tx, userID, startDate, endDate, req.Reason)
 	})
+}
 
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to approve request")
-	}
+// Cancel deletes a user's own pending request
+func (s *VacationService) Cancel(ctx context.Context, requestID, userID string) error {
+	return s.transactor.WithinTx(ctx, func(tx repository.Repositories) error {
+		return cancelRequest(ctx, tx, requestID, userID)
+	})
+}
 
-	// Fetch updated request
-	return s.vacationRepo.GetByID(ctx, requestID)
+// Approve approves a pending request and deducts its days from the user's balance
+func (s *VacationService) Approve(ctx context.Context, requestID, adminID string) (*domain.VacationRequest, error) {
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.VacationRequest, error) {
+		return approveRequest(ctx, tx, requestID, adminID)
+	})
 }
 
 // Reject rejects a pending request
 func (s *VacationService) Reject(ctx context.Context, requestID, adminID string, reason *string) (*domain.VacationRequest, error) {
-	request, err := s.vacationRepo.GetByID(ctx, requestID)
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to get vacation request")
-	}
-	if request == nil {
-		return nil, dto.ErrNotFoundError("vacation request")
-	}
-
-	if !request.IsPending() {
-		return nil, dto.ErrConflictError("request has already been processed")
-	}
-
-	if err := s.vacationRepo.UpdateStatus(ctx, requestID, domain.StatusRejected, adminID, reason); err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to reject request")
-	}
-
-	return s.vacationRepo.GetByID(ctx, requestID)
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.VacationRequest, error) {
+		return rejectRequest(ctx, tx, requestID, adminID, reason)
+	})
 }
 
 // GetByID retrieves a vacation request by ID
 func (s *VacationService) GetByID(ctx context.Context, requestID string) (*domain.VacationRequest, error) {
-	request, err := s.vacationRepo.GetByID(ctx, requestID)
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to get vacation request")
-	}
-	if request == nil {
-		return nil, dto.ErrNotFoundError("vacation request")
-	}
-	return request, nil
+	return requireRequest(ctx, s.vacationRepo, requestID)
 }
 
 // ListByUser retrieves vacation requests for a user
 func (s *VacationService) ListByUser(ctx context.Context, userID string, status *domain.VacationStatus, year *int) ([]*domain.VacationRequest, error) {
-	requests, err := s.vacationRepo.ListByUser(ctx, userID, status, year)
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to list vacation requests")
-	}
-	return requests, nil
+	return s.vacationRepo.ListByUser(ctx, userID, status, year)
 }
 
 // ListPending retrieves all pending vacation requests (for admin)
 func (s *VacationService) ListPending(ctx context.Context) ([]*domain.VacationRequest, error) {
-	requests, err := s.vacationRepo.ListPending(ctx)
-	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to list pending requests")
-	}
-	return requests, nil
+	return s.vacationRepo.ListPending(ctx)
 }
 
 // ListTeam retrieves team vacations for a given month/year
@@ -304,11 +103,157 @@ func (s *VacationService) ListTeam(ctx context.Context, month, year int) ([]*dom
 		return nil, dto.ErrValidationError("invalid year")
 	}
 
-	vacations, err := s.vacationRepo.ListTeam(ctx, month, year)
+	return s.vacationRepo.ListTeam(ctx, month, year)
+}
+
+// ============================================
+// Transaction bodies
+//
+// These are functions rather than methods so that the transaction's repositories are the
+// only ones they can reach (see repository.Transactor).
+// ============================================
+
+func createRequest(ctx context.Context, tx repository.Repositories, userID string, startDate, endDate time.Time, reason string) (*domain.VacationRequest, error) {
+	settings, err := tx.Settings.Get(ctx)
 	if err != nil {
-		return nil, dto.ErrInternalErrorWithMessage("failed to list team vacations")
+		return nil, err
 	}
-	return vacations, nil
+
+	totalDays := calculateBusinessDays(startDate, endDate, settings.WeekendPolicy)
+	if totalDays == 0 {
+		return nil, dto.ErrValidationError("selected dates result in zero vacation days")
+	}
+
+	user, err := requireUser(ctx, tx.Users, userID)
+	if err != nil {
+		return nil, err
+	}
+	if user.VacationBalance < totalDays {
+		return nil, dto.ErrInsufficientBalanceError(totalDays, user.VacationBalance)
+	}
+
+	request := &domain.VacationRequest{
+		ID:        uuid.New().String(),
+		UserID:    userID,
+		StartDate: startDate.Format(time.DateOnly),
+		EndDate:   endDate.Format(time.DateOnly),
+		TotalDays: totalDays,
+		Status:    domain.StatusPending,
+	}
+	if reason != "" {
+		request.Reason = &reason
+	}
+
+	overlaps, err := tx.Vacations.HasOverlap(ctx, userID, request.StartDate, request.EndDate)
+	if err != nil {
+		return nil, err
+	}
+	if overlaps {
+		return nil, dto.ErrOverlappingRequestError()
+	}
+
+	if user.IsAdmin() {
+		request.Status = domain.StatusApproved
+		if err := tx.Users.DeductVacationBalance(ctx, userID, totalDays); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Vacations.Create(ctx, request); err != nil {
+		return nil, err
+	}
+
+	return requireRequest(ctx, tx.Vacations, request.ID)
+}
+
+func cancelRequest(ctx context.Context, tx repository.Repositories, requestID, userID string) error {
+	request, err := requireRequest(ctx, tx.Vacations, requestID)
+	if err != nil {
+		return err
+	}
+	if request.UserID != userID {
+		return dto.ErrForbiddenError("you can only cancel your own requests")
+	}
+
+	switch request.Status {
+	case domain.StatusApproved:
+		return dto.ErrCannotCancelApprovedError()
+	case domain.StatusRejected:
+		return dto.ErrCannotCancelRejectedError()
+	}
+
+	return tx.Vacations.DeletePending(ctx, requestID)
+}
+
+func approveRequest(ctx context.Context, tx repository.Repositories, requestID, adminID string) (*domain.VacationRequest, error) {
+	request, err := requirePendingRequest(ctx, tx.Vacations, requestID)
+	if err != nil {
+		return nil, err
+	}
+
+	// The balance may have changed since the request was created
+	user, err := requireUser(ctx, tx.Users, request.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if user.VacationBalance < request.TotalDays {
+		return nil, dto.ErrInsufficientBalanceError(request.TotalDays, user.VacationBalance)
+	}
+
+	if err := tx.Vacations.Review(ctx, requestID, domain.StatusApproved, adminID, nil); err != nil {
+		return nil, err
+	}
+	if err := tx.Users.DeductVacationBalance(ctx, user.ID, request.TotalDays); err != nil {
+		return nil, err
+	}
+
+	return requireRequest(ctx, tx.Vacations, requestID)
+}
+
+func rejectRequest(ctx context.Context, tx repository.Repositories, requestID, adminID string, reason *string) (*domain.VacationRequest, error) {
+	if _, err := requirePendingRequest(ctx, tx.Vacations, requestID); err != nil {
+		return nil, err
+	}
+	if err := tx.Vacations.Review(ctx, requestID, domain.StatusRejected, adminID, reason); err != nil {
+		return nil, err
+	}
+
+	return requireRequest(ctx, tx.Vacations, requestID)
+}
+
+// requireRequest loads a vacation request that must exist
+func requireRequest(ctx context.Context, vacations repository.VacationRepository, id string) (*domain.VacationRequest, error) {
+	request, err := vacations.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if request == nil {
+		return nil, dto.ErrRequestNotFoundError()
+	}
+	return request, nil
+}
+
+// requirePendingRequest loads a vacation request that must exist and still await review
+func requirePendingRequest(ctx context.Context, vacations repository.VacationRepository, id string) (*domain.VacationRequest, error) {
+	request, err := requireRequest(ctx, vacations, id)
+	if err != nil {
+		return nil, err
+	}
+	if !request.IsPending() {
+		return nil, dto.ErrRequestAlreadyProcessedError()
+	}
+	return request, nil
+}
+
+// ============================================
+// Date helpers
+// ============================================
+
+// calendarDate returns the date t falls on in its own timezone, as UTC midnight: the form
+// parseDDMMYYYY returns, so the two can be compared. With time.Now, "today" follows the
+// server's timezone (the TZ environment variable).
+func calendarDate(t time.Time) time.Time {
+	year, month, day := t.Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 }
 
 // parseDDMMYYYY parses DD/MM/YYYY format to time.Time

@@ -312,6 +312,7 @@ volumes:
 | `PORT` | No | `3000` | Server port |
 | `ENV` | No | `development` | Environment (development/production) |
 | `APP_URL` | Production | `http://localhost:3000` | Public URL |
+| `TZ` | No | UTC in Docker | Timezone of "today" when requests are checked for past dates, e.g. `Europe/Athens` |
 | **Database** |
 | `DB_PATH` | No | `./data/vacaytracker.db` | SQLite database path |
 | **Authentication** |
