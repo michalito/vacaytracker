@@ -144,7 +144,8 @@ func createRequest(ctx context.Context, tx repository.Repositories, userID strin
 		request.Reason = &reason
 	}
 
-	overlaps, err := tx.Vacations.HasOverlap(ctx, userID, request.StartDate, request.EndDate)
+	overlaps, err := tx.Vacations.HasOverlap(ctx, userID, request.StartDate, request.EndDate,
+		domain.StatusPending, domain.StatusApproved)
 	if err != nil {
 		return nil, err
 	}
@@ -188,6 +189,17 @@ func approveRequest(ctx context.Context, tx repository.Repositories, requestID, 
 	request, err := requirePendingRequest(ctx, tx.Vacations, requestID)
 	if err != nil {
 		return nil, err
+	}
+
+	// New requests cannot overlap, but older versions let some through. Approving both would
+	// deduct the shared days twice.
+	overlaps, err := tx.Vacations.HasOverlap(ctx, request.UserID, request.StartDate, request.EndDate,
+		domain.StatusApproved)
+	if err != nil {
+		return nil, err
+	}
+	if overlaps {
+		return nil, dto.ErrOverlappingRequestError()
 	}
 
 	// The balance may have changed since the request was created

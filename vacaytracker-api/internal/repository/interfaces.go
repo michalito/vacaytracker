@@ -72,7 +72,9 @@ type VacationRepository interface {
 	// DeletePending deletes a pending request, or returns ErrNotPending. Reviewed requests
 	// are never deleted: their days have already been deducted.
 	DeletePending(ctx context.Context, id string) error
-	HasOverlap(ctx context.Context, userID, startDate, endDate string) (bool, error)
+	// HasOverlap checks if a user has a request with one of the statuses that shares at least
+	// one day with the given range
+	HasOverlap(ctx context.Context, userID, startDate, endDate string, statuses ...domain.VacationStatus) (bool, error)
 	GetMonthlyStats(ctx context.Context, year, month int) (*MonthlyStats, error)
 }
 

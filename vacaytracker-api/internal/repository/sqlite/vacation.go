@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"vacaytracker-api/internal/domain"
@@ -175,18 +176,23 @@ func (r *VacationRepository) GetMonthlyStats(ctx context.Context, year, month in
 	return &stats, nil
 }
 
-// HasOverlap checks if a user has a pending or approved request that shares at least one
-// day with the given date range
-func (r *VacationRepository) HasOverlap(ctx context.Context, userID, startDate, endDate string) (bool, error) {
+// HasOverlap checks if a user has a request with one of the statuses that shares at least one
+// day with the given range
+func (r *VacationRepository) HasOverlap(ctx context.Context, userID, startDate, endDate string, statuses ...domain.VacationStatus) (bool, error) {
+	args := []any{userID, endDate, startDate}
+	for _, status := range statuses {
+		args = append(args, string(status))
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?, ", len(statuses)), ", ")
 	query := `
 		SELECT EXISTS (
 			SELECT 1 FROM vacation_requests
-			WHERE user_id = ? AND status IN ('pending', 'approved')
-			  AND start_date <= ? AND end_date >= ?
+			WHERE user_id = ? AND start_date <= ? AND end_date >= ?
+			  AND status IN (` + placeholders + `)
 		)
 	`
 	var overlaps bool
-	if err := r.db.QueryRowContext(ctx, query, userID, endDate, startDate).Scan(&overlaps); err != nil {
+	if err := r.db.QueryRowContext(ctx, query, args...).Scan(&overlaps); err != nil {
 		return false, fmt.Errorf("failed to check for overlapping requests: %w", err)
 	}
 	return overlaps, nil

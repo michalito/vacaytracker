@@ -158,7 +158,7 @@ type MockVacationRepository struct {
 	ListTeamFn        func(ctx context.Context, month, year int) ([]*domain.TeamVacation, error)
 	ReviewFn          func(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error
 	DeletePendingFn   func(ctx context.Context, id string) error
-	HasOverlapFn      func(ctx context.Context, userID, startDate, endDate string) (bool, error)
+	HasOverlapFn      func(ctx context.Context, userID, startDate, endDate string, statuses ...domain.VacationStatus) (bool, error)
 	GetMonthlyStatsFn func(ctx context.Context, year, month int) (*repository.MonthlyStats, error)
 }
 
@@ -211,9 +211,9 @@ func (m *MockVacationRepository) DeletePending(ctx context.Context, id string) e
 	return nil
 }
 
-func (m *MockVacationRepository) HasOverlap(ctx context.Context, userID, startDate, endDate string) (bool, error) {
+func (m *MockVacationRepository) HasOverlap(ctx context.Context, userID, startDate, endDate string, statuses ...domain.VacationStatus) (bool, error) {
 	if m.HasOverlapFn != nil {
-		return m.HasOverlapFn(ctx, userID, startDate, endDate)
+		return m.HasOverlapFn(ctx, userID, startDate, endDate, statuses...)
 	}
 	return false, nil
 }

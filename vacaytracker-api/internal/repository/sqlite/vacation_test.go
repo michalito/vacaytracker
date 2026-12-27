@@ -457,54 +457,38 @@ func TestVacationGuardedWrites_RequirePendingRequest(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// HasOverlap true
+// HasOverlap: whose requests and which statuses count
 // ---------------------------------------------------------------------------
 
-func TestVacationHasOverlap_True(t *testing.T) {
-	_, userRepo, vacRepo := setupRepos(t)
-	ctx := context.Background()
+func TestVacationHasOverlap_UserAndStatuses(t *testing.T) {
+	pending, approved, rejected := domain.StatusPending, domain.StatusApproved, domain.StatusRejected
+	tests := []struct {
+		name     string
+		userID   string
+		existing domain.VacationStatus
+		statuses []domain.VacationStatus
+		want     bool
+	}{
+		{"only status", "user1", approved, []domain.VacationStatus{approved}, true},
+		{"one of two statuses", "user1", pending, []domain.VacationStatus{pending, approved}, true},
+		{"other status", "user1", pending, []domain.VacationStatus{approved}, false},
+		{"neither status", "user1", rejected, []domain.VacationStatus{pending, approved}, false},
+		{"other user", "user2", approved, []domain.VacationStatus{pending, approved}, false},
+	}
 
-	testutil.CreateTestUser(t, userRepo, "user1", "u@test.com", "User", domain.RoleEmployee, 25)
-	testutil.CreateTestVacation(t, vacRepo, "v1", "user1", "2027-06-10", "2027-06-20", 9, domain.StatusApproved)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, userRepo, vacRepo := setupRepos(t)
+			testutil.CreateTestUser(t, userRepo, "user1", "u1@test.com", "User", domain.RoleEmployee, 25)
+			testutil.CreateTestUser(t, userRepo, "user2", "u2@test.com", "Other", domain.RoleEmployee, 25)
+			testutil.CreateTestVacation(t, vacRepo, "v1", "user1", "2027-06-10", "2027-06-20", 9, tt.existing)
 
-	// New range overlaps with existing
-	overlap, err := vacRepo.HasOverlap(ctx, "user1", "2027-06-15", "2027-06-25")
-	require.NoError(t, err)
-	assert.True(t, overlap)
-}
+			overlap, err := vacRepo.HasOverlap(context.Background(), tt.userID, "2027-06-15", "2027-06-25", tt.statuses...)
 
-// ---------------------------------------------------------------------------
-// HasOverlap false
-// ---------------------------------------------------------------------------
-
-func TestVacationHasOverlap_False(t *testing.T) {
-	_, userRepo, vacRepo := setupRepos(t)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, userRepo, "user1", "u@test.com", "User", domain.RoleEmployee, 25)
-	testutil.CreateTestVacation(t, vacRepo, "v1", "user1", "2027-06-10", "2027-06-20", 9, domain.StatusApproved)
-
-	// Completely after existing range
-	overlap, err := vacRepo.HasOverlap(ctx, "user1", "2027-07-01", "2027-07-10")
-	require.NoError(t, err)
-	assert.False(t, overlap)
-}
-
-// ---------------------------------------------------------------------------
-// HasOverlap excludes rejected
-// ---------------------------------------------------------------------------
-
-func TestVacationHasOverlap_ExcludesRejected(t *testing.T) {
-	_, userRepo, vacRepo := setupRepos(t)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, userRepo, "user1", "u@test.com", "User", domain.RoleEmployee, 25)
-	// Rejected request — should not count as overlap
-	testutil.CreateTestVacation(t, vacRepo, "v1", "user1", "2027-06-10", "2027-06-20", 9, domain.StatusRejected)
-
-	overlap, err := vacRepo.HasOverlap(ctx, "user1", "2027-06-15", "2027-06-25")
-	require.NoError(t, err)
-	assert.False(t, overlap)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, overlap)
+		})
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -595,48 +579,11 @@ func TestVacationHasOverlap_VariousPatterns(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			overlap, err := vacRepo.HasOverlap(ctx, "user1", tt.start, tt.end)
+			overlap, err := vacRepo.HasOverlap(ctx, "user1", tt.start, tt.end, domain.StatusPending)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantOverlap, overlap)
 		})
 	}
-}
-
-// ---------------------------------------------------------------------------
-// 24b. HasOverlap with pending requests
-// ---------------------------------------------------------------------------
-
-func TestVacationHasOverlap_PendingAlsoCounts(t *testing.T) {
-	_, userRepo, vacRepo := setupRepos(t)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, userRepo, "user1", "u@test.com", "User", domain.RoleEmployee, 25)
-	// Pending request
-	testutil.CreateTestVacation(t, vacRepo, "v1", "user1", "2027-06-10", "2027-06-20", 9, domain.StatusPending)
-
-	overlap, err := vacRepo.HasOverlap(ctx, "user1", "2027-06-15", "2027-06-25")
-	require.NoError(t, err)
-	assert.True(t, overlap)
-}
-
-// ---------------------------------------------------------------------------
-// 24c. HasOverlap does not consider other users
-// ---------------------------------------------------------------------------
-
-func TestVacationHasOverlap_DifferentUser(t *testing.T) {
-	_, userRepo, vacRepo := setupRepos(t)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, userRepo, "user1", "a@test.com", "Alice", domain.RoleEmployee, 25)
-	testutil.CreateTestUser(t, userRepo, "user2", "b@test.com", "Bob", domain.RoleEmployee, 25)
-
-	// user1 has an approved vacation
-	testutil.CreateTestVacation(t, vacRepo, "v1", "user1", "2027-06-10", "2027-06-20", 9, domain.StatusApproved)
-
-	// user2 checks overlap for the same range — should be false
-	overlap, err := vacRepo.HasOverlap(ctx, "user2", "2027-06-10", "2027-06-20")
-	require.NoError(t, err)
-	assert.False(t, overlap)
 }
 
 // ---------------------------------------------------------------------------

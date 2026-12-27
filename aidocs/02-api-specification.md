@@ -191,7 +191,7 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `email` | string | Yes | Valid email format |
-| `password` | string | Yes | Min 6 chars |
+| `password` | string | Yes | Min 6, max 72 characters |
 
 **Response (200 OK):**
 ```json
@@ -1062,6 +1062,7 @@ Content-Type: application/json
 |------|--------|-----------|
 | `REQUEST_NOT_FOUND` | 404 | Request doesn't exist (the user may have cancelled it) |
 | `REQUEST_ALREADY_PROCESSED` | 409 | Not in pending status |
+| `OVERLAPPING_REQUEST` | 409 | Approval of days that are already part of another approved vacation of the user |
 | `INSUFFICIENT_BALANCE` | 422 | Approval would exceed the user's current balance |
 
 **Implementation File:** `internal/handler/admin.go`

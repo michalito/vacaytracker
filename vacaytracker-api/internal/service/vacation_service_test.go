@@ -27,6 +27,7 @@ type vacationFixture struct {
 	db       *sqlite.DB
 	users    *sqlite.UserRepository
 	requests *sqlite.VacationRepository
+	added    int
 }
 
 // newVacationFixture sets up the employees "emp" and "other" and the admin "admin",
@@ -48,11 +49,13 @@ func newVacationFixture(t *testing.T) *vacationFixture {
 	return f
 }
 
-// addRequest stores a request of "emp" for the given number of days. All of them have the
-// same dates: the overlap rule only applies to requests made through the service.
+// addRequest stores a request of "emp" for the given number of days, each in a week of its own
 func (f *vacationFixture) addRequest(t *testing.T, id string, days int, status domain.VacationStatus) {
 	t.Helper()
-	testutil.CreateTestVacation(t, f.requests, id, "emp", "2027-07-05", "2027-07-09", days, status)
+	monday := monday14June.AddDate(0, 0, 7*(3+f.added))
+	f.added++
+	testutil.CreateTestVacation(t, f.requests, id, "emp",
+		monday.Format(time.DateOnly), monday.AddDate(0, 0, 4).Format(time.DateOnly), days, status)
 }
 
 func (f *vacationFixture) balance(t *testing.T, userID string) int {
@@ -283,6 +286,21 @@ func TestVacationReject(t *testing.T) {
 			assert.Equal(t, 10, f.balance(t, "emp"))
 		})
 	}
+}
+
+// Older versions could store overlapping requests
+func TestVacationApprove_RefusesDaysThatAreAlreadyApproved(t *testing.T) {
+	f := newVacationFixture(t)
+	testutil.CreateTestVacation(t, f.requests, "first", "emp", "2027-07-05", "2027-07-09", 5, domain.StatusPending)
+	testutil.CreateTestVacation(t, f.requests, "second", "emp", "2027-07-09", "2027-07-12", 2, domain.StatusPending)
+	require.NoError(t, f.approval("first")())
+
+	assertAppError(t, f.approval("second")(), dto.ErrOverlappingRequest)
+
+	assert.Equal(t, domain.StatusPending, f.request(t, "second").Status)
+	assert.Equal(t, 5, f.balance(t, "emp"))
+	_, err := f.Reject(context.Background(), "second", "admin", nil)
+	assert.NoError(t, err, "it can still be rejected")
 }
 
 func TestVacationReview_OnlyOnce(t *testing.T) {

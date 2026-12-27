@@ -121,7 +121,7 @@ func TestCreate_Success_Employee(t *testing.T) {
 		return nil, nil
 	}
 
-	vacationRepo.HasOverlapFn = func(_ context.Context, userID, start, end string) (bool, error) {
+	vacationRepo.HasOverlapFn = func(_ context.Context, userID, start, end string, _ ...domain.VacationStatus) (bool, error) {
 		return false, nil
 	}
 
@@ -253,7 +253,7 @@ func TestCreate_InsufficientBalance(t *testing.T) {
 		}, nil
 	}
 
-	vacationRepo.HasOverlapFn = func(_ context.Context, userID, start, end string) (bool, error) {
+	vacationRepo.HasOverlapFn = func(_ context.Context, userID, start, end string, _ ...domain.VacationStatus) (bool, error) {
 		return false, nil
 	}
 
