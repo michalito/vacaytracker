@@ -272,7 +272,7 @@ services:
       - EMAIL_FROM_ADDRESS=${EMAIL_FROM_ADDRESS}
       - EMAIL_FROM_NAME=${EMAIL_FROM_NAME}
       - APP_URL=${APP_URL}
-      - TRUSTED_PROXIES=${TRUSTED_PROXIES}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-172.30.0.1}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
@@ -296,6 +296,15 @@ services:
       backend:
         condition: service_healthy
     restart: unless-stopped
+
+# A fixed network, because the API trusts its gateway: that is the address a reverse proxy on this
+# server connects from. Docker could pick another one each time it recreates the network.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
 
 volumes:
   backend-data:
@@ -357,8 +366,6 @@ ADMIN_NAME=Captain Admin
 PORT=3000
 ENV=production
 APP_URL=https://vacaytracker.yourcompany.com
-# The reverse proxy, see "Configure Reverse Proxy"
-TRUSTED_PROXIES=172.16.0.0/12
 
 # Database
 DB_PATH=/app/data/vacaytracker.db
@@ -398,7 +405,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 - [ ] JWT_SECRET is cryptographically random
 - [ ] ADMIN_PASSWORD is secure
 - [ ] SSL/TLS certificate configured
-- [ ] TRUSTED_PROXIES names the reverse proxy, and the API's port is not public
+- [ ] The API's access log shows the clients' addresses, and the API's port is not public
 - [ ] Database backup strategy in place
 - [ ] Monitoring configured
 - [ ] Log aggregation configured
@@ -499,8 +506,8 @@ server {
 
 The API limits logins and requests per client address. Behind a proxy it only sees the proxy's address, so tell it which proxy may name the client in `X-Forwarded-For`:
 
-- Set `TRUSTED_PROXIES` to the address the API sees the proxy under. For a proxy on the Docker host that is the gateway of the Docker network; `172.16.0.0/12` covers the networks Docker usually creates. As long as the variable is missing, the API's access log shows this address for every request.
-- Without it the header is ignored and all users share one limit: five logins per minute for the whole company.
+- `TRUSTED_PROXIES` is the address the API sees the proxy under. The production compose file fixes it for a proxy on the Docker host: the gateway of the Docker network. Set the variable if the proxy runs elsewhere, to its exact address: every address in a range could name any client.
+- If it is wrong, the header is ignored and all users share one limit: five logins per minute for the whole company. Check the API's access log after deploying. It must show the addresses of the clients; if it shows the same one for everybody, that is the proxy's.
 - The proxy must replace the header, as above, and the API must not be reachable past the proxy. Otherwise a client can make up a new address for every login attempt.
 
 #### 5. SSL Certificate (Let's Encrypt)

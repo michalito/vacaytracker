@@ -116,7 +116,7 @@
 |-----------|------|-------|-------|-------------|
 | **VacationBalanceCard** | `src/lib/components/features/dashboard/VacationBalanceCard.svelte` | available, used, upcoming, nextVacation | - | Days left, with a ring of used, upcoming and available days |
 | **RequestModal** | `src/lib/components/features/vacation/RequestModal.svelte` | open (bindable), weekendPolicy | dateRange, reason, isSubmitting, dateError (reset on every open) | Request form on the shared `Modal`; previews business days with the public weekend policy |
-| **RequestTabs** | `src/lib/components/features/vacation/RequestTabs.svelte` | pendingRequests, upcomingRequests, pastRequests, onRequestVacation | - | The user's own requests in three tabs; cancels pending ones after a confirmation |
+| **RequestTabs** | `src/lib/components/features/vacation/RequestTabs.svelte` | pendingRequests, upcomingRequests, pastRequests, onRequestVacation | selectedYear, yearSelectOpen, chosenTab, requestToCancel, cancelOpen, isCancelling | The user's own requests in three tabs; cancels pending ones after a confirmation |
 | **EnhancedRequestCard** | `src/lib/components/features/vacation/EnhancedRequestCard.svelte` | request, variant, onCancel | - | One request in `RequestTabs` |
 | **DateRangePicker** | `src/lib/components/features/vacation/DateRangePicker.svelte` | startDate, endDate, minDate | - | Date range selection with validation |
 

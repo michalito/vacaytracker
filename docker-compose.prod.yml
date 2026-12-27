@@ -17,7 +17,7 @@ services:
       - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@company.com}
       - ADMIN_NAME=${ADMIN_NAME:-Captain Admin}
       # Whose X-Forwarded-For header to believe, see aidocs/09-deployment-guide.md
-      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-172.30.0.1}
     volumes:
       - vacaytracker-data:/app/data
     healthcheck:
@@ -38,6 +38,15 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+
+# A fixed network, because the API trusts its gateway: that is the address a reverse proxy on this
+# server connects from. Docker could pick another one each time it recreates the network.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
 
 volumes:
   vacaytracker-data:

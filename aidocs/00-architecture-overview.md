@@ -250,10 +250,9 @@ VacayTracker is an employee vacation tracking application with:
 │  ┌───────────────────┐  ┌───────────────────┐  ┌───────────────────┐       │
 │  │       Auth        │  │     Vacation      │  │       Admin       │       │
 │  │ ───────────────── │  │ ───────────────── │  │ ───────────────── │       │
-│  │ • LoginForm       │  │ • BalanceCard     │  │ • StatsCard       │       │
-│  │                   │  │ • RequestModal    │  │ • UserCard        │       │
-│  │                   │  │ • RequestTabs     │  │ • ResetModal      │       │
-│  │                   │  │ • Timeline        │  │                   │       │
+│  │ • LoginForm       │  │ • RequestModal    │  │ • StatsCard       │       │
+│  │                   │  │ • RequestTabs     │  │ • UserCard        │       │
+│  │                   │  │ • Timeline        │  │ • ResetModal      │       │
 │  │                   │  │ • Calendar        │  │                   │       │
 │  └───────────────────┘  └───────────────────┘  └───────────────────┘       │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -365,7 +364,7 @@ main.go
     │       │       │               ├── Button
     │       │       │               └── Textarea
     │       └── RequestTabs ──► EnhancedRequestCard
-    │                           └── Badge
+    │                           └── StatusBadge
     │
     └── /settings/+page.svelte
             ├── Input (password)
