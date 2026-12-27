@@ -29,7 +29,7 @@
 	<!-- Header row with day labels only -->
 	<div class="grid grid-cols-7 gap-px bg-sand-200">
 		{#each weekDayLabels as label, i (label)}
-			{@const day = weekDays[i]}
+			{const day = $derived(weekDays[i])}
 			<div
 				class={clsx(
 					'bg-ocean-50 py-2 text-center text-sm font-medium text-ocean-700',

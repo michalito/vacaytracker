@@ -41,8 +41,8 @@
 	aria-label="Notifications"
 >
 	{#each toast.toasts as t (t.id)}
-		{@const Icon = icons[t.type]}
-		{@const style = styles[t.type]}
+		{const Icon = $derived(icons[t.type])}
+		{const style = $derived(styles[t.type])}
 		<div
 			role="alert"
 			aria-live="polite"

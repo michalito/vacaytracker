@@ -80,7 +80,7 @@ VacayTracker is an employee vacation tracking application with:
 
 | Technology | Version | Purpose |
 |------------|---------|---------|
-| **Go** | 1.23+ | Core runtime |
+| **Go** | 1.27+ | Core runtime |
 | **Gin** | 1.10+ | HTTP routing and middleware |
 | **SQLite** | - | Embedded database |
 | **modernc.org/sqlite** | 1.34+ | CGo-free SQLite driver |

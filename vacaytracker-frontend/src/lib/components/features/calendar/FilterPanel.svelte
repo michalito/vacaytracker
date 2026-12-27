@@ -102,8 +102,8 @@
 				{:else}
 					<div class="max-h-48 overflow-y-auto space-y-1">
 						{#each users as user (user.id)}
-							{@const color = getUserColor(user.id)}
-							{@const isSelected = showAll || selectedUserIds.has(user.id)}
+							{const color = $derived(getUserColor(user.id))}
+							{const isSelected = $derived(showAll || selectedUserIds.has(user.id))}
 							<label
 								class={clsx(
 									'w-full flex items-center gap-2 p-2 rounded cursor-pointer transition-colors',

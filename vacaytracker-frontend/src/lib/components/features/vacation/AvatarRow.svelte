@@ -32,7 +32,7 @@
 
 <div class="{containerClasses} {className}">
 	{#each visibleVacations as vacation, index (vacation.id)}
-		{@const zIndex = visibleVacations.length - index + 1}
+		{const zIndex = $derived(visibleVacations.length - index + 1)}
 		{#if variant === 'stacked'}
 			<div
 				class="stacked-avatar-wrapper rounded-full"

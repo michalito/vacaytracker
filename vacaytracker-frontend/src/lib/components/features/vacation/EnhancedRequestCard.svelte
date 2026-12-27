@@ -82,10 +82,12 @@
 </script>
 
 <article
-	class="relative rounded-xl border-l-4 {BORDER_COLORS[variant]} {CARD_BACKGROUNDS[
-		variant
-	]} p-4 shadow-sm transition-all duration-200 hover:shadow-md hover:-translate-y-0.5"
-	class:opacity-75={isPast}
+	class={[
+		'relative rounded-xl border-l-4 p-4 shadow-sm transition-all duration-200 hover:shadow-md hover:-translate-y-0.5',
+		BORDER_COLORS[variant],
+		CARD_BACKGROUNDS[variant],
+		{ 'opacity-75': isPast }
+	]}
 >
 	<!-- Header: Date range and status -->
 	<header class="flex items-start justify-between gap-4">
@@ -128,7 +130,7 @@
 
 	<!-- Reason -->
 	{#if request.reason}
-		<p class="mt-3 text-sm text-ocean-600" class:italic={isPast}>
+		<p class={['mt-3 text-sm text-ocean-600', { italic: isPast }]}>
 			"{request.reason}"
 		</p>
 	{/if}

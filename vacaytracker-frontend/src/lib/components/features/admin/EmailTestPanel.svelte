@@ -128,7 +128,7 @@
 
 		<div class="grid gap-3">
 			{#each templates as template (template.id)}
-				{@const Icon = template.icon}
+				{const Icon = $derived(template.icon)}
 				<div
 					class="flex items-center justify-between p-3 bg-sand-50 rounded-lg border border-sand-200"
 				>

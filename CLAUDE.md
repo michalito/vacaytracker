@@ -19,10 +19,10 @@ VacayTracker is an employee vacation tracking application with role-based access
 
 **Dependency pins to keep** (in `package.json`, which can't hold comments):
 - `typescript` is `~6.0.x` because `typescript-eslint` supports TypeScript < 6.1.
-- `overrides.runed` forces runed ^0.38: bits-ui 2.20.x pins `runed ^0.35`, whose optional SvelteKit peer is `^2`. runed 0.38's only breaking change is `runed/kit`, which bits-ui doesn't use. Drop the override once bits-ui depends on runed ≥ 0.38.
+- `overrides.runed` forces runed ^0.38: bits-ui 2.24.x pins `runed ^0.35`, whose optional SvelteKit peer is `^2`. runed 0.38's only breaking change is `runed/kit`, which bits-ui doesn't use. Drop the override once bits-ui depends on runed ≥ 0.38.
 
 **Backend (`vacaytracker-api/`):**
-- Go 1.23+
+- Go 1.27+
 - Gin web framework
 - SQLite with modernc.org/sqlite (CGo-free, `CGO_ENABLED=0`)
 - golang-jwt/jwt v5 for authentication

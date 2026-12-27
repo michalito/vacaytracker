@@ -16,7 +16,7 @@ Employee vacation tracking application with role-based access control, email not
 | Component | Technology |
 |-----------|------------|
 | Frontend | Svelte 5, SvelteKit, Tailwind CSS v4 |
-| Backend | Go 1.23+, Gin framework |
+| Backend | Go 1.27+, Gin framework |
 | Database | SQLite (embedded) |
 | Email | Resend API |
 

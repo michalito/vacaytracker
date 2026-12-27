@@ -93,7 +93,7 @@
 							</div>
 							<div class="max-h-48 overflow-y-auto">
 								{#each hiddenVacations as vacation (vacation.id)}
-									{@const color = getUserColor(vacation.userId)}
+									{const color = $derived(getUserColor(vacation.userId))}
 									<div class="px-3 py-2 flex items-start gap-2 hover:bg-ocean-50 transition-colors">
 										<span class={clsx('w-2 h-2 rounded-full mt-1.5 flex-shrink-0', color.background)}></span>
 										<div class="min-w-0 flex-1">

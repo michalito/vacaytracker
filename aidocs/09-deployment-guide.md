@@ -22,7 +22,7 @@
 | Docker | 24+, production 28+ | Container runtime |
 | Docker Compose | 2.20+ | Multi-container orchestration |
 | Node.js | 22.17+ | Frontend development (SvelteKit 3 minimum) |
-| Go | 1.23+ | Backend development (optional, for non-Docker) |
+| Go | 1.27+ | Backend development (optional, for non-Docker) |
 
 ### Quick Start
 
@@ -65,7 +65,7 @@ npm run dev
 
 ```dockerfile
 # Build stage
-FROM golang:1.23-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 WORKDIR /app
 
@@ -213,7 +213,7 @@ volumes:
 - [ ] **Create Dockerfile.dev** `vacaytracker-api/Dockerfile.dev`
 
 ```dockerfile
-FROM golang:1.23-alpine
+FROM golang:1.27-alpine
 
 WORKDIR /app
 
