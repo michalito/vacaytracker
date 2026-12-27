@@ -39,6 +39,10 @@ const (
 	// Rate limiting errors
 	ErrRateLimitExceeded = "RATE_LIMIT_EXCEEDED"
 
+	// Email errors
+	ErrEmailNotConfigured = "EMAIL_NOT_CONFIGURED"
+	ErrEmailFailed        = "EMAIL_FAILED"
+
 	// Server errors
 	ErrInternal = "INTERNAL_ERROR"
 )
@@ -199,6 +203,16 @@ func ErrOverlappingRequestError() *AppError {
 // ErrRateLimitExceededError returns the error for sending too many requests
 func ErrRateLimitExceededError() *AppError {
 	return NewAppError(ErrRateLimitExceeded, "Too many requests. Please try again later.", http.StatusTooManyRequests)
+}
+
+// ErrEmailNotConfiguredError returns the error for sending an email without an email service
+func ErrEmailNotConfiguredError() *AppError {
+	return NewAppError(ErrEmailNotConfigured, "Email is not configured on the server", http.StatusUnprocessableEntity)
+}
+
+// ErrEmailFailedError returns the error for an email that the email service did not take
+func ErrEmailFailedError(message string) *AppError {
+	return NewAppError(ErrEmailFailed, message, http.StatusBadGateway)
 }
 
 // ErrInternalError returns an internal server error

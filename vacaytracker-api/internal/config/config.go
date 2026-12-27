@@ -3,7 +3,6 @@ package config
 import (
 	"log"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/joho/godotenv"
@@ -31,6 +30,7 @@ type Config struct {
 
 	// Email (Resend)
 	ResendAPIKey     string
+	ResendBaseURL    string
 	EmailFromAddress string
 	EmailFromName    string
 }
@@ -45,7 +45,7 @@ func Load() *Config {
 		// Server defaults
 		Port:   getEnv("PORT", "3000"),
 		Env:    getEnv("ENV", "development"),
-		AppURL: getEnv("APP_URL", "http://localhost:3000"),
+		AppURL: strings.TrimSuffix(getEnv("APP_URL", "http://localhost:3000"), "/"),
 
 		TrustedProxies: getEnvList("TRUSTED_PROXIES"),
 
@@ -60,6 +60,7 @@ func Load() *Config {
 
 		// Email (optional)
 		ResendAPIKey:     getEnv("RESEND_API_KEY", ""),
+		ResendBaseURL:    getEnv("RESEND_BASE_URL", "https://api.resend.com"),
 		EmailFromAddress: getEnv("EMAIL_FROM_ADDRESS", ""),
 		EmailFromName:    getEnv("EMAIL_FROM_NAME", "VacayTracker"),
 	}
@@ -91,26 +92,6 @@ func (c *Config) EmailEnabled() bool {
 func getEnv(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
-	}
-	return defaultValue
-}
-
-// getEnvInt retrieves an environment variable as int with a default value
-func getEnvInt(key string, defaultValue int) int {
-	if value := os.Getenv(key); value != "" {
-		if intVal, err := strconv.Atoi(value); err == nil {
-			return intVal
-		}
-	}
-	return defaultValue
-}
-
-// getEnvBool retrieves an environment variable as bool with a default value
-func getEnvBool(key string, defaultValue bool) bool {
-	if value := os.Getenv(key); value != "" {
-		if boolVal, err := strconv.ParseBool(value); err == nil {
-			return boolVal
-		}
 	}
 	return defaultValue
 }

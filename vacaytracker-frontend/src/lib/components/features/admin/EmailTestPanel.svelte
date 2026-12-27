@@ -64,7 +64,7 @@
 		{
 			id: 'newsletter',
 			name: 'Newsletter',
-			description: 'Monthly summary sent to all users',
+			description: 'Summary for everyone who subscribed to it',
 			icon: Newspaper,
 			color: 'text-ocean-600'
 		}
@@ -72,44 +72,40 @@
 
 	let sendingTemplate = $state<EmailTemplateType | null>(null);
 	let previewingTemplate = $state<EmailTemplateType | null>(null);
-	let previewData = $state<EmailPreviewResponse | null>(null);
-	let previewTemplate = $state<EmailTemplateType | null>(null);
+	let preview = $state<{ template: EmailTemplate; email: EmailPreviewResponse } | null>(null);
 	let previewOpen = $state(false);
 
-	async function sendTestEmail(template: EmailTemplateType) {
-		sendingTemplate = template;
+	async function sendTestEmail(template: EmailTemplate) {
+		sendingTemplate = template.id;
 		try {
-			const result = await adminApi.sendTestEmail(template);
+			const result = await adminApi.sendTestEmail(template.id);
 			toast.success(result.message);
 		} catch (error) {
 			toast.error(
-				`Failed to send test email: ${error instanceof Error ? error.message : 'Unknown error'}`
+				'Failed to send the test email',
+				error instanceof Error ? error.message : undefined
 			);
 		} finally {
 			sendingTemplate = null;
 		}
 	}
 
-	async function previewEmail(template: EmailTemplateType) {
-		previewingTemplate = template;
+	async function previewEmail(template: EmailTemplate) {
+		previewingTemplate = template.id;
 		try {
-			previewData = await adminApi.previewEmail(template);
-			previewTemplate = template;
+			preview = { template, email: await adminApi.previewEmail(template.id) };
 			previewOpen = true;
 		} catch (error) {
-			toast.error(
-				`Failed to load preview: ${error instanceof Error ? error.message : 'Unknown error'}`
-			);
+			toast.error('Failed to load the preview', error instanceof Error ? error.message : undefined);
 		} finally {
 			previewingTemplate = null;
 		}
 	}
 
 	function sendFromPreview() {
-		if (!previewTemplate) return;
-		const template = previewTemplate;
+		if (!preview) return;
 		previewOpen = false;
-		sendTestEmail(template);
+		sendTestEmail(preview.template);
 	}
 </script>
 
@@ -145,7 +141,7 @@
 						<Button
 							variant="outline"
 							size="sm"
-							onclick={() => previewEmail(template.id)}
+							onclick={() => previewEmail(template)}
 							loading={previewingTemplate === template.id}
 							disabled={sendingTemplate !== null || previewingTemplate !== null}
 						>
@@ -155,7 +151,7 @@
 						<Button
 							variant="primary"
 							size="sm"
-							onclick={() => sendTestEmail(template.id)}
+							onclick={() => sendTestEmail(template)}
 							loading={sendingTemplate === template.id}
 							disabled={sendingTemplate !== null || previewingTemplate !== null}
 						>
@@ -176,27 +172,24 @@
 <!-- Preview Dialog -->
 <Modal
 	bind:open={previewOpen}
-	title={previewData ? `${previewData.template} Preview` : 'Email Preview'}
+	title={preview ? `${preview.template.name} Preview` : 'Email Preview'}
 	icon={Eye}
 	size="xl"
 	closeLabel="Close preview"
-	onClosed={() => {
-		previewData = null;
-		previewTemplate = null;
-	}}
+	onClosed={() => (preview = null)}
 >
 	{#snippet description()}
-		{#if previewData}
-			<strong>Subject:</strong> {previewData.subject}
+		{#if preview}
+			<strong>Subject:</strong> {preview.email.subject}
 		{/if}
 	{/snippet}
 
-	{#if previewData}
+	{#if preview}
 		<div class="bg-ocean-50/30 p-4">
 			<!-- Sandboxed: the template is a full HTML document whose styles must not leak into the app -->
 			<iframe
-				title="{previewData.template} email preview"
-				srcdoc={previewData.htmlBody}
+				title="{preview.template.name} preview"
+				srcdoc={preview.email.htmlBody}
 				sandbox=""
 				class="h-[60vh] w-full rounded-xl border-0 bg-white shadow-sm"
 			></iframe>
@@ -205,11 +198,7 @@
 
 	{#snippet footer()}
 		<Button variant="outline" onclick={() => (previewOpen = false)}>Close</Button>
-		<Button
-			onclick={sendFromPreview}
-			loading={sendingTemplate !== null}
-			disabled={!previewTemplate}
-		>
+		<Button onclick={sendFromPreview} loading={sendingTemplate !== null} disabled={!preview}>
 			<Send class="mr-1 h-4 w-4" aria-hidden="true" />
 			Send Test Email
 		</Button>

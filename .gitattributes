@@ -1,0 +1,3 @@
+# These files are embedded in the API, which must not depend on the system it was built on
+vacaytracker-api/internal/service/emails/* text eol=lf
+vacaytracker-api/migrations/*.sql text eol=lf

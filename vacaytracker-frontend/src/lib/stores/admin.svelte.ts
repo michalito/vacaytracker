@@ -3,13 +3,7 @@ import { isStateConflict } from '#lib/api/client.js';
 import { auth } from '#lib/stores/auth.svelte.js';
 import { calendar } from '#lib/stores/calendar.svelte.js';
 import { vacation } from '#lib/stores/vacation.svelte.js';
-import type {
-	User,
-	Settings,
-	VacationRequest,
-	PaginationInfo,
-	NewsletterPreview
-} from '#lib/types/index.js';
+import type { User, Settings, VacationRequest, PaginationInfo } from '#lib/types/index.js';
 import { createSequence } from '#lib/utils/sequence.js';
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
@@ -38,8 +32,6 @@ function createAdminStore() {
 		users: null,
 		settings: null
 	});
-	let newsletterPreview = $state<NewsletterPreview | null>(null);
-	let isSendingNewsletter = $state(false);
 
 	// When the data was loaded; null from the start of a fetch until it succeeds. Not reactive on
 	// purpose: fetch* functions are commands, and an $effect that calls one must not re-run just
@@ -268,27 +260,11 @@ function createAdminStore() {
 		return settings;
 	}
 
-	async function fetchNewsletterPreview() {
-		try {
-			newsletterPreview = await adminApi.getNewsletterPreview();
-			return newsletterPreview;
-		} catch (e) {
-			console.error('Failed to fetch newsletter preview:', e);
-			newsletterPreview = null;
-			throw e;
-		}
-	}
-
 	async function sendNewsletter() {
-		isSendingNewsletter = true;
-		try {
-			const response = await adminApi.sendNewsletter();
-			// Refresh settings to get updated lastSentAt
-			await fetchSettings();
-			return response;
-		} finally {
-			isSendingNewsletter = false;
-		}
+		const response = await adminApi.sendNewsletter();
+		// They include when the newsletter was last sent
+		await fetchSettings({ force: true });
+		return response;
 	}
 
 	return {
@@ -313,12 +289,6 @@ function createAdminStore() {
 		get errors() {
 			return errors;
 		},
-		get newsletterPreview() {
-			return newsletterPreview;
-		},
-		get isSendingNewsletter() {
-			return isSendingNewsletter;
-		},
 		fetchUsers,
 		refreshUsers,
 		fetchPendingRequests,
@@ -329,7 +299,6 @@ function createAdminStore() {
 		updateBalance,
 		resetAllBalances,
 		updateSettings,
-		fetchNewsletterPreview,
 		sendNewsletter,
 		reviewRequest
 	};

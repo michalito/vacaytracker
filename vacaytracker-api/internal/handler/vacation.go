@@ -1,8 +1,6 @@
 package handler
 
 import (
-	"context"
-	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -12,26 +10,22 @@ import (
 	"vacaytracker-api/internal/domain"
 	"vacaytracker-api/internal/dto"
 	"vacaytracker-api/internal/middleware"
-	"vacaytracker-api/internal/repository"
 	"vacaytracker-api/internal/service"
 )
 
 // VacationHandler handles vacation request endpoints
 type VacationHandler struct {
 	vacationService *service.VacationService
-	userRepo        repository.UserRepository
 	emailService    *service.EmailService
 }
 
 // NewVacationHandler creates a new VacationHandler
 func NewVacationHandler(
 	vacationService *service.VacationService,
-	userRepo repository.UserRepository,
 	emailService *service.EmailService,
 ) *VacationHandler {
 	return &VacationHandler{
 		vacationService: vacationService,
-		userRepo:        userRepo,
 		emailService:    emailService,
 	}
 }
@@ -54,45 +48,9 @@ func (h *VacationHandler) Create(c *gin.Context) {
 		return
 	}
 
-	// Send email notifications (non-blocking)
-	// Use background context since the request context is cancelled after the response is sent
-	go h.sendVacationRequestEmails(context.Background(), userID, vacation)
+	h.emailService.RequestCreated(c.Request.Context(), vacation)
 
 	c.JSON(http.StatusCreated, dto.ToVacationRequestResponse(vacation))
-}
-
-// sendVacationRequestEmails sends emails when a vacation request is created.
-// An auto-approved request has nothing to review, so only its owner is told.
-func (h *VacationHandler) sendVacationRequestEmails(ctx context.Context, userID string, vacation *domain.VacationRequest) {
-	// Get the user who submitted the request
-	user, err := h.userRepo.GetByID(ctx, userID)
-	if err != nil {
-		log.Printf("ERROR: failed to get user for email notification: %v", err)
-		return
-	}
-	if user == nil {
-		return
-	}
-
-	if vacation.IsApproved() {
-		h.emailService.SendRequestApproved(user, vacation)
-		return
-	}
-
-	// Send confirmation email to the user
-	h.emailService.SendRequestSubmitted(user, vacation)
-
-	// Send notification to all admins
-	admins, err := h.userRepo.GetByRole(ctx, domain.RoleAdmin)
-	if err != nil {
-		log.Printf("ERROR: failed to get admins for email notification: %v", err)
-		return
-	}
-	if len(admins) == 0 {
-		return
-	}
-
-	h.emailService.SendAdminNewRequest(admins, user, vacation)
 }
 
 // List handles GET /api/vacation/requests

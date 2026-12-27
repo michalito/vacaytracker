@@ -1,0 +1,13 @@
+{{define "content" -}}
+Welcome Aboard, {{.UserName}}!
+
+Your VacayTracker account has been created. You can now start planning your well-deserved time off!
+
+Your login credentials:
+- Email: {{.UserEmail}}
+- Temporary Password: {{.TempPassword}}
+
+Please change your password after your first login for security purposes.
+{{- end}}
+
+{{define "link"}}Login at: {{.AppURL}}{{end}}

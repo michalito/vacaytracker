@@ -1,0 +1,14 @@
+{{define "content" -}}
+Hi {{.UserName}},
+
+Unfortunately, your vacation request could not be approved at this time.
+
+Request Details:
+{{template "dates" .}}
+{{- if .Reason}}
+
+Reason: {{.Reason}}
+{{- end}}
+
+Please contact your manager if you have questions or would like to submit a new request for different dates.
+{{- end}}

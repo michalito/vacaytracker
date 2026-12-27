@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
 	"vacaytracker-api/internal/config"
@@ -16,10 +17,18 @@ import (
 	"vacaytracker-api/internal/service"
 )
 
+// How long a shutdown waits for what has begun. Whoever stops the program has to give it more than
+// both together (stop_grace_period in docker-compose.prod.yml).
+const (
+	requestShutdownTimeout = 5 * time.Second
+	emailShutdownTimeout   = 15 * time.Second
+)
+
 // Server is the whole application on top of a migrated database
 type Server struct {
-	http      *http.Server
-	scheduler *service.Scheduler
+	http       *http.Server
+	newsletter *service.NewsletterService
+	emails     *service.EmailService
 }
 
 // New creates the application. The first start creates the initial admin.
@@ -32,18 +41,19 @@ func New(ctx context.Context, cfg *config.Config, db *sqlite.DB) (*Server, error
 	vacationService := service.NewVacationService(vacationRepo, db)
 	settingsService := service.NewSettingsService(settingsRepo, db)
 	userService := service.NewUserService(userRepo, db, authService)
-	emailService := service.NewEmailService(cfg)
-	newsletterService := service.NewNewsletterService(cfg, userRepo, vacationRepo, settingsRepo, emailService)
 
 	if err := authService.CreateInitialAdmin(ctx, cfg.AdminEmail, cfg.AdminPassword, cfg.AdminName); err != nil {
 		return nil, fmt.Errorf("failed to create the initial admin: %w", err)
 	}
 
+	emailService := service.NewEmailService(cfg, userRepo)
+	newsletterService := service.NewNewsletterService(userRepo, vacationRepo, settingsRepo, emailService)
+
 	router, err := newRouter(cfg, authService, handlers{
 		health:   handler.NewHealthHandler(),
 		auth:     handler.NewAuthHandler(authService),
-		vacation: handler.NewVacationHandler(vacationService, userRepo, emailService),
-		admin:    handler.NewAdminHandler(cfg, userService, userRepo, vacationService, settingsService, emailService, newsletterService),
+		vacation: handler.NewVacationHandler(vacationService, emailService),
+		admin:    handler.NewAdminHandler(userService, vacationService, settingsService, emailService, newsletterService),
 		settings: handler.NewSettingsHandler(settingsRepo),
 	})
 	if err != nil {
@@ -58,7 +68,8 @@ func New(ctx context.Context, cfg *config.Config, db *sqlite.DB) (*Server, error
 			WriteTimeout: 10 * time.Second,
 			IdleTimeout:  60 * time.Second,
 		},
-		scheduler: service.NewScheduler(newsletterService, settingsRepo),
+		newsletter: newsletterService,
+		emails:     emailService,
 	}, nil
 }
 
@@ -69,9 +80,24 @@ func (s *Server) Handler() http.Handler {
 
 // Run serves until the context is cancelled and then finishes what has begun
 func (s *Server) Run(ctx context.Context) error {
-	s.scheduler.Start()
-	defer s.scheduler.Stop()
+	var schedule sync.WaitGroup
+	scheduled, stopSchedule := context.WithCancel(context.Background())
+	defer stopSchedule()
+	schedule.Go(func() { s.newsletter.RunSchedule(scheduled) })
 
+	err := s.serve(ctx)
+
+	// The emails come last, because requests and the newsletter add to them
+	stopSchedule()
+	schedule.Wait()
+	limited, cancel := context.WithTimeout(context.Background(), emailShutdownTimeout)
+	defer cancel()
+	s.emails.Close(limited)
+	return err
+}
+
+// serve answers requests until the context is cancelled, and then those that have begun
+func (s *Server) serve(ctx context.Context) error {
 	failed := make(chan error, 1)
 	go func() {
 		log.Printf("VacayTracker API listens on port %s", s.http.Addr[1:])
@@ -85,10 +111,10 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 
 	log.Println("Shutting down...")
-	timeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	limited, cancel := context.WithTimeout(context.Background(), requestShutdownTimeout)
 	defer cancel()
-	if err := s.http.Shutdown(timeout); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("requests were cut off: %w", err)
+	if err := s.http.Shutdown(limited); err != nil {
+		return fmt.Errorf("requests were cut off: %w", errors.Join(err, s.http.Close()))
 	}
 	return nil
 }

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.Subject}}</title>
+</head>
+<body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #e6f7f9;">
+    <!-- What the inbox shows next to the subject. The invisible characters keep the body out of it. -->
+    <div style="display: none; max-height: 0; overflow: hidden; mso-hide: all;">
+        {{template "preheader" .Data}}
+        &#847; &#847; &#847; &#847; &#847; &#847; &#847; &#847; &#847; &#847; &#847; &#847; &#847; &#847; &#847;
+    </div>
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+        <tr>
+            <td align="center" style="padding: 40px 20px;">
+                <table role="presentation" style="width: 600px; max-width: 100%; border-collapse: collapse; background-color: #ffffff; border-radius: 16px; box-shadow: 0 4px 20px rgba(13, 131, 162, 0.08);">
+                    <!-- Header -->
+                    <tr>
+                        <td style="padding: 32px 40px 24px; text-align: center;">
+                            <img src="{{.AppURL}}/logo.png" width="64" height="64" alt="VacayTracker" style="height: 64px; width: 64px; display: block; margin: 0 auto 16px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 18px; font-weight: 600; color: #0D83A2;">
+                            <h1 style="margin: 0; color: #00384F; font-size: 24px; font-weight: 600; letter-spacing: -0.5px;">{{template "heading" .Data}}</h1>
+                            {{block "subheading" .Data}}{{end}}
+                        </td>
+                    </tr>
+                    <!-- Coloured bar -->
+                    <tr>
+                        <td style="padding: 0; height: 4px; background: linear-gradient(90deg, {{block "accent" .}}#0D83A2{{end}} 0%, {{block "accent-light" .}}#15ABCB{{end}} 100%); background-color: {{template "accent" .}};" bgcolor="{{template "accent" .}}"></td>
+                    </tr>
+                    <!-- Content -->
+                    <tr>
+                        <td style="padding: 32px 40px;">
+                            {{template "content" .Data}}
+                            <div style="text-align: center;">
+                                <a href="{{block "button-link" .}}{{.AppURL}}/dashboard{{end}}" style="display: inline-block; padding: 14px 32px; background-color: #0D83A2; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 16px; box-shadow: 0 2px 8px rgba(13, 131, 162, 0.25);">{{block "button" .}}View Dashboard{{end}}</a>
+                            </div>
+                        </td>
+                    </tr>
+                    <!-- Footer -->
+                    <tr>
+                        <td style="padding: 24px 40px; background-color: #e6f7f9; border-radius: 0 0 16px 16px; text-align: center; border-top: 1px solid #cceff3;">
+                            <p style="margin: 0 0 4px; color: #0a6a84; font-size: 13px; font-weight: 500;">VacayTracker</p>
+                            <p style="margin: 0; color: #6b7280; font-size: 12px;">{{block "tagline" .}}Your vacation tracking companion{{end}}</p>
+                            {{block "footer-note" .}}{{end}}
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>
+
+{{define "days"}}{{.}} {{if eq . 1}}day{{else}}days{{end}}{{end}}
+
+{{define "dates"}}
+<tr>
+    <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Start Date</td>
+    <td style="padding: 8px 0; color: #00384F; font-size: 14px; font-weight: 600; text-align: right;">{{.StartDate}}</td>
+</tr>
+<tr>
+    <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">End Date</td>
+    <td style="padding: 8px 0; color: #00384F; font-size: 14px; font-weight: 600; text-align: right;">{{.EndDate}}</td>
+</tr>
+<tr>
+    <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Total Days</td>
+    <td style="padding: 8px 0; color: #00384F; font-size: 14px; font-weight: 600; text-align: right;">{{.TotalDays}}</td>
+</tr>
+{{end}}

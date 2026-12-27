@@ -3,7 +3,6 @@ import type {
 	User,
 	VacationRequest,
 	Settings,
-	NewsletterPreview,
 	OwnVacationListResponse,
 	UserListResponse
 } from '#lib/types/index.js';
@@ -846,42 +845,19 @@ describe('admin store', () => {
 		});
 	});
 
-	describe('newsletter', () => {
-		it('sendNewsletter calls API, refreshes settings, and manages isSendingNewsletter flag', async () => {
-			const sendResponse = {
-				success: true,
-				recipientCount: 5,
-				message: 'Sent to 5 recipients'
-			};
-
-			vi.mocked(adminApi.sendNewsletter).mockResolvedValue(sendResponse);
-			vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
-
-			const result = await admin.sendNewsletter();
-
-			expect(adminApi.sendNewsletter).toHaveBeenCalledTimes(1);
-			// sendNewsletter should also refresh settings afterwards
-			expect(adminApi.getSettings).toHaveBeenCalledTimes(1);
-			expect(result).toEqual(sendResponse);
-			expect(admin.isSendingNewsletter).toBe(false);
+	it('sendNewsletter shows when the newsletter was last sent', async () => {
+		vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
+		await admin.fetchSettings();
+		const answer = { success: true, recipientCount: 5, message: 'On its way' };
+		vi.mocked(adminApi.sendNewsletter).mockResolvedValue(answer);
+		const lastSentAt = '2026-12-28T09:00:00Z';
+		vi.mocked(adminApi.getSettings).mockResolvedValue({
+			...mockSettings,
+			newsletter: { ...mockSettings.newsletter, lastSentAt }
 		});
 
-		it('fetchNewsletterPreview populates newsletterPreview', async () => {
-			const preview: NewsletterPreview = {
-				subject: 'Weekly Update',
-				htmlBody: '<h1>Hello</h1>',
-				textBody: 'Hello',
-				recipients: ['a@test.com', 'b@test.com'],
-				recipientCount: 2
-			};
+		expect(await admin.sendNewsletter()).toEqual(answer);
 
-			vi.mocked(adminApi.getNewsletterPreview).mockResolvedValue(preview);
-
-			const result = await admin.fetchNewsletterPreview();
-
-			expect(adminApi.getNewsletterPreview).toHaveBeenCalledTimes(1);
-			expect(result).toEqual(preview);
-			expect(admin.newsletterPreview).toEqual(preview);
-		});
+		expect(admin.settings?.newsletter.lastSentAt).toBe(lastSentAt);
 	});
 });

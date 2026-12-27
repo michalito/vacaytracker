@@ -113,7 +113,9 @@ func (s *VacationService) ListTeam(ctx context.Context, month, year int) ([]*dom
 		return nil, dto.ErrValidationError("invalid year")
 	}
 
-	return s.vacationRepo.ListTeam(ctx, month, year)
+	firstDay := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+	lastDay := firstDay.AddDate(0, 1, -1)
+	return s.vacationRepo.ListTeam(ctx, firstDay.Format(time.DateOnly), lastDay.Format(time.DateOnly))
 }
 
 // ============================================

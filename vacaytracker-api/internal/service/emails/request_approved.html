@@ -1,0 +1,19 @@
+{{define "preheader"}}Great news! Your vacation request has been approved. Time to start planning!{{end}}
+{{define "heading"}}You're All Set!{{end}}
+{{define "accent"}}#22c55e{{end}}
+{{define "accent-light"}}#4ade80{{end}}
+
+{{define "content"}}
+<p style="margin: 0 0 20px; color: #374151; font-size: 16px; line-height: 1.6;">
+    Great news, <strong style="color: #00384F;">{{.UserName}}</strong>!
+</p>
+<p style="margin: 0 0 24px; color: #374151; font-size: 16px; line-height: 1.6;">
+    Your vacation request has been approved. Time to start planning your getaway!
+</p>
+<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 0 0 28px;">
+    <div style="display: inline-block; padding: 4px 12px; background-color: #f0fdf4; color: #166534; font-size: 12px; font-weight: 600; border-radius: 20px; margin-bottom: 12px;">Approved</div>
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+        {{template "dates" .}}
+    </table>
+</div>
+{{end}}

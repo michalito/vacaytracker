@@ -1,27 +1,21 @@
 package handler
 
 import (
-	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 
-	"vacaytracker-api/internal/config"
 	"vacaytracker-api/internal/domain"
 	"vacaytracker-api/internal/dto"
 	"vacaytracker-api/internal/middleware"
-	"vacaytracker-api/internal/repository"
 	"vacaytracker-api/internal/service"
 )
 
 // AdminHandler handles admin management endpoints
 type AdminHandler struct {
-	cfg               *config.Config
 	userService       *service.UserService
-	userRepo          repository.UserRepository
 	vacationService   *service.VacationService
 	settingsService   *service.SettingsService
 	emailService      *service.EmailService
@@ -30,18 +24,14 @@ type AdminHandler struct {
 
 // NewAdminHandler creates a new AdminHandler
 func NewAdminHandler(
-	cfg *config.Config,
 	userService *service.UserService,
-	userRepo repository.UserRepository,
 	vacationService *service.VacationService,
 	settingsService *service.SettingsService,
 	emailService *service.EmailService,
 	newsletterService *service.NewsletterService,
 ) *AdminHandler {
 	return &AdminHandler{
-		cfg:               cfg,
 		userService:       userService,
-		userRepo:          userRepo,
 		vacationService:   vacationService,
 		settingsService:   settingsService,
 		emailService:      emailService,
@@ -122,17 +112,13 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		return
 	}
 
-	// Store the password before creating user (it gets hashed)
-	tempPassword := req.Password
-
 	user, err := h.userService.Create(c.Request.Context(), req)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
 
-	// Send welcome email with temporary password (non-blocking)
-	h.emailService.SendWelcome(user, tempPassword)
+	h.emailService.UserCreated(user, req.Password)
 
 	c.JSON(http.StatusCreated, dto.ToUserResponse(user))
 }
@@ -271,30 +257,9 @@ func (h *AdminHandler) Review(c *gin.Context) {
 		return
 	}
 
-	// Send email notification to the user (non-blocking)
-	// Use background context since the request context is cancelled after the response is sent
-	go h.sendReviewEmail(context.Background(), vacation, req.Status, req.Reason)
+	h.emailService.RequestReviewed(c.Request.Context(), vacation)
 
 	c.JSON(http.StatusOK, dto.ToVacationRequestResponse(vacation))
-}
-
-// sendReviewEmail sends an email after a vacation request is reviewed
-func (h *AdminHandler) sendReviewEmail(ctx context.Context, vacation *domain.VacationRequest, status string, reason string) {
-	user, err := h.userRepo.GetByID(ctx, vacation.UserID)
-	if err != nil {
-		log.Printf("ERROR: failed to get user for review email notification: %v", err)
-		return
-	}
-	if user == nil {
-		return
-	}
-
-	switch domain.VacationStatus(status) {
-	case domain.StatusApproved:
-		h.emailService.SendRequestApproved(user, vacation)
-	case domain.StatusRejected:
-		h.emailService.SendRequestRejected(user, vacation, reason)
-	}
 }
 
 // ============================================
@@ -357,37 +322,58 @@ func (h *AdminHandler) UpdateSettings(c *gin.Context) {
 // ============================================
 
 // SendNewsletter handles POST /api/admin/newsletter/send
-// Manually triggers newsletter sending
+// Sends the newsletter to everyone who subscribed to it
 func (h *AdminHandler) SendNewsletter(c *gin.Context) {
 	count, err := h.newsletterService.Send(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-			Code:    dto.ErrInternal,
-			Message: "Failed to send newsletter: " + err.Error(),
-		})
+		respondError(c, err)
 		return
 	}
 
+	message := fmt.Sprintf("The newsletter is on its way to %d recipients", count)
+	switch count {
+	case 0:
+		message = "Nobody has subscribed to the newsletter"
+	case 1:
+		message = "The newsletter is on its way to 1 recipient"
+	}
 	c.JSON(http.StatusOK, dto.NewsletterSendResponse{
 		Success:        true,
 		RecipientCount: count,
-		Message:        fmt.Sprintf("Newsletter sent to %d recipients", count),
+		Message:        message,
 	})
 }
 
 // PreviewNewsletter handles GET /api/admin/newsletter/preview
-// Returns newsletter preview without sending
+// Returns today's newsletter and who would get it, without sending it
 func (h *AdminHandler) PreviewNewsletter(c *gin.Context) {
-	preview, err := h.newsletterService.GeneratePreview(c.Request.Context())
+	admin, err := h.currentAdmin(c)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-			Code:    dto.ErrInternal,
-			Message: "Failed to generate preview: " + err.Error(),
-		})
+		respondError(c, err)
+		return
+	}
+	content, err := h.newsletterService.Render(c.Request.Context(), admin)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	recipients, err := h.newsletterService.Recipients(c.Request.Context())
+	if err != nil {
+		respondError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, preview)
+	addresses := make([]string, len(recipients))
+	for i, recipient := range recipients {
+		addresses[i] = recipient.Email
+	}
+	c.JSON(http.StatusOK, dto.NewsletterPreviewResponse{
+		Subject:        content.Subject,
+		HTMLBody:       content.HTML,
+		TextBody:       content.Text,
+		Recipients:     addresses,
+		RecipientCount: len(addresses),
+	})
 }
 
 // ============================================
@@ -395,203 +381,65 @@ func (h *AdminHandler) PreviewNewsletter(c *gin.Context) {
 // ============================================
 
 // SendTestEmail handles POST /api/admin/email/test
-// Sends a test email to the requesting admin
+// Sends an example of an email to the admin who asks for it, and to nobody else
 func (h *AdminHandler) SendTestEmail(c *gin.Context) {
-	var req dto.TestEmailRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondInvalidBody(c, err)
+	template, admin, content, ok := h.exampleEmail(c)
+	if !ok {
 		return
 	}
-
-	// Get current admin user
-	userID := middleware.GetUserID(c)
-	admin, err := h.userRepo.GetByID(c.Request.Context(), userID)
-	if err != nil {
+	if err := h.emailService.SendTest(c.Request.Context(), template, admin.Email, content); err != nil {
 		respondError(c, err)
-		return
-	}
-
-	// Create mock vacation request for testing
-	mockVacation := &domain.VacationRequest{
-		ID:        "test-vacation-123",
-		UserID:    admin.ID,
-		StartDate: "15/01/2025",
-		EndDate:   "22/01/2025",
-		TotalDays: 6,
-		Status:    domain.StatusPending,
-		Reason:    stringPtr("Test vacation request - beach getaway!"),
-	}
-
-	// Send the appropriate test email based on template type
-	var templateName string
-	switch req.Template {
-	case "welcome":
-		templateName = "Welcome Email"
-		h.emailService.SendWelcome(admin, "TestPassword123!")
-
-	case "request_submitted":
-		templateName = "Request Submitted"
-		// Temporarily enable vacation updates for this test
-		originalPref := admin.EmailPreferences.VacationUpdates
-		admin.EmailPreferences.VacationUpdates = true
-		h.emailService.SendRequestSubmitted(admin, mockVacation)
-		admin.EmailPreferences.VacationUpdates = originalPref
-
-	case "request_approved":
-		templateName = "Request Approved"
-		originalPref := admin.EmailPreferences.VacationUpdates
-		admin.EmailPreferences.VacationUpdates = true
-		h.emailService.SendRequestApproved(admin, mockVacation)
-		admin.EmailPreferences.VacationUpdates = originalPref
-
-	case "request_rejected":
-		templateName = "Request Rejected"
-		originalPref := admin.EmailPreferences.VacationUpdates
-		admin.EmailPreferences.VacationUpdates = true
-		h.emailService.SendRequestRejected(admin, mockVacation, "This is a test rejection reason for demonstration purposes.")
-		admin.EmailPreferences.VacationUpdates = originalPref
-
-	case "admin_notification":
-		templateName = "Admin Notification"
-		// Create a mock requester
-		mockRequester := &domain.User{
-			ID:    "test-user-456",
-			Name:  "Test Employee",
-			Email: "test.employee@example.com",
-		}
-		// Temporarily enable team notifications for this test
-		originalPref := admin.EmailPreferences.TeamNotifications
-		admin.EmailPreferences.TeamNotifications = true
-		h.emailService.SendAdminNewRequest([]*domain.User{admin}, mockRequester, mockVacation)
-		admin.EmailPreferences.TeamNotifications = originalPref
-
-	case "newsletter":
-		templateName = "Newsletter"
-		// Send newsletter to just this admin
-		count, err := h.newsletterService.Send(c.Request.Context())
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to send newsletter: " + err.Error(),
-			})
-			return
-		}
-		c.JSON(http.StatusOK, dto.TestEmailResponse{
-			Success:  true,
-			Template: templateName,
-			SentTo:   admin.Email,
-			Message:  fmt.Sprintf("Newsletter sent to %d recipients", count),
-		})
-		return
-
-	default:
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid template type",
-		})
 		return
 	}
 
 	c.JSON(http.StatusOK, dto.TestEmailResponse{
 		Success:  true,
-		Template: templateName,
+		Template: template,
 		SentTo:   admin.Email,
-		Message:  fmt.Sprintf("Test email '%s' sent to %s", templateName, admin.Email),
+		Message:  "Test email sent to " + admin.Email,
 	})
 }
 
 // PreviewEmail handles POST /api/admin/email/preview
-// Returns a preview of an email template without sending
+// Returns an example of an email without sending it
 func (h *AdminHandler) PreviewEmail(c *gin.Context) {
-	var req dto.PreviewEmailRequest
+	template, _, content, ok := h.exampleEmail(c)
+	if !ok {
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.EmailPreviewResponse{
+		Template: template,
+		Subject:  content.Subject,
+		HTMLBody: content.HTML,
+		TextBody: content.Text,
+	})
+}
+
+// exampleEmail renders the email the request asks for as the current admin would get it. If it
+// cannot, it answers the request and returns false.
+func (h *AdminHandler) exampleEmail(c *gin.Context) (template string, admin *domain.User, content *service.EmailContent, ok bool) {
+	var req dto.ExampleEmailRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondInvalidBody(c, err)
 		return
 	}
 
-	// Get current admin user for personalization
-	userID := middleware.GetUserID(c)
-	admin, err := h.userRepo.GetByID(c.Request.Context(), userID)
+	admin, err := h.currentAdmin(c)
+	if err == nil {
+		if req.Template == "newsletter" {
+			content, err = h.newsletterService.Render(c.Request.Context(), admin)
+		} else {
+			content, err = h.emailService.Sample(req.Template, admin)
+		}
+	}
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-
-	// Mock data for previews
-	mockStartDate := "15/01/2025"
-	mockEndDate := "22/01/2025"
-	mockTotalDays := 6
-	mockReason := "This is a test rejection reason for demonstration purposes."
-	mockRequestReason := "Beach vacation with family"
-
-	var preview *service.EmailPreview
-	var templateName string
-
-	switch req.Template {
-	case "welcome":
-		templateName = "Welcome Email"
-		preview, err = h.emailService.PreviewWelcome(admin.Name, admin.Email, "TestPassword123!", h.cfg.AppURL)
-
-	case "request_submitted":
-		templateName = "Request Submitted"
-		preview, err = h.emailService.PreviewRequestSubmitted(admin.Name, mockStartDate, mockEndDate, mockTotalDays, h.cfg.AppURL)
-
-	case "request_approved":
-		templateName = "Request Approved"
-		preview, err = h.emailService.PreviewRequestApproved(admin.Name, mockStartDate, mockEndDate, mockTotalDays, h.cfg.AppURL)
-
-	case "request_rejected":
-		templateName = "Request Rejected"
-		preview, err = h.emailService.PreviewRequestRejected(admin.Name, mockStartDate, mockEndDate, mockTotalDays, mockReason, h.cfg.AppURL)
-
-	case "admin_notification":
-		templateName = "Admin Notification"
-		preview, err = h.emailService.PreviewAdminNewRequest("Test Employee", mockStartDate, mockEndDate, mockTotalDays, mockRequestReason, h.cfg.AppURL)
-
-	case "newsletter":
-		templateName = "Newsletter"
-		// Use the existing newsletter preview
-		newsletterPreview, previewErr := h.newsletterService.GeneratePreview(c.Request.Context())
-		if previewErr != nil {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to generate newsletter preview: " + previewErr.Error(),
-			})
-			return
-		}
-		c.JSON(http.StatusOK, dto.EmailPreviewResponse{
-			Template: templateName,
-			Subject:  newsletterPreview.Subject,
-			HTMLBody: newsletterPreview.HTMLBody,
-			TextBody: newsletterPreview.TextBody,
-		})
-		return
-
-	default:
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid template type",
-		})
-		return
-	}
-
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-			Code:    dto.ErrInternal,
-			Message: "Failed to generate preview: " + err.Error(),
-		})
-		return
-	}
-
-	c.JSON(http.StatusOK, dto.EmailPreviewResponse{
-		Template: templateName,
-		Subject:  preview.Subject,
-		HTMLBody: preview.HTMLBody,
-		TextBody: preview.TextBody,
-	})
+	return req.Template, admin, content, true
 }
 
-// stringPtr returns a pointer to a string
-func stringPtr(s string) *string {
-	return &s
+func (h *AdminHandler) currentAdmin(c *gin.Context) (*domain.User, error) {
+	return h.userService.GetByID(c.Request.Context(), middleware.GetUserID(c))
 }

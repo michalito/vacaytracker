@@ -278,7 +278,7 @@ func TestVacationListTeam(t *testing.T) {
 	// Approved vacation within June 2027 for another user
 	testutil.CreateTestVacation(t, vacRepo, "v2", "user2", "2027-06-20", "2027-06-25", 5, domain.StatusApproved)
 
-	results, err := vacRepo.ListTeam(ctx, 6, 2027)
+	results, err := vacRepo.ListTeam(ctx, "2027-06-01", "2027-06-30")
 	require.NoError(t, err)
 	require.Len(t, results, 2)
 
@@ -303,13 +303,13 @@ func TestVacationListTeam_CrossMonthSpanning(t *testing.T) {
 	testutil.CreateTestVacation(t, vacRepo, "vspan", "user1", "2027-06-28", "2027-07-05", 6, domain.StatusApproved)
 
 	// Should appear in June
-	juneResults, err := vacRepo.ListTeam(ctx, 6, 2027)
+	juneResults, err := vacRepo.ListTeam(ctx, "2027-06-01", "2027-06-30")
 	require.NoError(t, err)
 	require.Len(t, juneResults, 1)
 	assert.Equal(t, "vspan", juneResults[0].ID)
 
 	// Should also appear in July
-	julyResults, err := vacRepo.ListTeam(ctx, 7, 2027)
+	julyResults, err := vacRepo.ListTeam(ctx, "2027-07-01", "2027-07-31")
 	require.NoError(t, err)
 	require.Len(t, julyResults, 1)
 	assert.Equal(t, "vspan", julyResults[0].ID)
@@ -329,7 +329,7 @@ func TestVacationListTeam_ExcludesNonApproved(t *testing.T) {
 	testutil.CreateTestVacation(t, vacRepo, "vp", "user1", "2027-06-18", "2027-06-20", 3, domain.StatusPending)
 	testutil.CreateTestVacation(t, vacRepo, "vr", "user1", "2027-06-22", "2027-06-25", 4, domain.StatusRejected)
 
-	results, err := vacRepo.ListTeam(ctx, 6, 2027)
+	results, err := vacRepo.ListTeam(ctx, "2027-06-01", "2027-06-30")
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	assert.Equal(t, "va", results[0].ID)
@@ -616,8 +616,8 @@ func TestVacationGetMonthlyStats(t *testing.T) {
 	assert.Equal(t, 2, stats.TotalApproved)
 	assert.Equal(t, 1, stats.TotalRejected)
 	assert.Equal(t, 1, stats.TotalPending)
-	// TotalDaysUsed = sum of total_days for approved only: 3 + 8 = 11
-	assert.Equal(t, 11, stats.TotalDaysUsed)
+	// DaysApproved = sum of total_days for approved only: 3 + 8 = 11
+	assert.Equal(t, 11, stats.DaysApproved)
 }
 
 // ---------------------------------------------------------------------------
@@ -637,7 +637,7 @@ func TestVacationGetMonthlyStats_Empty(t *testing.T) {
 	assert.Equal(t, 0, stats.TotalApproved)
 	assert.Equal(t, 0, stats.TotalRejected)
 	assert.Equal(t, 0, stats.TotalPending)
-	assert.Equal(t, 0, stats.TotalDaysUsed)
+	assert.Equal(t, 0, stats.DaysApproved)
 }
 
 // ---------------------------------------------------------------------------
@@ -674,7 +674,7 @@ func TestVacationListTeam_Empty(t *testing.T) {
 
 	testutil.CreateTestUser(t, userRepo, "user1", "a@test.com", "Alice", domain.RoleEmployee, 25)
 
-	results, err := vacRepo.ListTeam(ctx, 12, 2030)
+	results, err := vacRepo.ListTeam(ctx, "2030-12-01", "2030-12-31")
 	require.NoError(t, err)
 	assert.Empty(t, results)
 }
@@ -691,7 +691,7 @@ func TestVacationListTeam_WrongMonth(t *testing.T) {
 	testutil.CreateTestVacation(t, vacRepo, "v1", "user1", "2027-06-10", "2027-06-15", 5, domain.StatusApproved)
 
 	// Query July — should not include the June vacation
-	results, err := vacRepo.ListTeam(ctx, 7, 2027)
+	results, err := vacRepo.ListTeam(ctx, "2027-07-01", "2027-07-31")
 	require.NoError(t, err)
 	assert.Empty(t, results)
 }
@@ -707,7 +707,7 @@ func TestVacationListTeam_FieldValues(t *testing.T) {
 	testutil.CreateTestUser(t, userRepo, "user1", "a@test.com", "Alice Wonder", domain.RoleEmployee, 25)
 	testutil.CreateTestVacation(t, vacRepo, "v1", "user1", "2027-06-10", "2027-06-15", 5, domain.StatusApproved)
 
-	results, err := vacRepo.ListTeam(ctx, 6, 2027)
+	results, err := vacRepo.ListTeam(ctx, "2027-06-01", "2027-06-30")
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 

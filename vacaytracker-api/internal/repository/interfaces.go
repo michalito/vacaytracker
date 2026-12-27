@@ -77,7 +77,9 @@ type VacationRepository interface {
 	GetByID(ctx context.Context, id string) (*domain.VacationRequest, error)
 	ListByUser(ctx context.Context, userID string, status *domain.VacationStatus, year *int) ([]*domain.VacationRequest, error)
 	ListPending(ctx context.Context) ([]*domain.VacationRequest, error)
-	ListTeam(ctx context.Context, month, year int) ([]*domain.TeamVacation, error)
+	// ListTeam returns the approved vacations of all users that share at least one day with the
+	// given range (YYYY-MM-DD)
+	ListTeam(ctx context.Context, from, to string) ([]*domain.TeamVacation, error)
 	// Review records the decision on a pending request, or returns ErrNotPending
 	Review(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error
 	// DeletePending deletes a pending request, or returns ErrNotPending. A review is final:
@@ -86,6 +88,7 @@ type VacationRepository interface {
 	// HasOverlap checks if a user has a request with one of the statuses that shares at least
 	// one day with the given range
 	HasOverlap(ctx context.Context, userID, startDate, endDate string, statuses ...domain.VacationStatus) (bool, error)
+	// GetMonthlyStats counts the requests that were submitted in a month
 	GetMonthlyStats(ctx context.Context, year, month int) (*MonthlyStats, error)
 }
 
@@ -96,11 +99,11 @@ type SettingsRepository interface {
 	UpdateLastNewsletterSent(ctx context.Context, sentAt time.Time) error
 }
 
-// MonthlyStats holds aggregated vacation request statistics for a specific month
+// MonthlyStats tells what became of the requests that were submitted in a month
 type MonthlyStats struct {
 	TotalSubmitted int
 	TotalApproved  int
 	TotalRejected  int
 	TotalPending   int
-	TotalDaysUsed  int
+	DaysApproved   int
 }

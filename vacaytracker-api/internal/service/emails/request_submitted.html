@@ -1,0 +1,22 @@
+{{define "preheader"}}Your vacation request has been submitted and is awaiting approval.{{end}}
+{{define "heading"}}Request Submitted{{end}}
+{{define "accent"}}#f59e0b{{end}}
+{{define "accent-light"}}#fbbf24{{end}}
+
+{{define "content"}}
+<p style="margin: 0 0 20px; color: #374151; font-size: 16px; line-height: 1.6;">
+    Hi <strong style="color: #00384F;">{{.UserName}}</strong>,
+</p>
+<p style="margin: 0 0 24px; color: #374151; font-size: 16px; line-height: 1.6;">
+    Your vacation request has been submitted and is pending approval.
+</p>
+<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 0 0 24px;">
+    <div style="display: inline-block; padding: 4px 12px; background-color: #fffbeb; color: #92400e; font-size: 12px; font-weight: 600; border-radius: 20px; margin-bottom: 12px;">Pending Review</div>
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+        {{template "dates" .}}
+    </table>
+</div>
+<p style="margin: 0 0 28px; color: #6b7280; font-size: 14px; line-height: 1.6;">
+    You'll receive another email once your request has been reviewed.
+</p>
+{{end}}

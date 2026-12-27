@@ -85,21 +85,17 @@ func (r *VacationRepository) ListPending(ctx context.Context) ([]*domain.Vacatio
 	return r.queryRequests(ctx, selectRequests+" WHERE vr.status = 'pending' ORDER BY vr.created_at ASC")
 }
 
-// ListTeam retrieves the approved vacations that touch the given month
-func (r *VacationRepository) ListTeam(ctx context.Context, month, year int) ([]*domain.TeamVacation, error) {
-	// Dates are compared as text, so day 31 is a valid upper bound for every month
-	startOfMonth := fmt.Sprintf("%d-%02d-01", year, month)
-	endOfMonth := fmt.Sprintf("%d-%02d-31", year, month)
-
+// ListTeam retrieves the approved vacations that touch the given range
+func (r *VacationRepository) ListTeam(ctx context.Context, from, to string) ([]*domain.TeamVacation, error) {
 	query := `
 		SELECT vr.id, vr.user_id, u.name, vr.start_date, vr.end_date, vr.total_days
 		FROM vacation_requests vr
 		JOIN users u ON vr.user_id = u.id
 		WHERE vr.status = 'approved' AND vr.start_date <= ? AND vr.end_date >= ?
-		ORDER BY vr.start_date ASC
+		ORDER BY vr.start_date ASC, u.name ASC, vr.id ASC
 	`
 
-	rows, err := r.db.QueryContext(ctx, query, endOfMonth, startOfMonth)
+	rows, err := r.db.QueryContext(ctx, query, to, from)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list team vacations: %w", err)
 	}
@@ -156,7 +152,7 @@ func (r *VacationRepository) GetMonthlyStats(ctx context.Context, year, month in
 			COALESCE(SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END), 0) as approved,
 			COALESCE(SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END), 0) as rejected,
 			COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) as pending,
-			COALESCE(SUM(CASE WHEN status = 'approved' THEN total_days ELSE 0 END), 0) as days_used
+			COALESCE(SUM(CASE WHEN status = 'approved' THEN total_days ELSE 0 END), 0) as days_approved
 		FROM vacation_requests
 		WHERE strftime('%Y', created_at) = ? AND strftime('%m', created_at) = ?
 	`
@@ -167,7 +163,7 @@ func (r *VacationRepository) GetMonthlyStats(ctx context.Context, year, month in
 		&stats.TotalApproved,
 		&stats.TotalRejected,
 		&stats.TotalPending,
-		&stats.TotalDaysUsed,
+		&stats.DaysApproved,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get monthly stats: %w", err)

@@ -1,11 +1,12 @@
 <script lang="ts">
-	import type { NewsletterConfig } from '#lib/types/index.js';
+	import type { NewsletterConfig, NewsletterPreview } from '#lib/types/index.js';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Checkbox from '#lib/components/ui/Checkbox.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import Modal from '#lib/components/ui/Modal.svelte';
 	import { Mail, Send, Eye } from 'lucide-svelte';
+	import { adminApi } from '#lib/api/admin.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 
@@ -17,6 +18,7 @@
 	let { config, onChange }: Props = $props();
 	let isSending = $state(false);
 	let isLoadingPreview = $state(false);
+	let preview = $state<NewsletterPreview | null>(null);
 	let previewOpen = $state(false);
 
 	const frequencyOptions = [
@@ -50,9 +52,12 @@
 		isSending = true;
 		try {
 			const result = await admin.sendNewsletter();
-			toast.success(result.message);
+			toast.add(result.recipientCount > 0 ? 'success' : 'info', result.message);
 		} catch (error) {
-			toast.error('Failed to send newsletter');
+			toast.error(
+				'Failed to send the newsletter',
+				error instanceof Error ? error.message : undefined
+			);
 		} finally {
 			isSending = false;
 		}
@@ -61,10 +66,10 @@
 	async function handlePreview() {
 		isLoadingPreview = true;
 		try {
-			await admin.fetchNewsletterPreview();
+			preview = await adminApi.getNewsletterPreview();
 			previewOpen = true;
 		} catch (error) {
-			toast.error('Failed to load preview');
+			toast.error('Failed to load the preview', error instanceof Error ? error.message : undefined);
 		} finally {
 			isLoadingPreview = false;
 		}
@@ -111,7 +116,9 @@
 			<Checkbox checked={config.enabled} onchange={toggleEnabled} />
 			<div>
 				<p class="font-medium text-ocean-800">Enable newsletter</p>
-				<p class="text-sm text-ocean-500">Send periodic vacation summaries to all users</p>
+				<p class="text-sm text-ocean-500">
+					Send vacation summaries to everyone who subscribed to them
+				</p>
 			</div>
 		</label>
 
@@ -164,26 +171,27 @@
 	icon={Eye}
 	size="xl"
 	closeLabel="Close preview"
+	onClosed={() => (preview = null)}
 >
 	{#snippet description()}
-		{#if admin.newsletterPreview}
-			Will be sent to {admin.newsletterPreview.recipientCount}
-			recipient{admin.newsletterPreview.recipientCount !== 1 ? 's' : ''}
+		{#if preview}
+			Will be sent to {preview.recipientCount}
+			recipient{preview.recipientCount !== 1 ? 's' : ''}
 		{/if}
 	{/snippet}
 
-	{#if admin.newsletterPreview}
+	{#if preview}
 		<div class="border-b border-ocean-100/50 bg-ocean-50/30 px-4 py-3">
 			<p class="text-sm text-ocean-700">
 				<strong>Subject:</strong>
-				{admin.newsletterPreview.subject}
+				{preview.subject}
 			</p>
 		</div>
 		<div class="p-4">
 			<!-- Sandboxed: the newsletter is a full HTML document whose styles must not leak into the app -->
 			<iframe
 				title="Newsletter preview"
-				srcdoc={admin.newsletterPreview.htmlBody}
+				srcdoc={preview.htmlBody}
 				sandbox=""
 				class="h-[60vh] w-full rounded-xl border-0 bg-white shadow-sm"
 			></iframe>

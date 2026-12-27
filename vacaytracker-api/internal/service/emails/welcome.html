@@ -1,0 +1,33 @@
+{{define "preheader"}}Your VacayTracker account is ready! Log in to start tracking your time off.{{end}}
+{{define "heading"}}Welcome Aboard!{{end}}
+{{define "button-link"}}{{.AppURL}}{{end}}
+{{define "button"}}Login to VacayTracker{{end}}
+
+{{define "content"}}
+<p style="margin: 0 0 20px; color: #374151; font-size: 16px; line-height: 1.6;">
+    Ahoy, <strong style="color: #00384F;">{{.UserName}}</strong>!
+</p>
+<p style="margin: 0 0 24px; color: #374151; font-size: 16px; line-height: 1.6;">
+    Your VacayTracker account has been created. You can now start planning your well-deserved time off!
+</p>
+<div style="background-color: #f0f9ff; border-radius: 12px; padding: 20px; margin: 0 0 24px;">
+    <p style="margin: 0 0 12px; color: #0D83A2; font-size: 14px; font-weight: 600;">Your Login Credentials</p>
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+        <tr>
+            <td style="padding: 6px 0; color: #6b7280; font-size: 14px;">Email</td>
+            <td style="padding: 6px 0; color: #00384F; font-size: 14px; font-weight: 500; text-align: right;">
+                <code style="background-color: #e0f2fe; padding: 3px 8px; border-radius: 4px; font-family: monospace;">{{.UserEmail}}</code>
+            </td>
+        </tr>
+        <tr>
+            <td style="padding: 6px 0; color: #6b7280; font-size: 14px;">Temporary Password</td>
+            <td style="padding: 6px 0; color: #00384F; font-size: 14px; font-weight: 500; text-align: right;">
+                <code style="background-color: #e0f2fe; padding: 3px 8px; border-radius: 4px; font-family: monospace;">{{.TempPassword}}</code>
+            </td>
+        </tr>
+    </table>
+</div>
+<p style="margin: 0 0 28px; color: #991b1b; font-size: 14px; line-height: 1.5; padding: 12px 16px; background-color: #fef2f2; border-radius: 8px;">
+    <strong>Important:</strong> Please change your password after your first login for security purposes.
+</p>
+{{end}}

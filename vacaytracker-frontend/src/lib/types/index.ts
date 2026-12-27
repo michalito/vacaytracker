@@ -164,13 +164,13 @@ export type EmailTemplateType =
 
 export interface TestEmailResponse {
 	success: boolean;
-	template: string;
+	template: EmailTemplateType;
 	sentTo: string;
 	message: string;
 }
 
 export interface EmailPreviewResponse {
-	template: string;
+	template: EmailTemplateType;
 	subject: string;
 	htmlBody: string;
 	textBody: string;

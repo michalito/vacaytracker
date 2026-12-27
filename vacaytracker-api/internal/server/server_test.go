@@ -25,14 +25,17 @@ import (
 type app struct {
 	t       *testing.T
 	users   *sqlite.UserRepository
+	server  *server.Server
 	handler http.Handler
 }
 
-func newApp(t *testing.T) *app {
+// newApp creates the application without email, unless the options change its configuration
+func newApp(t *testing.T, options ...func(*config.Config)) *app {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	db := testutil.SetupTestDB(t)
 	cfg := &config.Config{
+		Port:          "0",
 		Env:           "production",
 		AppURL:        "https://vacay.example.com",
 		JWTSecret:     "test-secret-key-that-is-at-least-32-chars",
@@ -40,9 +43,12 @@ func newApp(t *testing.T) *app {
 		AdminName:     "Captain",
 		AdminPassword: "password123",
 	}
+	for _, option := range options {
+		option(cfg)
+	}
 	s, err := server.New(context.Background(), cfg, db)
 	require.NoError(t, err)
-	return &app{t, sqlite.NewUserRepository(db), s.Handler()}
+	return &app{t, sqlite.NewUserRepository(db), s, s.Handler()}
 }
 
 // request sends a JSON request, signed in if there is a token

@@ -155,7 +155,7 @@ type MockVacationRepository struct {
 	GetByIDFn         func(ctx context.Context, id string) (*domain.VacationRequest, error)
 	ListByUserFn      func(ctx context.Context, userID string, status *domain.VacationStatus, year *int) ([]*domain.VacationRequest, error)
 	ListPendingFn     func(ctx context.Context) ([]*domain.VacationRequest, error)
-	ListTeamFn        func(ctx context.Context, month, year int) ([]*domain.TeamVacation, error)
+	ListTeamFn        func(ctx context.Context, from, to string) ([]*domain.TeamVacation, error)
 	ReviewFn          func(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error
 	DeletePendingFn   func(ctx context.Context, id string) error
 	HasOverlapFn      func(ctx context.Context, userID, startDate, endDate string, statuses ...domain.VacationStatus) (bool, error)
@@ -190,9 +190,9 @@ func (m *MockVacationRepository) ListPending(ctx context.Context) ([]*domain.Vac
 	return nil, nil
 }
 
-func (m *MockVacationRepository) ListTeam(ctx context.Context, month, year int) ([]*domain.TeamVacation, error) {
+func (m *MockVacationRepository) ListTeam(ctx context.Context, from, to string) ([]*domain.TeamVacation, error) {
 	if m.ListTeamFn != nil {
-		return m.ListTeamFn(ctx, month, year)
+		return m.ListTeamFn(ctx, from, to)
 	}
 	return nil, nil
 }

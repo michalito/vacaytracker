@@ -101,15 +101,10 @@ type NewsletterConfigRequest struct {
 }
 
 // ============================================
-// Email Test Requests (Admin)
+// Email Example Requests (Admin)
 // ============================================
 
-// TestEmailRequest represents a request to send a test email
-type TestEmailRequest struct {
-	Template string `json:"template" binding:"required,oneof=welcome request_submitted request_approved request_rejected admin_notification newsletter"`
-}
-
-// PreviewEmailRequest represents a request to preview an email template
-type PreviewEmailRequest struct {
+// ExampleEmailRequest names the email to preview or to send as a test
+type ExampleEmailRequest struct {
 	Template string `json:"template" binding:"required,oneof=welcome request_submitted request_approved request_rejected admin_notification newsletter"`
 }

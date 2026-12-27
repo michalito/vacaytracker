@@ -2,239 +2,181 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"time"
 
-	"vacaytracker-api/internal/config"
 	"vacaytracker-api/internal/domain"
-	"vacaytracker-api/internal/dto"
 	"vacaytracker-api/internal/repository"
+	"vacaytracker-api/internal/resend"
 )
 
 const (
-	// LowBalanceThreshold is the number of vacation days below which users get a reminder
-	LowBalanceThreshold = 5
+	// lowBalanceThreshold is the balance in days up to which the newsletter mentions a user
+	lowBalanceThreshold = 5
+	// scheduleInterval is how often the newsletter's schedule is checked
+	scheduleInterval = time.Hour
 )
 
-// NewsletterData holds all content for the newsletter
-type NewsletterData struct {
-	AppURL            string
-	RecipientName     string
-	Period            string
-	Stats             *repository.MonthlyStats
-	UpcomingVacations []*domain.TeamVacation
-	LowBalanceUsers   []LowBalanceUser
-	HasUpcoming       bool
-	HasLowBalance     bool
-}
-
-// LowBalanceUser represents a user with low vacation balance
-type LowBalanceUser struct {
-	UserName      string
-	RemainingDays int
-}
-
-// NewsletterService handles newsletter generation and sending
+// NewsletterService sends a summary of the team's vacations to everyone who subscribed to it
 type NewsletterService struct {
-	cfg          *config.Config
 	userRepo     repository.UserRepository
 	vacationRepo repository.VacationRepository
 	settingsRepo repository.SettingsRepository
 	emailService *EmailService
+	now          func() time.Time
 }
 
 // NewNewsletterService creates a new NewsletterService
 func NewNewsletterService(
-	cfg *config.Config,
 	userRepo repository.UserRepository,
 	vacationRepo repository.VacationRepository,
 	settingsRepo repository.SettingsRepository,
 	emailService *EmailService,
 ) *NewsletterService {
 	return &NewsletterService{
-		cfg:          cfg,
 		userRepo:     userRepo,
 		vacationRepo: vacationRepo,
 		settingsRepo: settingsRepo,
 		emailService: emailService,
+		now:          time.Now,
 	}
 }
 
-// GetRecipients returns users who have weeklyDigest email preference enabled
-func (s *NewsletterService) GetRecipients(ctx context.Context) ([]*domain.User, error) {
+// Render returns the newsletter as it would be sent to the given reader today
+func (s *NewsletterService) Render(ctx context.Context, reader *domain.User) (*EmailContent, error) {
+	data, err := s.collect(ctx, s.now())
+	if err != nil {
+		return nil, err
+	}
+	return s.renderFor(reader, data)
+}
+
+// Recipients returns the users who subscribed to the newsletter
+func (s *NewsletterService) Recipients(ctx context.Context) ([]*domain.User, error) {
 	return s.userRepo.GetNewsletterRecipients(ctx)
 }
 
-// GetStats returns aggregated statistics for the previous month
-func (s *NewsletterService) GetStats(ctx context.Context) (*repository.MonthlyStats, string, error) {
-	// Get previous month
-	now := time.Now()
-	prevMonth := now.AddDate(0, -1, 0)
-	year := prevMonth.Year()
-	month := int(prevMonth.Month())
-
-	stats, err := s.vacationRepo.GetMonthlyStats(ctx, year, month)
-	if err != nil {
-		return nil, "", fmt.Errorf("failed to get monthly stats: %w", err)
-	}
-
-	period := prevMonth.Format("January 2006")
-	return stats, period, nil
-}
-
-// GetUpcomingVacations returns approved vacations for the next month
-func (s *NewsletterService) GetUpcomingVacations(ctx context.Context) ([]*domain.TeamVacation, error) {
-	// Get next month
-	now := time.Now()
-	nextMonth := now.AddDate(0, 1, 0)
-	year := nextMonth.Year()
-	month := int(nextMonth.Month())
-
-	return s.vacationRepo.ListTeam(ctx, month, year)
-}
-
-// GetLowBalanceUsers returns users with vacation balance at or below the threshold
-func (s *NewsletterService) GetLowBalanceUsers(ctx context.Context) ([]LowBalanceUser, error) {
-	users, err := s.userRepo.GetLowBalanceUsers(ctx, LowBalanceThreshold)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get low balance users: %w", err)
-	}
-
-	result := make([]LowBalanceUser, len(users))
-	for i, user := range users {
-		result[i] = LowBalanceUser{
-			UserName:      user.Name,
-			RemainingDays: user.VacationBalance,
-		}
-	}
-
-	return result, nil
-}
-
-// BuildNewsletterData assembles all newsletter content for a specific recipient
-func (s *NewsletterService) BuildNewsletterData(ctx context.Context, recipientName string) (*NewsletterData, error) {
-	stats, period, err := s.GetStats(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	upcoming, err := s.GetUpcomingVacations(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	lowBalance, err := s.GetLowBalanceUsers(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return &NewsletterData{
-		AppURL:            s.cfg.AppURL,
-		RecipientName:     recipientName,
-		Period:            period,
-		Stats:             stats,
-		UpcomingVacations: upcoming,
-		LowBalanceUsers:   lowBalance,
-		HasUpcoming:       len(upcoming) > 0,
-		HasLowBalance:     len(lowBalance) > 0,
-	}, nil
-}
-
-// GeneratePreview creates a preview of the newsletter without sending
-func (s *NewsletterService) GeneratePreview(ctx context.Context) (*dto.NewsletterPreviewResponse, error) {
-	recipients, err := s.GetRecipients(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get recipients: %w", err)
-	}
-
-	// Build newsletter data for preview (using "Preview User" as recipient)
-	data, err := s.BuildNewsletterData(ctx, "Preview User")
-	if err != nil {
-		return nil, fmt.Errorf("failed to build newsletter data: %w", err)
-	}
-
-	// Render templates using pre-compiled newsletter templates
-	htmlBody, err := s.emailService.RenderNewsletterHTML(data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to render HTML template: %w", err)
-	}
-
-	textBody, err := s.emailService.RenderNewsletterText(data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to render text template: %w", err)
-	}
-
-	// Extract recipient emails
-	recipientEmails := make([]string, len(recipients))
-	for i, r := range recipients {
-		recipientEmails[i] = r.Email
-	}
-
-	return &dto.NewsletterPreviewResponse{
-		Subject:        newsletterSubject,
-		HTMLBody:       htmlBody,
-		TextBody:       textBody,
-		Recipients:     recipientEmails,
-		RecipientCount: len(recipients),
-	}, nil
-}
-
-// Send sends the newsletter to all eligible recipients
+// Send sends the newsletter to everyone who subscribed to it and returns how many they are
 func (s *NewsletterService) Send(ctx context.Context) (int, error) {
-	recipients, err := s.GetRecipients(ctx)
+	if err := s.emailService.requireConfigured(); err != nil {
+		return 0, err
+	}
+	recipients, err := s.Recipients(ctx)
+	if err != nil || len(recipients) == 0 {
+		return 0, err
+	}
+
+	now := s.now()
+	data, err := s.collect(ctx, now)
 	if err != nil {
-		return 0, fmt.Errorf("failed to get recipients: %w", err)
+		return 0, err
 	}
-
-	if len(recipients) == 0 {
-		log.Println("[NEWSLETTER] No recipients found")
-		return 0, nil
-	}
-
-	sentCount := 0
-	for _, recipient := range recipients {
-		// Build personalized newsletter data
-		data, err := s.BuildNewsletterData(ctx, recipient.Name)
+	emails := make([]resend.Email, len(recipients))
+	for i, recipient := range recipients {
+		content, err := s.renderFor(recipient, data)
 		if err != nil {
-			log.Printf("[NEWSLETTER ERROR] Failed to build data for %s: %v", recipient.Email, err)
-			continue
+			return 0, err
 		}
-
-		// Render templates using pre-compiled newsletter templates
-		htmlBody, err := s.emailService.RenderNewsletterHTML(data)
-		if err != nil {
-			log.Printf("[NEWSLETTER ERROR] Failed to render HTML for %s: %v", recipient.Email, err)
-			continue
-		}
-
-		textBody, err := s.emailService.RenderNewsletterText(data)
-		if err != nil {
-			log.Printf("[NEWSLETTER ERROR] Failed to render text for %s: %v", recipient.Email, err)
-			continue
-		}
-
-		// Send email (non-blocking) with newsletter-specific options
-		opts := &SendOptions{
-			IdempotencyKey: generateIdempotencyKey(recipient.Email, newsletterSubject, data.Period),
-			Tags:           []string{"newsletter", "monthly-summary"},
-		}
-		s.emailService.SendAsync(recipient.Email, newsletterSubject, htmlBody, textBody, opts)
-		sentCount++
+		emails[i] = s.emailService.address(newsletterEmail.name, recipient.Email, content)
 	}
 
-	// Update last sent timestamp
-	if sentCount > 0 {
-		if err := s.UpdateLastSent(ctx); err != nil {
-			log.Printf("[NEWSLETTER ERROR] Failed to update last sent timestamp: %v", err)
-		}
+	// The date comes first: if it cannot be saved, the schedule would send the newsletter again
+	// every hour
+	if err := s.settingsRepo.UpdateLastNewsletterSent(ctx, now); err != nil {
+		return 0, err
 	}
-
-	log.Printf("[NEWSLETTER] Sent to %d recipients", sentCount)
-	return sentCount, nil
+	for _, email := range emails {
+		s.emailService.outbox.add(email)
+	}
+	return len(recipients), nil
 }
 
-// UpdateLastSent updates the lastSentAt timestamp in settings
-func (s *NewsletterService) UpdateLastSent(ctx context.Context) error {
-	return s.settingsRepo.UpdateLastNewsletterSent(ctx, time.Now())
+// collect gathers what the newsletter tells everyone: the numbers of the previous month and who
+// is on vacation until the end of the next one
+func (s *NewsletterService) collect(ctx context.Context, now time.Time) (newsletterData, error) {
+	// Counting from the first of the month: a month before 31 March would be 3 March
+	thisMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	previousMonth := thisMonth.AddDate(0, -1, 0)
+	endOfNextMonth := thisMonth.AddDate(0, 2, -1)
+
+	stats, err := s.vacationRepo.GetMonthlyStats(ctx, previousMonth.Year(), int(previousMonth.Month()))
+	if err != nil {
+		return newsletterData{}, err
+	}
+	upcoming, err := s.vacationRepo.ListTeam(ctx, now.Format(time.DateOnly), endOfNextMonth.Format(time.DateOnly))
+	if err != nil {
+		return newsletterData{}, err
+	}
+	lowBalance, err := s.userRepo.GetLowBalanceUsers(ctx, lowBalanceThreshold)
+	if err != nil {
+		return newsletterData{}, err
+	}
+
+	return newsletterData{
+		Period:        previousMonth.Format("January 2006"),
+		Stats:         stats,
+		Upcoming:      upcoming,
+		UpcomingUntil: endOfNextMonth.Format("2 January 2006"),
+		LowBalance:    lowBalance,
+	}, nil
+}
+
+func (s *NewsletterService) renderFor(reader *domain.User, data newsletterData) (*EmailContent, error) {
+	data.UserName = reader.Name
+	return newsletterEmail.render(s.emailService.appURL, data)
+}
+
+// ============================================
+// Schedule
+// ============================================
+
+// RunSchedule sends the newsletter on the days the admin chose, until the context ends
+func (s *NewsletterService) RunSchedule(ctx context.Context) {
+	ticker := time.NewTicker(scheduleInterval)
+	defer ticker.Stop()
+	for {
+		if err := s.sendIfDue(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("[NEWSLETTER ERROR] The newsletter was not sent: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (s *NewsletterService) sendIfDue(ctx context.Context) error {
+	settings, err := s.settingsRepo.Get(ctx)
+	if err != nil {
+		return err
+	}
+	if !newsletterDue(settings.Newsletter, s.now()) {
+		return nil
+	}
+	count, err := s.Send(ctx)
+	if err != nil {
+		return err
+	}
+	log.Printf("[NEWSLETTER] On its way to %d recipients", count)
+	return nil
+}
+
+// newsletterDue tells whether the newsletter has to be sent on the day of now and was not yet
+func newsletterDue(newsletter domain.NewsletterConfig, now time.Time) bool {
+	if !newsletter.Enabled {
+		return false
+	}
+	// The database keeps the time in the zone it was saved in, which is not always today's
+	if sent := newsletter.LastSentAt; sent != nil && sent.In(now.Location()).Format(time.DateOnly) == now.Format(time.DateOnly) {
+		return false
+	}
+	switch newsletter.Frequency {
+	case "monthly":
+		return now.Day() == newsletter.DayOfMonth
+	case "weekly":
+		return now.Weekday() == time.Monday
+	default:
+		return false
+	}
 }

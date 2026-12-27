@@ -1,0 +1,28 @@
+{{define "preheader"}}{{.UserName}} has submitted a vacation request for {{template "days" .TotalDays}}. Review required.{{end}}
+{{define "heading"}}New Request{{end}}
+{{define "accent"}}#8b5cf6{{end}}
+{{define "accent-light"}}#a78bfa{{end}}
+{{define "button"}}Review Request{{end}}
+{{define "tagline"}}Admin Notification{{end}}
+
+{{define "content"}}
+<p style="margin: 0 0 24px; color: #374151; font-size: 16px; line-height: 1.6;">
+    A new vacation request requires your attention.
+</p>
+<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 0 0 24px;">
+    <div style="display: inline-block; padding: 4px 12px; background-color: #f3f0ff; color: #5b21b6; font-size: 12px; font-weight: 600; border-radius: 20px; margin-bottom: 12px;">Action Required</div>
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+        <tr>
+            <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Employee</td>
+            <td style="padding: 8px 0; color: #00384F; font-size: 14px; font-weight: 600; text-align: right;">{{.UserName}}</td>
+        </tr>
+        {{template "dates" .}}
+    </table>
+    {{if .Reason}}
+    <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid #e2e8f0;">
+        <p style="margin: 0 0 4px; color: #6b7280; font-size: 14px;">Reason</p>
+        <p style="margin: 0; color: #374151; font-size: 14px;">{{.Reason}}</p>
+    </div>
+    {{end}}
+</div>
+{{end}}

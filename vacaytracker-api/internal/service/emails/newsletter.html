@@ -1,0 +1,73 @@
+{{define "preheader"}}Your monthly vacation summary for {{.Period}} is here. See your team's stats and upcoming time off.{{end}}
+{{define "heading"}}Monthly Summary{{end}}
+{{define "subheading"}}<p style="margin: 8px 0 0; color: #0D83A2; font-size: 16px; font-weight: 500;">{{.Period}}</p>{{end}}
+{{define "footer-note"}}<p style="margin: 8px 0 0; color: #9ca3af; font-size: 11px;">You're receiving this because you opted in to digest emails.</p>{{end}}
+
+{{define "content"}}
+<p style="margin: 0 0 20px; color: #374151; font-size: 16px; line-height: 1.6;">
+    Ahoy, <strong style="color: #00384F;">{{.UserName}}</strong>!
+</p>
+<p style="margin: 0 0 28px; color: #374151; font-size: 16px; line-height: 1.6;">
+    Here's your monthly vacation summary from VacayTracker.
+</p>
+
+<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 0 0 24px;">
+    <h2 style="margin: 0 0 16px; color: #0D83A2; font-size: 16px; font-weight: 600;">Monthly Statistics</h2>
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+        <tr>
+            <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Requests Submitted</td>
+            <td style="padding: 8px 0; color: #00384F; font-size: 14px; font-weight: 600; text-align: right;">{{.Stats.TotalSubmitted}}</td>
+        </tr>
+        <tr>
+            <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Approved</td>
+            <td style="padding: 8px 0; color: #166534; font-size: 14px; font-weight: 600; text-align: right;">{{.Stats.TotalApproved}}</td>
+        </tr>
+        <tr>
+            <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Rejected</td>
+            <td style="padding: 8px 0; color: #991b1b; font-size: 14px; font-weight: 600; text-align: right;">{{.Stats.TotalRejected}}</td>
+        </tr>
+        <tr>
+            <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Pending</td>
+            <td style="padding: 8px 0; color: #92400e; font-size: 14px; font-weight: 600; text-align: right;">{{.Stats.TotalPending}}</td>
+        </tr>
+        <tr style="border-top: 1px solid #e2e8f0;">
+            <td style="padding: 12px 0 8px; color: #6b7280; font-size: 14px;">Days Approved</td>
+            <td style="padding: 12px 0 8px; color: #0D83A2; font-size: 14px; font-weight: 600; text-align: right;">{{.Stats.DaysApproved}}</td>
+        </tr>
+    </table>
+</div>
+
+{{if .Upcoming}}
+<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 0 0 24px;">
+    <div style="display: inline-block; padding: 4px 12px; background-color: #f0fdf4; color: #166534; font-size: 12px; font-weight: 600; border-radius: 20px; margin-bottom: 12px;">Upcoming</div>
+    <h2 style="margin: 0 0 12px; color: #00384F; font-size: 16px; font-weight: 600;">Team Vacations</h2>
+    <p style="margin: 0 0 16px; color: #6b7280; font-size: 14px;">Team members on vacation until {{.UpcomingUntil}}:</p>
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+        {{range .Upcoming}}
+        <tr>
+            <td style="padding: 12px 0; color: #374151; font-size: 14px; border-bottom: 1px solid #e2e8f0;">
+                <strong style="color: #00384F;">{{.UserName}}</strong><br>
+                <span style="color: #6b7280; font-size: 13px;">{{.StartDate}} - {{.EndDate}} ({{template "days" .TotalDays}})</span>
+            </td>
+        </tr>
+        {{end}}
+    </table>
+</div>
+{{end}}
+
+{{if .LowBalance}}
+<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 0 0 24px;">
+    <div style="display: inline-block; padding: 4px 12px; background-color: #fffbeb; color: #92400e; font-size: 12px; font-weight: 600; border-radius: 20px; margin-bottom: 12px;">Reminder</div>
+    <h2 style="margin: 0 0 12px; color: #00384F; font-size: 16px; font-weight: 600;">Low Balances</h2>
+    <p style="margin: 0 0 16px; color: #6b7280; font-size: 14px;">The following team members have low vacation balances:</p>
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+        {{range .LowBalance}}
+        <tr>
+            <td style="padding: 8px 0; color: #00384F; font-size: 14px; font-weight: 500;">{{.Name}}</td>
+            <td style="padding: 8px 0; color: #92400e; font-size: 14px; font-weight: 600; text-align: right;">{{template "days" .VacationBalance}}</td>
+        </tr>
+        {{end}}
+    </table>
+</div>
+{{end}}
+{{end}}

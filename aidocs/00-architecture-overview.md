@@ -86,7 +86,6 @@ VacayTracker is an employee vacation tracking application with:
 | **modernc.org/sqlite** | 1.34+ | CGo-free SQLite driver |
 | **golang-jwt/jwt** | v5 | JWT authentication |
 | **golang.org/x/crypto** | - | bcrypt password hashing |
-| **resend-go** | v2+ | Transactional emails |
 | **godotenv** | 1.5+ | Environment variables |
 | **go-playground/validator** | v10 | Input validation |
 | **google/uuid** | 1.6+ | ID generation |

@@ -1,0 +1,15 @@
+{{template "content" .Data}}
+
+{{block "link" .}}View your dashboard at: {{.AppURL}}/dashboard{{end}}
+
+---
+VacayTracker - {{block "tagline" .}}Your vacation tracking companion{{end}}
+{{- block "footer-note" .}}{{end}}
+
+{{- define "days"}}{{.}} {{if eq . 1}}day{{else}}days{{end}}{{end}}
+
+{{- define "dates" -}}
+- Start Date: {{.StartDate}}
+- End Date: {{.EndDate}}
+- Total Days: {{.TotalDays}}
+{{- end}}

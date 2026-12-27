@@ -1207,36 +1207,102 @@ Content-Type: application/json
 
 ---
 
-### POST /api/admin/newsletter/send
+### GET /api/admin/newsletter/preview
 
-Manually trigger newsletter send.
+Today's newsletter as the requesting admin would get it, and who is subscribed to it. Sends nothing.
 
 **Auth Required:** Yes (Admin only)
-
-**Request:**
-```http
-POST /api/admin/newsletter/send HTTP/1.1
-Host: localhost:3000
-Authorization: Bearer <token>
-Content-Type: application/json
-
-{
-  "preview": false
-}
-```
-
-**Request Schema:**
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `preview` | boolean | No | If true, sends only to admins |
 
 **Response (200 OK):**
 ```json
 {
-  "message": "Newsletter sent successfully",
+  "subject": "VacayTracker Monthly Summary",
+  "htmlBody": "<!DOCTYPE html>...",
+  "textBody": "VacayTracker Monthly Summary - December 2026...",
+  "recipients": ["anna@example.com"],
+  "recipientCount": 1
+}
+```
+
+The newsletter contains the numbers of the previous month's requests, the approved vacations from today until the end of next month, and the employees with 5 days or fewer left.
+
+**Implementation File:** `internal/handler/admin.go`
+
+---
+
+### POST /api/admin/newsletter/send
+
+Send the newsletter now to everyone with the `weeklyDigest` email preference, whether or not its schedule is enabled. The schedule does not send another one on the same day.
+
+**Auth Required:** Yes (Admin only)
+
+**Request:** no body
+
+**Response (200 OK):**
+```json
+{
+  "success": true,
   "recipientCount": 45,
-  "sentAt": "2024-01-10T16:45:00Z"
+  "message": "The newsletter is on its way to 45 recipients"
+}
+```
+
+The emails are sent in the background, so the response does not tell whether they arrive. Without subscribers nothing is sent and `recipientCount` is 0.
+
+**Errors:**
+
+| Code | Status | Condition |
+|------|--------|-----------|
+| `EMAIL_NOT_CONFIGURED` | 422 | `RESEND_API_KEY` or `EMAIL_FROM_ADDRESS` is missing |
+
+**Implementation File:** `internal/handler/admin.go`
+
+---
+
+### POST /api/admin/email/preview
+
+An email as the requesting admin would get it, with made-up data (the newsletter with today's). Sends nothing.
+
+**Auth Required:** Yes (Admin only)
+
+**Request:**
+```json
+{
+  "template": "request_approved"
+}
+```
+
+`template` is one of `welcome`, `request_submitted`, `request_approved`, `request_rejected`, `admin_notification` and `newsletter`.
+
+**Response (200 OK):**
+```json
+{
+  "template": "request_approved",
+  "subject": "Vacation Request Approved!",
+  "htmlBody": "<!DOCTYPE html>...",
+  "textBody": "Great news, Captain!..."
+}
+```
+
+**Implementation File:** `internal/handler/admin.go`
+
+---
+
+### POST /api/admin/email/test
+
+Send the email of the preview to the requesting admin, and to nobody else. Unlike other emails it is sent right away, so the response tells whether Resend accepted it.
+
+**Auth Required:** Yes (Admin only)
+
+**Request:** as for the preview
+
+**Response (200 OK):**
+```json
+{
+  "success": true,
+  "template": "request_approved",
+  "sentTo": "admin@example.com",
+  "message": "Test email sent to admin@example.com"
 }
 ```
 
@@ -1244,8 +1310,8 @@ Content-Type: application/json
 
 | Code | Status | Condition |
 |------|--------|-----------|
-| `EMAIL_SERVICE_UNAVAILABLE` | 503 | Resend API error |
-| `NEWSLETTER_DISABLED` | 422 | Newsletter feature disabled |
+| `EMAIL_NOT_CONFIGURED` | 422 | `RESEND_API_KEY` or `EMAIL_FROM_ADDRESS` is missing |
+| `EMAIL_FAILED` | 502 | Resend refused the email (the message says why) or could not be reached |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1296,6 +1362,7 @@ Content-Type: application/json
 |------|-------------|---------|
 | `INSUFFICIENT_BALANCE` | 422 | Insufficient vacation balance (`details`: `requested`, `available`) |
 | `WRONG_PASSWORD` | 422 | Current password is incorrect |
+| `EMAIL_NOT_CONFIGURED` | 422 | Email is not configured on the server |
 
 ### Rate Limiting Errors (429)
 
@@ -1303,11 +1370,12 @@ Content-Type: application/json
 |------|-------------|---------|
 | `RATE_LIMIT_EXCEEDED` | 429 | Too many requests |
 
-### Server Errors (500)
+### Server Errors (5xx)
 
 | Code | HTTP Status | Message |
 |------|-------------|---------|
 | `INTERNAL_ERROR` | 500 | An internal error occurred (the cause is only logged) |
+| `EMAIL_FAILED` | 502 | Why Resend did not take a test email |
 
 ---
 

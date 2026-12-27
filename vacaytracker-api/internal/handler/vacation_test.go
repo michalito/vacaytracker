@@ -50,9 +50,8 @@ func newTestVacationService(
 
 // newTestEmailService creates an EmailService with no Resend API key so emails
 // are silently skipped (no external calls).
-func newTestEmailService() *service.EmailService {
-	cfg := &config.Config{AppURL: "http://localhost:3000"}
-	return service.NewEmailService(cfg)
+func newTestEmailService(userRepo repository.UserRepository) *service.EmailService {
+	return service.NewEmailService(&config.Config{AppURL: "http://localhost:3000"}, userRepo)
 }
 
 // futureMonday returns the next Monday that is at least daysAhead days from now.
@@ -128,9 +127,9 @@ func TestCreate_Success_Employee(t *testing.T) {
 	}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	body := `{"startDate":"` + startDateStr + `","endDate":"` + endDateStr + `","reason":"Family trip"}`
@@ -162,9 +161,9 @@ func TestCreate_InvalidJSON(t *testing.T) {
 	settingsRepo := &testutil.MockSettingsRepository{}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	req, _ := http.NewRequest(http.MethodPost, "/api/vacation/request", strings.NewReader("{invalid json"))
@@ -207,9 +206,9 @@ func TestCreate_InsufficientBalance(t *testing.T) {
 	}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	body := `{"startDate":"` + startDateStr + `","endDate":"` + endDateStr + `"}`
@@ -233,9 +232,9 @@ func TestCreate_InvalidDates(t *testing.T) {
 	settingsRepo := &testutil.MockSettingsRepository{}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	// Test with badly formatted date (not DD/MM/YYYY)
@@ -298,9 +297,9 @@ func TestList_Success_NoFilters(t *testing.T) {
 	}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	req, _ := http.NewRequest(http.MethodGet, "/api/vacation/requests", nil)
@@ -348,9 +347,9 @@ func TestList_WithStatusFilter(t *testing.T) {
 	}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	req, _ := http.NewRequest(http.MethodGet, "/api/vacation/requests?status=approved", nil)
@@ -372,9 +371,9 @@ func TestList_InvalidStatus(t *testing.T) {
 	settingsRepo := &testutil.MockSettingsRepository{}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	req, _ := http.NewRequest(http.MethodGet, "/api/vacation/requests?status=invalid", nil)
@@ -418,9 +417,9 @@ func TestGet_Success_OwnRequest(t *testing.T) {
 	}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	req, _ := http.NewRequest(http.MethodGet, "/api/vacation/requests/vac-1", nil)
@@ -449,9 +448,9 @@ func TestGet_NotFound(t *testing.T) {
 	}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	req, _ := http.NewRequest(http.MethodGet, "/api/vacation/requests/nonexistent", nil)
@@ -486,9 +485,9 @@ func TestGet_OtherUserRequest_NotAdmin(t *testing.T) {
 	}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	// Logged in as user-1 (employee), trying to view other-user's request
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
@@ -525,9 +524,9 @@ func TestGet_AdminCanViewAnyRequest(t *testing.T) {
 	}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	// Logged in as admin
 	router := setupVacationRouter(h, "admin-1", domain.RoleAdmin)
 
@@ -578,9 +577,9 @@ func TestCancel_Success(t *testing.T) {
 	}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	req, _ := http.NewRequest(http.MethodDelete, "/api/vacation/requests/vac-1", nil)
@@ -607,9 +606,9 @@ func TestCancel_NotFound(t *testing.T) {
 	}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	req, _ := http.NewRequest(http.MethodDelete, "/api/vacation/requests/nonexistent", nil)
@@ -637,9 +636,9 @@ func TestTeam_Success_DefaultMonthYear(t *testing.T) {
 	expectedMonth := int(now.Month())
 	expectedYear := now.Year()
 
-	vacationRepo.ListTeamFn = func(_ context.Context, month, year int) ([]*domain.TeamVacation, error) {
-		assert.Equal(t, expectedMonth, month)
-		assert.Equal(t, expectedYear, year)
+	vacationRepo.ListTeamFn = func(_ context.Context, from, to string) ([]*domain.TeamVacation, error) {
+		assert.Equal(t, now.Format("2006-01")+"-01", from)
+		assert.Equal(t, now.Format("2006-01"), to[:7])
 		return []*domain.TeamVacation{
 			{
 				ID:        "vac-1",
@@ -653,9 +652,9 @@ func TestTeam_Success_DefaultMonthYear(t *testing.T) {
 	}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	req, _ := http.NewRequest(http.MethodGet, "/api/vacation/team", nil)
@@ -679,16 +678,16 @@ func TestTeam_Success_ExplicitMonthYear(t *testing.T) {
 	userRepo := &testutil.MockUserRepository{}
 	settingsRepo := &testutil.MockSettingsRepository{}
 
-	vacationRepo.ListTeamFn = func(_ context.Context, month, year int) ([]*domain.TeamVacation, error) {
-		assert.Equal(t, 8, month)
-		assert.Equal(t, 2027, year)
+	vacationRepo.ListTeamFn = func(_ context.Context, from, to string) ([]*domain.TeamVacation, error) {
+		assert.Equal(t, "2027-08-01", from)
+		assert.Equal(t, "2027-08-31", to)
 		return []*domain.TeamVacation{}, nil
 	}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	req, _ := http.NewRequest(http.MethodGet, "/api/vacation/team?month=8&year=2027", nil)
@@ -711,9 +710,9 @@ func TestTeam_InvalidMonth(t *testing.T) {
 	settingsRepo := &testutil.MockSettingsRepository{}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	req, _ := http.NewRequest(http.MethodGet, "/api/vacation/team?month=13", nil)
@@ -735,9 +734,9 @@ func TestTeam_InvalidYear(t *testing.T) {
 	settingsRepo := &testutil.MockSettingsRepository{}
 
 	vacationService := newTestVacationService(vacationRepo, userRepo, settingsRepo)
-	emailService := newTestEmailService()
+	emailService := newTestEmailService(userRepo)
 
-	h := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	h := handler.NewVacationHandler(vacationService, emailService)
 	router := setupVacationRouter(h, "user-1", domain.RoleEmployee)
 
 	req, _ := http.NewRequest(http.MethodGet, "/api/vacation/team?year=abc", nil)
