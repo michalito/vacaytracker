@@ -510,7 +510,7 @@ server {
 
 The API limits logins and requests per client address. Behind a proxy it only sees the proxy's address, so tell it which proxy may name the client in `X-Forwarded-For`:
 
-- `TRUSTED_PROXIES` is the address the API sees the proxy under. The production compose file fixes it for a proxy on the Docker host: the gateway of the Docker network. Set the variable if the proxy runs elsewhere, to its exact address: every address in a range could name any client.
+- `TRUSTED_PROXIES` is the address the API sees the proxy under. The production compose file fixes it for a proxy on the Docker host: the gateway of the Docker network. A proxy that runs elsewhere needs two changes: a private connection to the API, whose port is only published on the Docker host itself, and its exact address in this variable. Every address in a range could name any client.
 - If it is wrong, the header is ignored and all users share one limit: five logins per minute for the whole company. Check the API's access log after deploying. It must show the addresses of the clients; if it shows the same one for everybody, that is the proxy's.
 - The proxy must replace the header in every location that leads to the API, and the API must not be reachable past the proxy. Otherwise a client can make up a new address for every login attempt. The compose file publishes the API's port on `127.0.0.1` for this; before Docker 28, computers in the same network segment could still reach such a port.
 
