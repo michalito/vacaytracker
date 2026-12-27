@@ -9,7 +9,6 @@ import {
 	addWeeks,
 	addMonths,
 	isSameDay,
-	isDateInRange,
 	getMonday,
 	getWeekDays,
 	getWeekBoundaries,
@@ -237,39 +236,6 @@ describe('isSameDay', () => {
 		const a = new Date(2025, 5, 15);
 		const b = new Date(2026, 5, 15);
 		expect(isSameDay(a, b)).toBe(false);
-	});
-});
-
-describe('isDateInRange', () => {
-	const start = new Date(2025, 5, 10); // June 10
-	const end = new Date(2025, 5, 20); // June 20
-
-	it('returns true for a date inside the range', () => {
-		const date = new Date(2025, 5, 15);
-		expect(isDateInRange(date, start, end)).toBe(true);
-	});
-
-	it('returns true for the start boundary', () => {
-		expect(isDateInRange(start, start, end)).toBe(true);
-	});
-
-	it('returns true for the end boundary', () => {
-		expect(isDateInRange(end, start, end)).toBe(true);
-	});
-
-	it('returns false for a date before the range', () => {
-		const date = new Date(2025, 5, 9);
-		expect(isDateInRange(date, start, end)).toBe(false);
-	});
-
-	it('returns false for a date after the range', () => {
-		const date = new Date(2025, 5, 21);
-		expect(isDateInRange(date, start, end)).toBe(false);
-	});
-
-	it('ignores time components', () => {
-		const date = new Date(2025, 5, 15, 23, 59, 59);
-		expect(isDateInRange(date, start, end)).toBe(true);
 	});
 });
 

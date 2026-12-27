@@ -76,14 +76,6 @@ export function isSameDay(a: Date, b: Date): boolean {
 	);
 }
 
-// Check if a date is within a range (inclusive)
-export function isDateInRange(date: Date, start: Date, end: Date): boolean {
-	const d = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-	const s = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime();
-	const e = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
-	return d >= s && d <= e;
-}
-
 /**
  * Group date-ranged items (e.g. vacations) by the calendar days they cover.
  * ISO date strings compare correctly as plain strings, so no Date parsing or timezone is involved.

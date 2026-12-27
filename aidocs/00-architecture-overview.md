@@ -250,9 +250,9 @@ VacayTracker is an employee vacation tracking application with:
 │  ┌───────────────────┐  ┌───────────────────┐  ┌───────────────────┐       │
 │  │       Auth        │  │     Vacation      │  │       Admin       │       │
 │  │ ───────────────── │  │ ───────────────── │  │ ───────────────── │       │
-│  │ • LoginForm       │  │ • BalanceDisplay  │  │ • StatsCard       │       │
+│  │ • LoginForm       │  │ • BalanceCard     │  │ • StatsCard       │       │
 │  │                   │  │ • RequestModal    │  │ • UserCard        │       │
-│  │                   │  │ • RequestCard     │  │ • ResetModal      │       │
+│  │                   │  │ • RequestTabs     │  │ • ResetModal      │       │
 │  │                   │  │ • Timeline        │  │                   │       │
 │  │                   │  │ • Calendar        │  │                   │       │
 │  └───────────────────┘  └───────────────────┘  └───────────────────┘       │
@@ -359,16 +359,13 @@ main.go
     │
     ├── +page.svelte (Dashboard)
     │       │
-    │       ├── BalanceDisplay ──► ProgressRing
+    │       ├── VacationBalanceCard ──► MultiSegmentRing
     │       ├── RequestModal ──► Dialog (Bits UI)
     │       │       │               ├── Input (date)
     │       │       │               ├── Button
     │       │       │               └── Textarea
-    │       └── Timeline ──► RequestCard
+    │       └── RequestTabs ──► EnhancedRequestCard
     │                           └── Badge
-    │
-    ├── /history/+page.svelte
-    │       └── RequestCard[]
     │
     └── /settings/+page.svelte
             ├── Input (password)
@@ -379,7 +376,7 @@ main.go
     ├── +page.svelte (Dashboard)
     │       │
     │       ├── StatsCard[]
-    │       ├── RequestCard[] (pending)
+    │       ├── PendingRequests
     │       └── Timeline
     │
     ├── /users/+page.svelte
@@ -595,7 +592,7 @@ C:\code\vacayv2\vacaytracker\
 │   │   │   │   ├── Card.svelte
 │   │   │   │   ├── Badge.svelte
 │   │   │   │   ├── Avatar.svelte
-│   │   │   │   ├── ProgressRing.svelte
+│   │   │   │   ├── MultiSegmentRing.svelte
 │   │   │   │   ├── Modal.svelte        # Shared Bits UI Dialog shell
 │   │   │   │   ├── ConfirmDialog.svelte # Shared Bits UI AlertDialog
 │   │   │   │   ├── ToastProvider.svelte
@@ -608,10 +605,12 @@ C:\code\vacayv2\vacaytracker\
 │   │   │   └── features/              # Domain components
 │   │   │       ├── auth/
 │   │   │       │   └── LoginForm.svelte
+│   │   │       ├── dashboard/
+│   │   │       │   └── VacationBalanceCard.svelte
 │   │   │       ├── vacation/
-│   │   │       │   ├── BalanceDisplay.svelte
 │   │   │       │   ├── RequestModal.svelte
-│   │   │       │   ├── RequestCard.svelte
+│   │   │       │   ├── RequestTabs.svelte
+│   │   │       │   ├── EnhancedRequestCard.svelte
 │   │   │       │   ├── Timeline.svelte
 │   │   │       │   └── Calendar.svelte
 │   │   │       └── admin/

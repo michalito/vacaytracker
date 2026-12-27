@@ -91,7 +91,7 @@
 | **Card** | `src/lib/components/ui/Card.svelte` | padding, class, header (snippet), footer (snippet), children | - | - |
 | **Badge** | `src/lib/components/ui/Badge.svelte` | variant, size, class, children | - | - |
 | **Avatar** | `src/lib/components/ui/Avatar.svelte` | name, src, size, class | initials (derived) | - |
-| **ProgressRing** | `src/lib/components/ui/ProgressRing.svelte` | value, max, size, strokeWidth, class | percentage, radius, circumference, offset, color (all derived) | - |
+| **MultiSegmentRing** | `src/lib/components/ui/MultiSegmentRing.svelte` | segments (`[used, upcoming, available]`), theme, size, strokeWidth, centerLabel, centerSubLabel, class | - | - |
 | **Toast** | `src/lib/components/ui/Toast.svelte` | - | toasts (from store) | - |
 | **Pagination** | `src/lib/components/ui/Pagination.svelte` | page, totalPages, class | - | onPageChange |
 | **Modal** | `src/lib/components/ui/Modal.svelte` | open (bindable), title, icon, iconClass, description (string or snippet), size (`md`/`xl`), closeLabel, isSubmitting (blocks dismissal), class, children, footer (snippet) | - | onClosed (after any close: button, Escape, overlay, or `open = false`) |
@@ -114,10 +114,10 @@
 
 | Component | File | Props | State | Description |
 |-----------|------|-------|-------|-------------|
-| **BalanceDisplay** | `src/lib/components/features/vacation/BalanceDisplay.svelte` | current, total, size | - | Shows vacation balance as progress ring |
+| **VacationBalanceCard** | `src/lib/components/features/dashboard/VacationBalanceCard.svelte` | available, used, upcoming, nextVacation | - | Days left, with a ring of used, upcoming and available days |
 | **RequestModal** | `src/lib/components/features/vacation/RequestModal.svelte` | open (bindable), weekendPolicy | dateRange, reason, isSubmitting, dateError (reset on every open) | Request form on the shared `Modal`; previews business days with the public weekend policy |
-| **RequestList** | `src/lib/components/features/vacation/RequestList.svelte` | requests | - | List of vacation request cards |
-| **RequestCard** | `src/lib/components/features/vacation/RequestCard.svelte` | request | isCancelling | Individual vacation request display |
+| **RequestTabs** | `src/lib/components/features/vacation/RequestTabs.svelte` | pendingRequests, upcomingRequests, pastRequests, onRequestVacation | - | The user's own requests in three tabs; cancels pending ones after a confirmation |
+| **EnhancedRequestCard** | `src/lib/components/features/vacation/EnhancedRequestCard.svelte` | request, variant, onCancel | - | One request in `RequestTabs` |
 | **DateRangePicker** | `src/lib/components/features/vacation/DateRangePicker.svelte` | startDate, endDate, minDate | - | Date range selection with validation |
 
 ### Feature Components - Admin
@@ -250,11 +250,11 @@ main.go
     ├── employee/+page.svelte
     │   ├── auth store
     │   ├── vacation store
-    │   ├── BalanceDisplay
-    │   │   └── ProgressRing
-    │   ├── RequestList
-    │   │   └── RequestCard
-    │   │       └── Badge, Button
+    │   ├── VacationBalanceCard
+    │   │   └── MultiSegmentRing
+    │   ├── RequestTabs
+    │   │   ├── EnhancedRequestCard
+    │   │   └── ConfirmDialog
     │   └── RequestModal
     │       └── Button, Input
     ├── employee/calendar/+page.svelte
