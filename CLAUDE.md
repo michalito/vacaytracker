@@ -45,12 +45,11 @@ npm test                   # Vitest unit + component tests
 **Backend:**
 ```bash
 cd vacaytracker-api
-make run                   # Run server (or: go run ./cmd/server/main.go)
+make run                   # Run server (or: go run ./cmd/server)
 make build                 # CGO_ENABLED=0 go build
 make test                  # go test -v ./...
 make test-coverage         # Test with coverage report
 make lint                  # golangci-lint run
-make migrate               # Run database migrations
 
 # Run tests for a specific package
 go test -v ./internal/service/...
@@ -120,6 +119,7 @@ export const someStore = createSomeStore();
 ```
 
 **API client** (`src/lib/api/client.ts`) provides a generic `request<T>()` function with automatic JWT Bearer token injection. Errors throw `ApiException` with `code`, `message`, `status`, and optional `details`. Each domain has its own API module (auth.ts, vacation.ts, admin.ts, calendar.ts, settings.ts).
+- When the server refuses a token (`AUTH_TOKEN_*`), the client forgets it and the auth store loads the login page. Any other failure leaves the session alone.
 
 **Vacation data in the stores** (5-minute cache TTL):
 - `auth.user.vacationBalance` is the number of days left. Never derive it from the requests or a yearly allowance. `GET /api/vacation/requests` returns it with the requests, and `vacation.fetchRequests()` updates both. If that fails, `vacation.error` is set and the next fetch skips the cache.
@@ -128,27 +128,29 @@ export const someStore = createSomeStore();
 - Fetches overlap. Use `createSequence()` (`#lib/utils/sequence.js`) to drop the answer to any fetch but the latest.
 - A failed refresh keeps the old data visible. Pages say so with `ui/LoadError.svelte` (`vacation.error`, `admin.errors`, `calendar.currentMonthError`).
 - `admin.users` is one page of a filtered list. Figures about the whole team come from the API (`admin.pagination.total`, `admin.totalBalance`).
-- Stores outlive navigation, so signing out does a full page load.
+- Stores outlive navigation, so signing out does a full page load (`restartAtLogin()`).
 - Stores also outlive a test, but not a test file: reset them with `vi.resetModules()` or give the scenario its own file. `npx vitest run --sequence.shuffle.tests` finds tests that depend on their order.
 
 ### Backend
 
-**Dependency injection** wiring in `cmd/server/main.go`:
+**Dependency injection** wiring in `internal/server/server.go` (`server_test.go` tests the complete application on a database of its own):
 ```
 DB → Repositories (user, vacation, settings)
   → Services (auth, vacation, user, settings, email, newsletter)
     → Handlers (health, auth, vacation, admin, settings)
 ```
 
-**Middleware chain**: Logger → Recovery → ErrorMiddleware → SecurityHeaders → SecurityLogging → RateLimiter → CORS → (per-group: AuthMiddleware, AdminMiddleware)
+**Middleware chain** (`internal/server/router.go`): Logger → Recovery → SecurityHeaders → SecurityLogging → CORS → (per-group: AuthMiddleware, AdminMiddleware)
 
 **Route groups**:
 - `/health` — Public health check
-- `/api/auth/login` — Public with stricter rate limiting
-- `/api/auth/*`, `/api/vacation/*`, `/api/settings/*` — Authenticated (AuthMiddleware)
+- `/api/auth/login` — Public, 5 failed logins per minute and client address
+- `/api/auth/*`, `/api/vacation/*`, `/api/settings/*` — Authenticated (AuthMiddleware), 100 requests per minute and user
 - `/api/admin/*` — Authenticated + admin role (AuthMiddleware + AdminMiddleware)
 
-**Error handling**: Services return `*dto.AppError` (`internal/dto/errors.go`: code, message, HTTP status) for broken business rules and pass unexpected errors on unchanged. Handlers hand every service error to `respondError` (`internal/handler/respond.go`), which logs unexpected ones and answers 500.
+**Sessions**: The JWT only names the user (`sub`) and the password it was issued for (`pwk`). `AuthMiddleware` loads the user for every request, so handlers get the current role and a deleted user or changed password ends the session at once. Never put permissions into the token.
+
+**Error handling**: Services return `*dto.AppError` (`internal/dto/errors.go`: code, message, HTTP status) for broken business rules and pass unexpected errors on unchanged. Handlers hand every service error to `respondError` (`internal/handler/respond.go`; middleware uses `AbortWithError`), which logs unexpected ones and answers 500.
 
 **Transactions**: Work that reads and then writes runs in `Transactor.WithinTx`, which hands out repositories bound to the transaction. So does reading things that must fit together, such as a user's requests and balance. The database has one connection, so using any other repository inside the function deadlocks. Write transaction bodies as plain functions (`approveRequest(ctx, tx, ...)`), not service methods, so that the service's own repositories are out of reach.
 
@@ -158,7 +160,7 @@ DB → Repositories (user, vacation, settings)
 
 **Newsletter scheduler**: Background goroutine (not cron), started/stopped with the server lifecycle.
 
-**Migrations**: Single SQL file at `migrations/001_init.sql`, auto-run at server startup.
+**Migrations**: SQL files in `migrations/`, embedded in the program and run at server startup.
 
 ## Svelte 5 Patterns
 
@@ -233,7 +235,7 @@ Email (optional):
 
 Server:
 - `PORT` (default: 3000), `ENV`, `APP_URL`
-- `TRUSTED_PROXIES` (default: none; `docker-compose.prod.yml`: the gateway of its network, for a proxy on the Docker host) — comma-separated addresses or CIDR ranges of the reverse proxies whose `X-Forwarded-For` is believed. The rate limits and logs identify clients by it (`c.ClientIP()`)
+- `TRUSTED_PROXIES` (default: none; `docker-compose.prod.yml`: the gateway of its network, for a proxy on the Docker host) — comma-separated addresses or CIDR ranges of the reverse proxies whose `X-Forwarded-For` is believed. The login limit and the logs identify clients by it (`c.ClientIP()`)
 - `TZ` (default: UTC in Docker) — decides which day is "today" when a request is checked for past dates
 
 Database:
@@ -244,7 +246,7 @@ Database:
 - Backend runs on `http://localhost:3000` (dev) with `/api/` prefix
 - Frontend proxies API requests in dev mode via Vite
 - Auth: JWT Bearer token in `Authorization` header, stored in localStorage
-- Auth middleware stores claims in Gin context (`ContextKeyUserID`, `ContextKeyEmail`, `ContextKeyRole`)
+- Auth middleware stores the user's ID and role in the Gin context (`middleware.GetUserID`, `middleware.GetUserRole`)
 - See `aidocs/02-api-specification.md` for full endpoint documentation
 
 ## aidocs/ Reference

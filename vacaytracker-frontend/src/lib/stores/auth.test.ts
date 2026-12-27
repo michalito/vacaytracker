@@ -12,6 +12,9 @@ vi.mock('#lib/api/auth.js', () => ({
 	}
 }));
 
+vi.mock('#lib/api/client.js', () => ({ onSessionEnd: vi.fn() }));
+vi.mock('#lib/utils/restart.js', () => ({ restartAtLogin: vi.fn() }));
+
 const mockUser: User = {
 	id: '1',
 	email: 'test@example.com',
@@ -36,15 +39,25 @@ const mockAdmin: User = {
 describe('auth store', () => {
 	let auth: (typeof import('#lib/stores/auth.svelte.js'))['auth'];
 	let authApi: (typeof import('#lib/api/auth.js'))['authApi'];
+	let restartAtLogin: (typeof import('#lib/utils/restart.js'))['restartAtLogin'];
+	/** What the API client does when the server refuses the token */
+	let refuseToken: () => void;
 
 	beforeEach(async () => {
 		vi.resetModules();
+		vi.clearAllMocks();
 		localStorage.clear();
 
 		const storeModule = await import('#lib/stores/auth.svelte.js');
 		const apiModule = await import('#lib/api/auth.js');
 		auth = storeModule.auth;
 		authApi = apiModule.authApi;
+		restartAtLogin = (await import('#lib/utils/restart.js')).restartAtLogin;
+		const { onSessionEnd } = await import('#lib/api/client.js');
+		refuseToken = () => {
+			localStorage.removeItem('auth_token');
+			vi.mocked(onSessionEnd).mock.lastCall![0]();
+		};
 	});
 
 	describe('initial state', () => {
@@ -79,16 +92,47 @@ describe('auth store', () => {
 			expect(auth.isLoading).toBe(false);
 		});
 
-		it('clears token and sets user to null when token is expired/invalid', async () => {
+		it('shows the login page when the token is refused', async () => {
 			localStorage.setItem('auth_token', 'expired-token');
-			vi.mocked(authApi.me).mockRejectedValue(new Error('Unauthorized'));
+			vi.mocked(authApi.me).mockImplementation(async () => {
+				refuseToken();
+				throw new Error('Token has expired');
+			});
 
 			await auth.initialize();
 
-			expect(localStorage.getItem('auth_token')).toBeNull();
 			expect(auth.user).toBeNull();
-			expect(auth.isAuthenticated).toBe(false);
+			expect(auth.error).toBeNull();
 			expect(auth.isLoading).toBe(false);
+			expect(restartAtLogin).not.toHaveBeenCalled();
+		});
+
+		it('keeps the session when the server cannot be reached', async () => {
+			localStorage.setItem('auth_token', 'valid-jwt-token');
+			vi.mocked(authApi.me).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+			await auth.initialize();
+
+			expect(auth.error).toBe('Failed to fetch');
+			expect(auth.isLoading).toBe(false);
+			expect(localStorage.getItem('auth_token')).toBe('valid-jwt-token');
+
+			vi.mocked(authApi.me).mockResolvedValue(mockUser);
+			await auth.initialize();
+
+			expect(auth.error).toBeNull();
+			expect(auth.user).toEqual(mockUser);
+		});
+	});
+
+	describe('a refused token', () => {
+		it('starts the app again, because the stores still hold the data of the user', async () => {
+			vi.mocked(authApi.login).mockResolvedValue({ token: 'token', user: mockUser });
+			await auth.login('test@example.com', 'password123');
+
+			refuseToken();
+
+			expect(restartAtLogin).toHaveBeenCalledOnce();
 		});
 	});
 
@@ -102,8 +146,6 @@ describe('auth store', () => {
 			expect(authApi.login).toHaveBeenCalledWith('test@example.com', 'password123');
 			expect(auth.user).toEqual(mockUser);
 			expect(auth.isAuthenticated).toBe(true);
-			expect(auth.isLoading).toBe(false);
-			expect(auth.error).toBeNull();
 		});
 
 		it('sets isAdmin true when logging in as admin', async () => {
@@ -116,52 +158,34 @@ describe('auth store', () => {
 			expect(auth.isEmployee).toBe(false);
 		});
 
-		it('sets error, keeps user null, and re-throws on login failure', async () => {
-			const loginError = new Error('Invalid credentials');
-			vi.mocked(authApi.login).mockRejectedValue(loginError);
+		it('passes a refusal on and stays signed out', async () => {
+			vi.mocked(authApi.login).mockRejectedValue(new Error('Invalid credentials'));
 
 			await expect(auth.login('bad@example.com', 'wrong')).rejects.toThrow('Invalid credentials');
 
-			expect(auth.error).toBe('Invalid credentials');
 			expect(auth.user).toBeNull();
 			expect(auth.isAuthenticated).toBe(false);
-			expect(auth.isLoading).toBe(false);
 		});
 
-		it('sets isLoading to true during the login call', async () => {
-			// Create a deferred promise so we can check state mid-call
-			let resolveLogin!: (value: LoginResponse) => void;
-			const loginPromise = new Promise<LoginResponse>((resolve) => {
-				resolveLogin = resolve;
-			});
-			vi.mocked(authApi.login).mockReturnValue(loginPromise);
+		it('does not replace the login page by the loading screen, which would empty its form', async () => {
+			await auth.initialize();
+			vi.mocked(authApi.login).mockReturnValue(new Promise(() => {}));
 
-			const loginCall = auth.login('test@example.com', 'password123');
-
-			// While the promise is pending, isLoading should be true
-			expect(auth.isLoading).toBe(true);
-
-			// Resolve and let it complete
-			resolveLogin({ token: 'tok', user: mockUser });
-			await loginCall;
+			auth.login('test@example.com', 'password123');
 
 			expect(auth.isLoading).toBe(false);
 		});
 	});
 
 	describe('logout', () => {
-		it('calls authApi.logout and resets user to null', async () => {
-			// First login
-			const loginResponse: LoginResponse = { token: 'token', user: mockUser };
-			vi.mocked(authApi.login).mockResolvedValue(loginResponse);
+		it('forgets the token and starts the app again', async () => {
+			vi.mocked(authApi.login).mockResolvedValue({ token: 'token', user: mockUser });
 			await auth.login('test@example.com', 'password123');
-			expect(auth.isAuthenticated).toBe(true);
 
 			auth.logout();
 
-			expect(authApi.logout).toHaveBeenCalled();
-			expect(auth.user).toBeNull();
-			expect(auth.isAuthenticated).toBe(false);
+			expect(authApi.logout).toHaveBeenCalledOnce();
+			expect(restartAtLogin).toHaveBeenCalledOnce();
 		});
 	});
 
@@ -200,10 +224,6 @@ describe('auth store', () => {
 			await auth.login('test@example.com', 'password123');
 
 			expect(auth.isAuthenticated).toBe(true);
-
-			auth.logout();
-
-			expect(auth.isAuthenticated).toBe(false);
 		});
 
 		it('isAdmin is true only for admin role', async () => {

@@ -75,12 +75,12 @@ func (r *UserRepository) GetByID(ctx context.Context, id string) (*domain.User, 
 	return r.getOne(ctx, query, id)
 }
 
-// GetByEmail retrieves a user by their email address
+// GetByEmail retrieves a user by their email address, in any case
 func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*domain.User, error) {
 	query := `
 		SELECT ` + userColumns + `
 		FROM users
-		WHERE email = ?
+		WHERE email = ? COLLATE NOCASE
 	`
 
 	return r.getOne(ctx, query, email)
@@ -114,7 +114,7 @@ func (r *UserRepository) GetAll(ctx context.Context, role *domain.Role, search s
 	// Get users with pagination
 	selectQuery := `
 		SELECT ` + userColumns + `
-	` + baseQuery + " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+	` + baseQuery + " ORDER BY created_at DESC, id LIMIT ? OFFSET ?"
 	args = append(args, limit, offset)
 
 	rows, err := r.db.QueryContext(ctx, selectQuery, args...)
@@ -239,7 +239,7 @@ func (r *UserRepository) Delete(ctx context.Context, id string) error {
 
 // EmailExists checks if an email address is already in use
 func (r *UserRepository) EmailExists(ctx context.Context, email string) (bool, error) {
-	query := `SELECT COUNT(*) FROM users WHERE email = ?`
+	query := `SELECT COUNT(*) FROM users WHERE email = ? COLLATE NOCASE`
 
 	var count int
 	if err := r.db.QueryRowContext(ctx, query, email).Scan(&count); err != nil {
@@ -251,7 +251,7 @@ func (r *UserRepository) EmailExists(ctx context.Context, email string) (bool, e
 
 // EmailExistsExcluding checks if an email is in use by another user
 func (r *UserRepository) EmailExistsExcluding(ctx context.Context, email, excludeID string) (bool, error) {
-	query := `SELECT COUNT(*) FROM users WHERE email = ? AND id != ?`
+	query := `SELECT COUNT(*) FROM users WHERE email = ? COLLATE NOCASE AND id != ?`
 
 	var count int
 	if err := r.db.QueryRowContext(ctx, query, email, excludeID).Scan(&count); err != nil {

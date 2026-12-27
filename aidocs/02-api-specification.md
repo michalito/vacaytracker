@@ -64,7 +64,9 @@ Accept:         application/json
 | Header | Description |
 |--------|-------------|
 | `Content-Type` | Always `application/json` |
-| `X-Request-ID` | Unique request identifier for debugging |
+| `Cache-Control` | Always `no-store` |
+| `X-RateLimit-Limit`, `X-RateLimit-Remaining` | Requests allowed per minute, and how many are left (see [Rate Limits](#rate-limits)) |
+| `Retry-After` | With status 429: seconds until requests are accepted again |
 
 ---
 
@@ -79,21 +81,24 @@ Accept:         application/json
     "typ": "JWT"
   },
   "payload": {
+    "iss": "vacaytracker",
     "sub": "user_uuid",
-    "email": "user@example.com",
-    "role": "employee|admin",
-    "name": "User Name",
+    "pwk": "identifies the password the session began with",
     "exp": 1234567890,
-    "iat": 1234567890
+    "iat": 1234567890,
+    "nbf": 1234567890
   }
 }
 ```
+
+The token says who the user is, not what they may do. The API reads the user from the database for
+every request, so a demoted admin loses access and a deleted user is signed out at once.
 
 ### Token Lifecycle
 
 | Event | Duration |
 |-------|----------|
-| Token Expiry | 24 hours from issue |
+| Token Expiry | 24 hours from issue, or when the user changes their password or is deleted |
 | Refresh Strategy | Re-login required (no refresh tokens) |
 
 ### Authorization Header Format
@@ -137,7 +142,18 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 | `404` | Not Found (resource doesn't exist) |
 | `409` | Conflict (duplicate entry, or the resource is no longer in the required state) |
 | `422` | Unprocessable Entity (business rule violation) |
+| `429` | Too Many Requests |
 | `500` | Internal Server Error |
+
+### Rate Limits
+
+| Requests | Limit | Counted per |
+|----------|-------|-------------|
+| Failed logins | 5 per minute | Client address |
+| All other endpoints except `/health` | 100 per minute | User |
+
+A login that succeeds does not count, so an office that shares one address can sign in at the same
+time of day. Behind a reverse proxy the client address depends on `TRUSTED_PROXIES`.
 
 ---
 
@@ -190,8 +206,8 @@ Content-Type: application/json
 
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
-| `email` | string | Yes | Valid email format |
-| `password` | string | Yes | Min 6, max 72 characters |
+| `email` | string | Yes | Valid email format, case does not matter |
+| `password` | string | Yes | Min 6 characters |
 
 **Response (200 OK):**
 ```json
@@ -231,6 +247,7 @@ Content-Type: application/json
 |------|--------|-----------|
 | `INVALID_CREDENTIALS` | 401 | Unknown email or wrong password |
 | `VALIDATION_ERROR` | 400 | Missing/invalid fields |
+| `RATE_LIMIT_EXCEEDED` | 429 | Too many failed logins from this address |
 
 **Implementation File:** `internal/handler/auth.go`
 
@@ -275,9 +292,8 @@ Authorization: Bearer <token>
 | Code | Status | Condition |
 |------|--------|-----------|
 | `AUTH_TOKEN_MISSING` | 401 | No Authorization header |
-| `AUTH_TOKEN_INVALID` | 401 | Malformed token |
+| `AUTH_TOKEN_INVALID` | 401 | Malformed token, or its user was deleted or has changed their password |
 | `AUTH_TOKEN_EXPIRED` | 401 | Token has expired |
-| `USER_NOT_FOUND` | 404 | The user has been deleted |
 
 **Implementation File:** `internal/handler/auth.go`
 
@@ -285,7 +301,8 @@ Authorization: Bearer <token>
 
 ### PUT /api/auth/password
 
-Change current user's password.
+Change current user's password. This ends all of the user's sessions; the one that asked continues
+with the new token in the response.
 
 **Auth Required:** Yes (any role)
 
@@ -312,7 +329,8 @@ Content-Type: application/json
 **Response (200 OK):**
 ```json
 {
-  "message": "Password changed successfully"
+  "message": "Password changed successfully",
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
 }
 ```
 
@@ -320,7 +338,7 @@ Content-Type: application/json
 
 | Code | Status | Condition |
 |------|--------|-----------|
-| `INVALID_CREDENTIALS` | 401 | Current password wrong |
+| `WRONG_PASSWORD` | 422 | Current password wrong |
 | `VALIDATION_ERROR` | 400 | New password too short/long |
 
 **Implementation File:** `internal/handler/auth.go`
@@ -1277,6 +1295,7 @@ Content-Type: application/json
 | Code | HTTP Status | Message |
 |------|-------------|---------|
 | `INSUFFICIENT_BALANCE` | 422 | Insufficient vacation balance (`details`: `requested`, `available`) |
+| `WRONG_PASSWORD` | 422 | Current password is incorrect |
 
 ### Rate Limiting Errors (429)
 
@@ -1324,61 +1343,9 @@ func ErrRequestNotFoundError() *AppError {
 
 ### Route Registration
 
-```go
-// cmd/server/main.go
-func setupRoutes(r *gin.Engine, h *Handlers, m *Middleware) {
-    // Public routes
-    r.GET("/health", h.Health.Check)
-
-    api := r.Group("/api")
-    {
-        // Auth routes (public)
-        auth := api.Group("/auth")
-        {
-            auth.POST("/login", h.Auth.Login)
-        }
-
-        // Authenticated routes
-        authenticated := api.Group("/")
-        authenticated.Use(m.Auth.RequireAuth())
-        {
-            authenticated.GET("/auth/me", h.Auth.Me)
-            authenticated.PUT("/auth/password", h.Auth.ChangePassword)
-            authenticated.PUT("/auth/email-preferences", h.Auth.UpdateEmailPrefs)
-
-            // Employee routes
-            vacation := authenticated.Group("/vacation")
-            {
-                vacation.POST("/request", h.Vacation.Create)
-                vacation.GET("/requests", h.Vacation.List)
-                vacation.GET("/requests/:id", h.Vacation.Get)
-                vacation.DELETE("/requests/:id", h.Vacation.Cancel)
-                vacation.GET("/team", h.Vacation.Team)
-            }
-        }
-
-        // Admin routes
-        admin := api.Group("/admin")
-        admin.Use(m.Auth.RequireAuth(), m.Auth.RequireAdmin())
-        {
-            admin.GET("/users", h.Admin.ListUsers)
-            admin.POST("/users", h.Admin.CreateUser)
-            admin.GET("/users/:id", h.Admin.GetUser)
-            admin.PUT("/users/:id", h.Admin.UpdateUser)
-            admin.DELETE("/users/:id", h.Admin.DeleteUser)
-            admin.PUT("/users/:id/balance", h.Admin.UpdateBalance)
-            admin.POST("/users/reset-balances", h.Admin.ResetBalances)
-
-            admin.GET("/vacation/pending", h.Admin.ListPending)
-            admin.PUT("/vacation/:id/review", h.Admin.Review)
-
-            admin.GET("/settings", h.Admin.GetSettings)
-            admin.PUT("/settings", h.Admin.UpdateSettings)
-            admin.POST("/newsletter/send", h.Admin.SendNewsletter)
-        }
-    }
-}
-```
+All routes are in `internal/server/router.go`. Everything except `/health` and the login belongs to
+the group that requires a signed-in user; a test fails for any other route that answers without a
+token.
 
 ---
 

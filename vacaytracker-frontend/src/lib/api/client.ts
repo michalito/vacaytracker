@@ -38,6 +38,23 @@ export function clearAuthToken(): void {
 	localStorage.removeItem('auth_token');
 }
 
+let sessionEnded: () => void = () => {};
+
+/** Sets what happens when the server no longer accepts the token of a request */
+export function onSessionEnd(handler: () => void): void {
+	sessionEnded = handler;
+}
+
+/**
+ * Forgets a token the server refused. Requests overlap: only the first refusal of a token
+ * counts, and none does once another token has taken its place.
+ */
+function endSession(refusedToken: string | null): void {
+	if (getAuthToken() !== refusedToken) return;
+	clearAuthToken();
+	sessionEnded();
+}
+
 export async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
 	const token = getAuthToken();
 
@@ -65,6 +82,7 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
 				message: 'An unknown error occurred'
 			};
 		}
+		if (error.code.startsWith('AUTH_TOKEN_')) endSession(token);
 		throw new ApiException(error.code, error.message, response.status, error.details);
 	}
 

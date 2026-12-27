@@ -1,166 +1,65 @@
 package middleware
 
 import (
-	"encoding/json"
+	"bytes"
+	"errors"
+	"fmt"
+	"log"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"vacaytracker-api/internal/dto"
 )
 
-func TestErrorMiddleware_NormalRequest(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.Use(ErrorMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusOK, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "ok", body["status"])
+// captureLog returns what is logged until the test ends
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(previous) })
+	return &buf
 }
 
-func TestErrorMiddleware_Panic(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+func TestAbortWithError(t *testing.T) {
+	fail := func(err error) gin.HandlerFunc {
+		return func(c *gin.Context) { AbortWithError(c, err) }
+	}
 
-	router := gin.New()
-	router.Use(ErrorMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		panic("something went horribly wrong")
+	t.Run("sends a business rule violation as it is", func(t *testing.T) {
+		logged := captureLog(t)
+		rec := serve(nil, fail(fmt.Errorf("wrapped: %w", dto.ErrBalanceChangedError(7))))
+
+		assert.Equal(t, http.StatusConflict, rec.Code)
+		assert.JSONEq(t, `{"code":"BALANCE_CHANGED","message":"The balance has changed to 7 in the meantime","details":{"current":7}}`,
+			rec.Body.String())
+		assert.Empty(t, logged.String())
 	})
 
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
+	t.Run("logs an unexpected error and hides it", func(t *testing.T) {
+		logged := captureLog(t)
+		rec := serve(nil, fail(errors.New("disk I/O error")))
+
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+		assert.Equal(t, dto.ErrInternal, errorCode(t, rec))
+		assert.NotContains(t, rec.Body.String(), "disk")
+		assert.Contains(t, logged.String(), "GET /test: disk I/O error")
+	})
+}
+
+func TestRecoveryMiddleware(t *testing.T) {
+	var logged bytes.Buffer
+	previous := gin.DefaultErrorWriter
+	gin.DefaultErrorWriter = &logged
+	t.Cleanup(func() { gin.DefaultErrorWriter = previous })
+
+	rec := serve(nil, RecoveryMiddleware(), func(*gin.Context) { panic("out of cheese") })
 
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "INTERNAL_ERROR", body["code"])
-	assert.Equal(t, "An internal error occurred", body["message"])
-}
-
-func TestErrorMiddleware_AppErrorSetViaGinError(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.Use(ErrorMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		appErr := dto.NewAppError("CUSTOM_ERROR", "Something custom failed", http.StatusBadRequest)
-		_ = c.Error(appErr)
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "CUSTOM_ERROR", body["code"])
-	assert.Equal(t, "Something custom failed", body["message"])
-}
-
-func TestErrorMiddleware_GenericErrorSetViaGinError(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.Use(ErrorMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		_ = c.Error(assert.AnError) // testify's generic error
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusInternalServerError, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "INTERNAL_ERROR", body["code"])
-}
-
-func TestErrorMiddleware_PanicWithNilValue(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.Use(ErrorMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		panic(nil)
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-
-	// This should not itself panic — the middleware recovers from it.
-	// In Go 1.21+ panic(nil) is treated as a real panic with a *runtime.PanicNilError.
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusInternalServerError, rec.Code)
-}
-
-func TestErrorMiddleware_MultipleErrors(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.Use(ErrorMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		// Add multiple errors; the middleware processes the last one
-		_ = c.Error(assert.AnError)
-		appErr := dto.NewAppError("LAST_ERROR", "The last error wins", http.StatusUnprocessableEntity)
-		_ = c.Error(appErr)
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "LAST_ERROR", body["code"])
-}
-
-func TestErrorMiddleware_HandlerAlreadyWroteResponse(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.Use(ErrorMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		// Handler writes its own response; no errors set
-		c.JSON(http.StatusCreated, gin.H{"id": "123"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusCreated, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "123", body["id"])
+	assert.Equal(t, dto.ErrInternal, errorCode(t, rec))
+	assert.NotContains(t, rec.Body.String(), "cheese")
+	assert.Contains(t, logged.String(), "out of cheese")
 }

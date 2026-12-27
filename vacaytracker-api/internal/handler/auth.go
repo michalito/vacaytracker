@@ -33,6 +33,8 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
+	c.Set(middleware.ContextKeyLoginEmail, req.Email)
+
 	// Attempt login
 	token, user, err := h.authService.Login(c.Request.Context(), req.Email, req.Password)
 	if err != nil {
@@ -51,13 +53,6 @@ func (h *AuthHandler) Login(c *gin.Context) {
 // Returns the currently authenticated user
 func (h *AuthHandler) Me(c *gin.Context) {
 	userID := middleware.GetUserID(c)
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
 
 	// Get user from database
 	user, err := h.authService.GetUserByID(c.Request.Context(), userID)
@@ -70,16 +65,10 @@ func (h *AuthHandler) Me(c *gin.Context) {
 }
 
 // ChangePassword handles PUT /api/auth/password
-// Changes the current user's password
+// Changes the current user's password. The token of the request stops working, so the answer
+// contains a new one.
 func (h *AuthHandler) ChangePassword(c *gin.Context) {
 	userID := middleware.GetUserID(c)
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
 
 	var req dto.ChangePasswordRequest
 
@@ -90,14 +79,15 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 	}
 
 	// Change password
-	err := h.authService.ChangePassword(c.Request.Context(), userID, req.CurrentPassword, req.NewPassword)
+	token, err := h.authService.ChangePassword(c.Request.Context(), userID, req.CurrentPassword, req.NewPassword)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, dto.MessageResponse{
+	c.JSON(http.StatusOK, dto.ChangePasswordResponse{
 		Message: "Password changed successfully",
+		Token:   token,
 	})
 }
 
@@ -105,13 +95,6 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 // Updates the current user's email notification preferences
 func (h *AuthHandler) UpdateEmailPreferences(c *gin.Context) {
 	userID := middleware.GetUserID(c)
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
 
 	var req dto.UpdateEmailPreferencesRequest
 

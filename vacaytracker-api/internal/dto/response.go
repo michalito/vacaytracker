@@ -14,6 +14,13 @@ type LoginResponse struct {
 	User  *UserResponse `json:"user"`
 }
 
+// ChangePasswordResponse represents the answer to a password change, which ends all of the
+// user's sessions. The token starts a new one.
+type ChangePasswordResponse struct {
+	Message string `json:"message"`
+	Token   string `json:"token"`
+}
+
 // UserResponse represents a user in API responses
 type UserResponse struct {
 	ID               string                  `json:"id"`

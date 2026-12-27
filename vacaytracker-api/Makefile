@@ -1,4 +1,4 @@
-.PHONY: build run test test-coverage lint clean migrate
+.PHONY: build run test test-coverage lint clean deps help
 
 BINARY_NAME=vacaytracker-api
 BUILD_DIR=./bin
@@ -10,7 +10,7 @@ build:
 
 ## run: Run the application
 run:
-	go run ./cmd/server/main.go
+	go run ./cmd/server
 
 ## test: Run all tests
 test:
@@ -29,10 +29,6 @@ lint:
 clean:
 	rm -rf $(BUILD_DIR)
 	rm -f coverage.out coverage.html
-
-## migrate: Run database migrations
-migrate:
-	go run ./cmd/server/main.go -migrate
 
 ## deps: Download dependencies
 deps:

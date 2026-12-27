@@ -2,12 +2,16 @@ package service
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
 	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
 	"vacaytracker-api/internal/domain"
@@ -15,13 +19,20 @@ import (
 	"vacaytracker-api/internal/repository"
 )
 
-// JWTClaims represents the claims stored in JWT tokens
-type JWTClaims struct {
-	UserID string      `json:"sub"`
-	Email  string      `json:"email"`
-	Name   string      `json:"name"`
-	Role   domain.Role `json:"role"`
+const tokenIssuer = "vacaytracker"
+
+// unknownUserHash is compared with the password if no user has the email address, so that the
+// time the answer takes does not tell which addresses exist
+const unknownUserHash = "$2a$10$Z8bkI..88DxEoLJLsz3GUuiGfDr/8rPOzwXoDDb/PaFBBhwSpUITS"
+
+// TokenClaims are the claims of a login token. The subject is the user ID.
+//
+// The token says nothing about what the user may do: a role in it would stay valid until the
+// token expires, even if the user is demoted or deleted in the meantime.
+type TokenClaims struct {
 	jwt.RegisteredClaims
+	// PasswordKey ties the token to a password, see passwordKey
+	PasswordKey string `json:"pwk"`
 }
 
 // AuthService handles authentication operations.
@@ -70,18 +81,15 @@ func (s *AuthService) VerifyPassword(password, hash string) bool {
 func (s *AuthService) GenerateToken(user *domain.User) (string, error) {
 	now := time.Now()
 
-	claims := JWTClaims{
-		UserID: user.ID,
-		Email:  user.Email,
-		Name:   user.Name,
-		Role:   user.Role,
+	claims := TokenClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(now.Add(s.jwtExpiry)),
 			IssuedAt:  jwt.NewNumericDate(now),
 			NotBefore: jwt.NewNumericDate(now),
-			Issuer:    "vacaytracker",
+			Issuer:    tokenIssuer,
 			Subject:   user.ID,
 		},
+		PasswordKey: s.passwordKey(user),
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -94,29 +102,44 @@ func (s *AuthService) GenerateToken(user *domain.User) (string, error) {
 	return signedToken, nil
 }
 
-// ValidateToken validates a JWT token and returns the claims
-func (s *AuthService) ValidateToken(tokenString string) (*JWTClaims, error) {
-	token, err := jwt.ParseWithClaims(tokenString, &JWTClaims{}, func(token *jwt.Token) (interface{}, error) {
-		// Validate signing method
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
-		return s.jwtSecret, nil
-	})
+// passwordKey identifies the user's current password in a token, so that changing the password
+// ends every session that began with the old one. It reveals nothing about the password hash.
+func (s *AuthService) passwordKey(user *domain.User) string {
+	mac := hmac.New(sha256.New, s.jwtSecret)
+	mac.Write([]byte("password:" + user.PasswordHash))
+	return hex.EncodeToString(mac.Sum(nil)[:16])
+}
 
+// ParseToken checks a token's signature and expiry and returns its claims. Whether its user may
+// still use it is for Authenticate to decide.
+func (s *AuthService) ParseToken(tokenString string) (*TokenClaims, error) {
+	claims := &TokenClaims{}
+	_, err := jwt.ParseWithClaims(tokenString, claims,
+		func(*jwt.Token) (any, error) { return s.jwtSecret, nil },
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithIssuer(tokenIssuer),
+		jwt.WithExpirationRequired(),
+	)
+	if errors.Is(err, jwt.ErrTokenExpired) {
+		return nil, dto.ErrTokenExpiredError()
+	}
 	if err != nil {
-		if errors.Is(err, jwt.ErrTokenExpired) {
-			return nil, dto.ErrTokenExpiredError()
-		}
 		return nil, dto.ErrTokenInvalidError()
 	}
-
-	claims, ok := token.Claims.(*JWTClaims)
-	if !ok || !token.Valid {
-		return nil, dto.ErrTokenInvalidError()
-	}
-
 	return claims, nil
+}
+
+// Authenticate returns the user a token belongs to, as they are in the database now. The token
+// is no longer valid if the user has been deleted or has changed their password.
+func (s *AuthService) Authenticate(ctx context.Context, claims *TokenClaims) (*domain.User, error) {
+	user, err := s.userRepo.GetByID(ctx, claims.Subject)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil || !hmac.Equal([]byte(claims.PasswordKey), []byte(s.passwordKey(user))) {
+		return nil, dto.ErrTokenInvalidError()
+	}
+	return user, nil
 }
 
 // Login authenticates a user and returns a token
@@ -127,6 +150,7 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 		return "", nil, err
 	}
 	if user == nil {
+		s.VerifyPassword(password, unknownUserHash)
 		return "", nil, dto.ErrInvalidCredentialsError()
 	}
 
@@ -149,26 +173,30 @@ func (s *AuthService) GetUserByID(ctx context.Context, id string) (*domain.User,
 	return requireUser(ctx, s.userRepo, id)
 }
 
-// ChangePassword changes a user's password
-func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) error {
+// ChangePassword changes a user's password. That ends all of the user's sessions, so it returns
+// a new token for the one that asked.
+func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) (string, error) {
 	// Get user
 	user, err := requireUser(ctx, s.userRepo, userID)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	// Verify current password
 	if !s.VerifyPassword(currentPassword, user.PasswordHash) {
-		return dto.ErrInvalidCredentialsError()
+		return "", dto.ErrWrongPasswordError()
 	}
 
 	// Hash new password
-	newHash, err := s.HashPassword(newPassword)
+	user.PasswordHash, err = s.HashPassword(newPassword)
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	return s.userRepo.UpdatePassword(ctx, userID, newHash)
+	if err := s.userRepo.UpdatePassword(ctx, userID, user.PasswordHash); err != nil {
+		return "", err
+	}
+	return s.GenerateToken(user)
 }
 
 // UpdateEmailPreferences updates a user's email notification preferences
@@ -199,16 +227,15 @@ func (s *AuthService) UpdateEmailPreferences(ctx context.Context, userID string,
 	return requireUser(ctx, s.userRepo, userID)
 }
 
-// CreateInitialAdmin creates the initial admin user if it doesn't exist
-func (s *AuthService) CreateInitialAdmin(ctx context.Context, email, password, name string, defaultBalance int) error {
-	// Check if admin already exists
-	exists, err := s.userRepo.EmailExists(ctx, email)
+// CreateInitialAdmin creates an admin if there is none. An existing admin is left alone, whatever
+// their email address and password: they may have changed both since they were created.
+func (s *AuthService) CreateInitialAdmin(ctx context.Context, email, password, name string) error {
+	admins, err := s.userRepo.CountByRole(ctx, domain.RoleAdmin)
 	if err != nil {
-		return fmt.Errorf("failed to check admin existence: %w", err)
+		return fmt.Errorf("failed to count admins: %w", err)
 	}
-
-	if exists {
-		return nil // Admin already exists, nothing to do
+	if admins > 0 {
+		return nil
 	}
 
 	// Hash password
@@ -219,12 +246,12 @@ func (s *AuthService) CreateInitialAdmin(ctx context.Context, email, password, n
 
 	// Create admin user
 	admin := &domain.User{
-		ID:               "usr_admin001",
+		ID:               uuid.New().String(),
 		Email:            email,
 		PasswordHash:     hash,
 		Name:             name,
 		Role:             domain.RoleAdmin,
-		VacationBalance:  defaultBalance,
+		VacationBalance:  domain.DefaultSettings().DefaultVacationDays,
 		EmailPreferences: domain.DefaultEmailPreferences(),
 	}
 

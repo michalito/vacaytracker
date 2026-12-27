@@ -47,13 +47,6 @@ func (h *VacationHandler) Create(c *gin.Context) {
 	}
 
 	userID := middleware.GetUserID(c)
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
 
 	vacation, err := h.vacationService.Create(c.Request.Context(), userID, req)
 	if err != nil {
@@ -106,13 +99,6 @@ func (h *VacationHandler) sendVacationRequestEmails(ctx context.Context, userID 
 // Lists vacation requests for the current user, with their balance
 func (h *VacationHandler) List(c *gin.Context) {
 	userID := middleware.GetUserID(c)
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
 
 	// Parse query parameters
 	var status *domain.VacationStatus
@@ -169,14 +155,6 @@ func (h *VacationHandler) Get(c *gin.Context) {
 	userID := middleware.GetUserID(c)
 	userRole := middleware.GetUserRole(c)
 
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
-
 	request, err := h.vacationService.GetByID(c.Request.Context(), requestID)
 	if err != nil {
 		respondError(c, err)
@@ -201,14 +179,6 @@ func (h *VacationHandler) Cancel(c *gin.Context) {
 	requestID := c.Param("id")
 	userID := middleware.GetUserID(c)
 
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
-
 	err := h.vacationService.Cancel(c.Request.Context(), requestID, userID)
 	if err != nil {
 		respondError(c, err)
@@ -223,14 +193,6 @@ func (h *VacationHandler) Cancel(c *gin.Context) {
 // Team handles GET /api/vacation/team
 // Gets team vacation calendar for a given month/year
 func (h *VacationHandler) Team(c *gin.Context) {
-	userID := middleware.GetUserID(c)
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
 
 	// Parse query parameters (default to current month)
 	now := time.Now()

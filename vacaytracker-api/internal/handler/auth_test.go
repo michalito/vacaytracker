@@ -47,12 +47,10 @@ func newTestUser(id, email, name string, role domain.Role, balance int, password
 	}
 }
 
-// authContextMiddleware returns a gin.HandlerFunc that sets auth context
-// values so the handler under test can read them via middleware.GetUserID etc.
-func authContextMiddleware(userID, email, name string, role domain.Role) gin.HandlerFunc {
+// signedIn puts a user into the request, like the auth middleware does
+func signedIn(userID string, role domain.Role) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		testutil.SetAuthContext(c, userID, email, name, role)
-		c.Next()
+		testutil.SetAuthContext(c, userID, role)
 	}
 }
 
@@ -254,7 +252,7 @@ func TestMe_Success(t *testing.T) {
 
 	router := gin.New()
 	router.GET("/api/auth/me",
-		authContextMiddleware("user-1", "test@example.com", "Test User", domain.RoleEmployee),
+		signedIn("user-1", domain.RoleEmployee),
 		h.Me,
 	)
 
@@ -274,29 +272,6 @@ func TestMe_Success(t *testing.T) {
 	assert.Equal(t, 25, resp.VacationBalance)
 }
 
-func TestMe_NoAuthContext(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	mockRepo := &testutil.MockUserRepository{}
-	authService := service.NewAuthService(mockRepo, testJWTSecret)
-	h := handler.NewAuthHandler(authService)
-
-	router := gin.New()
-	// No auth context middleware — userID will be empty.
-	router.GET("/api/auth/me", h.Me)
-
-	req := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
-
-	var resp dto.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrAuthTokenMissing, resp.Code)
-}
-
 func TestMe_UserNotFound(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -310,7 +285,7 @@ func TestMe_UserNotFound(t *testing.T) {
 
 	router := gin.New()
 	router.GET("/api/auth/me",
-		authContextMiddleware("deleted-user", "deleted@example.com", "Deleted", domain.RoleEmployee),
+		signedIn("deleted-user", domain.RoleEmployee),
 		h.Me,
 	)
 
@@ -351,7 +326,7 @@ func TestChangePassword_Success(t *testing.T) {
 
 	router := gin.New()
 	router.PUT("/api/auth/password",
-		authContextMiddleware("user-1", "test@example.com", "Test User", domain.RoleEmployee),
+		signedIn("user-1", domain.RoleEmployee),
 		h.ChangePassword,
 	)
 
@@ -364,33 +339,10 @@ func TestChangePassword_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
-	var resp dto.MessageResponse
+	var resp dto.ChangePasswordResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "Password changed successfully", resp.Message)
-}
-
-func TestChangePassword_NoAuthContext(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	mockRepo := &testutil.MockUserRepository{}
-	authService := service.NewAuthService(mockRepo, testJWTSecret)
-	h := handler.NewAuthHandler(authService)
-
-	router := gin.New()
-	router.PUT("/api/auth/password", h.ChangePassword)
-
-	body := `{"currentPassword":"old","newPassword":"newPassword1"}`
-	req := httptest.NewRequest(http.MethodPut, "/api/auth/password", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
-
-	var resp dto.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrAuthTokenMissing, resp.Code)
+	assert.NotEmpty(t, resp.Token)
 }
 
 func TestChangePassword_InvalidBody_MissingFields(t *testing.T) {
@@ -402,7 +354,7 @@ func TestChangePassword_InvalidBody_MissingFields(t *testing.T) {
 
 	router := gin.New()
 	router.PUT("/api/auth/password",
-		authContextMiddleware("user-1", "test@example.com", "Test User", domain.RoleEmployee),
+		signedIn("user-1", domain.RoleEmployee),
 		h.ChangePassword,
 	)
 
@@ -439,7 +391,7 @@ func TestChangePassword_WrongCurrentPassword(t *testing.T) {
 
 	router := gin.New()
 	router.PUT("/api/auth/password",
-		authContextMiddleware("user-1", "test@example.com", "Test User", domain.RoleEmployee),
+		signedIn("user-1", domain.RoleEmployee),
 		h.ChangePassword,
 	)
 
@@ -450,11 +402,11 @@ func TestChangePassword_WrongCurrentPassword(t *testing.T) {
 
 	router.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	assert.Equal(t, http.StatusUnprocessableEntity, w.Code)
 
 	var resp dto.ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrInvalidCredentials, resp.Code)
+	assert.Equal(t, dto.ErrWrongPassword, resp.Code)
 }
 
 // ===================================================================
@@ -496,7 +448,7 @@ func TestUpdateEmailPreferences_Success(t *testing.T) {
 
 	router := gin.New()
 	router.PUT("/api/auth/email-preferences",
-		authContextMiddleware("user-1", "test@example.com", "Test User", domain.RoleEmployee),
+		signedIn("user-1", domain.RoleEmployee),
 		h.UpdateEmailPreferences,
 	)
 
@@ -519,30 +471,6 @@ func TestUpdateEmailPreferences_Success(t *testing.T) {
 	assert.True(t, resp.EmailPreferences.TeamNotifications)
 }
 
-func TestUpdateEmailPreferences_NoAuthContext(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	mockRepo := &testutil.MockUserRepository{}
-	authService := service.NewAuthService(mockRepo, testJWTSecret)
-	h := handler.NewAuthHandler(authService)
-
-	router := gin.New()
-	router.PUT("/api/auth/email-preferences", h.UpdateEmailPreferences)
-
-	body := `{"vacationUpdates":false}`
-	req := httptest.NewRequest(http.MethodPut, "/api/auth/email-preferences", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-
-	router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
-
-	var resp dto.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrAuthTokenMissing, resp.Code)
-}
-
 func TestUpdateEmailPreferences_InvalidBody(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
@@ -552,7 +480,7 @@ func TestUpdateEmailPreferences_InvalidBody(t *testing.T) {
 
 	router := gin.New()
 	router.PUT("/api/auth/email-preferences",
-		authContextMiddleware("user-1", "test@example.com", "Test User", domain.RoleEmployee),
+		signedIn("user-1", domain.RoleEmployee),
 		h.UpdateEmailPreferences,
 	)
 

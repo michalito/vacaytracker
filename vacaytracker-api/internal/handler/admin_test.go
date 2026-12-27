@@ -62,10 +62,7 @@ func setupAdminTest(t *testing.T) *adminTestDeps {
 
 	r := gin.New()
 	admin := r.Group("/api/admin")
-	admin.Use(func(c *gin.Context) {
-		testutil.SetAuthContext(c, "admin-1", "admin@test.com", "Admin", domain.RoleAdmin)
-		c.Next()
-	})
+	admin.Use(signedIn("admin-1", domain.RoleAdmin))
 	{
 		admin.GET("/users", h.ListUsers)
 		admin.POST("/users", h.CreateUser)

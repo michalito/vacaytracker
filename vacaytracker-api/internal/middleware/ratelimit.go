@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"math"
 	"net/http"
 	"strconv"
 	"sync"
@@ -11,120 +12,121 @@ import (
 	"vacaytracker-api/internal/dto"
 )
 
-// RateLimiter provides IP-based rate limiting
+// RateLimiter allows a number of requests per client in a window of time. The client is
+// whatever its user counts by: a user ID or an address.
 type RateLimiter struct {
-	mu       sync.RWMutex
-	requests map[string]*rateLimitEntry
-	limit    int
-	window   time.Duration
+	mu      sync.Mutex
+	windows map[string]*rateLimitWindow
+	limit   int
+	length  time.Duration
 }
 
-type rateLimitEntry struct {
-	count     int
-	resetTime time.Time
+// rateLimitWindow counts the requests of one client. The next window is a new one, so a slot
+// that is given back late cannot free one there.
+type rateLimitWindow struct {
+	count int
+	ends  time.Time
 }
 
 // NewRateLimiter creates a new rate limiter
 func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 	rl := &RateLimiter{
-		requests: make(map[string]*rateLimitEntry),
-		limit:    limit,
-		window:   window,
+		windows: make(map[string]*rateLimitWindow),
+		limit:   limit,
+		length:  window,
 	}
 
-	// Start cleanup goroutine to remove expired entries
-	go rl.cleanup()
+	// Remove the windows of clients that have gone away
+	go func() {
+		for range time.Tick(window) {
+			rl.removeExpired()
+		}
+	}()
 
 	return rl
 }
 
-// cleanup periodically removes expired entries
-func (rl *RateLimiter) cleanup() {
-	ticker := time.NewTicker(rl.window)
-	defer ticker.Stop()
-
-	for range ticker.C {
-		rl.mu.Lock()
-		now := time.Now()
-		for ip, entry := range rl.requests {
-			if now.After(entry.resetTime) {
-				delete(rl.requests, ip)
-			}
-		}
-		rl.mu.Unlock()
-	}
-}
-
-// Allow checks if the request should be allowed based on rate limiting
-func (rl *RateLimiter) Allow(ip string) bool {
+func (rl *RateLimiter) removeExpired() {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
 	now := time.Now()
-	entry, exists := rl.requests[ip]
-
-	if !exists || now.After(entry.resetTime) {
-		// Create new entry or reset expired entry
-		rl.requests[ip] = &rateLimitEntry{
-			count:     1,
-			resetTime: now.Add(rl.window),
+	for client, window := range rl.windows {
+		if now.After(window.ends) {
+			delete(rl.windows, client)
 		}
-		return true
 	}
-
-	if entry.count >= rl.limit {
-		return false
-	}
-
-	entry.count++
-	return true
 }
 
-// RemainingRequests returns how many requests are remaining for an IP
-func (rl *RateLimiter) RemainingRequests(ip string) int {
-	rl.mu.RLock()
-	defer rl.mu.RUnlock()
+// take counts a request of a client. It reports whether the request is allowed, and in which
+// window it was counted.
+func (rl *RateLimiter) take(client string) (window *rateLimitWindow, remaining int, allowed bool) {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
 
-	entry, exists := rl.requests[ip]
-	if !exists || time.Now().After(entry.resetTime) {
-		return rl.limit
+	now := time.Now()
+	window = rl.windows[client]
+	if window == nil || now.After(window.ends) {
+		window = &rateLimitWindow{ends: now.Add(rl.length)}
+		rl.windows[client] = window
 	}
 
-	remaining := rl.limit - entry.count
-	if remaining < 0 {
-		return 0
+	if window.count >= rl.limit {
+		return window, 0, false
 	}
-	return remaining
+	window.count++
+	return window, rl.limit - window.count, true
 }
 
-// Middleware returns a Gin middleware for rate limiting
-func (rl *RateLimiter) Middleware() gin.HandlerFunc {
+// giveBack makes a request count for nothing
+func (rl *RateLimiter) giveBack(window *rateLimitWindow) {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	window.count--
+}
+
+// takeOrAbort counts a request and sets the rate limit headers. If the client has used up its
+// requests, it answers with an error and returns nil.
+func (rl *RateLimiter) takeOrAbort(c *gin.Context, client string) *rateLimitWindow {
+	window, remaining, allowed := rl.take(client)
+
+	c.Header("X-RateLimit-Limit", strconv.Itoa(rl.limit))
+	c.Header("X-RateLimit-Remaining", strconv.Itoa(remaining))
+	if !allowed {
+		seconds := math.Ceil(time.Until(window.ends).Seconds())
+		c.Header("Retry-After", strconv.Itoa(max(1, int(seconds))))
+		AbortWithError(c, dto.ErrRateLimitExceededError())
+		return nil
+	}
+	return window
+}
+
+// FailureMiddleware limits the failed requests per address, for the login.
+//
+// A request is counted before it is handled, so that many at once cannot get past the limit,
+// and no longer counts once it has succeeded. An office that shares one address can therefore
+// sign in at the same time of day.
+func (rl *RateLimiter) FailureMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ip := c.ClientIP()
-
-		if !rl.Allow(ip) {
-			c.JSON(http.StatusTooManyRequests, dto.ErrorResponse{
-				Code:    dto.ErrRateLimitExceeded,
-				Message: "Too many requests. Please try again later.",
-			})
-			c.Abort()
+		window := rl.takeOrAbort(c, c.ClientIP())
+		if window == nil {
 			return
 		}
 
-		// Add rate limit headers
-		c.Header("X-RateLimit-Limit", strconv.Itoa(rl.limit))
-		c.Header("X-RateLimit-Remaining", strconv.Itoa(rl.RemainingRequests(ip)))
-
 		c.Next()
+
+		if c.Writer.Status() == http.StatusOK {
+			rl.giveBack(window)
+		}
 	}
 }
 
-// LoginRateLimiter creates a rate limiter for login attempts (5 per minute)
+// LoginRateLimiter creates the rate limiter for failed logins (5 per minute and address)
 func LoginRateLimiter() *RateLimiter {
 	return NewRateLimiter(5, time.Minute)
 }
 
-// APIRateLimiter creates a rate limiter for general API requests (100 per minute)
+// APIRateLimiter creates the rate limiter for signed-in users (100 requests per minute and user)
 func APIRateLimiter() *RateLimiter {
 	return NewRateLimiter(100, time.Minute)
 }

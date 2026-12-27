@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { request, setAuthToken, clearAuthToken, ApiException } from './client';
+import { request, setAuthToken, clearAuthToken, onSessionEnd, ApiException } from './client';
 
 function mockFetchResponse(body: unknown, init: { ok?: boolean; status?: number } = {}): Response {
 	const { ok = true, status = 200 } = init;
@@ -139,6 +139,72 @@ describe('client', () => {
 			vi.mocked(globalThis.fetch).mockRejectedValue(networkError);
 
 			await expect(request('/users')).rejects.toThrow('Failed to fetch');
+		});
+	});
+
+	describe('a refused token', () => {
+		const refusal = (code: string, status = 401) =>
+			mockFetchResponse({ code, message: 'Refused' }, { ok: false, status });
+		const ended = vi.fn();
+
+		beforeEach(() => {
+			ended.mockReset();
+			onSessionEnd(ended);
+			setAuthToken('old');
+		});
+
+		it.each(['AUTH_TOKEN_EXPIRED', 'AUTH_TOKEN_INVALID'])('%s ends the session', async (code) => {
+			vi.mocked(globalThis.fetch).mockResolvedValue(refusal(code));
+
+			await expect(request('/users')).rejects.toMatchObject({ code });
+
+			expect(localStorage.getItem('auth_token')).toBeNull();
+			expect(ended).toHaveBeenCalledOnce();
+		});
+
+		it('ends the session once when several requests are refused', async () => {
+			vi.mocked(globalThis.fetch).mockResolvedValue(refusal('AUTH_TOKEN_EXPIRED'));
+
+			await Promise.allSettled([request('/users'), request('/settings'), request('/vacations')]);
+
+			expect(ended).toHaveBeenCalledOnce();
+		});
+
+		it('ends the session of a tab when another tab has signed out', async () => {
+			clearAuthToken();
+			vi.mocked(globalThis.fetch).mockResolvedValue(refusal('AUTH_TOKEN_MISSING'));
+
+			await expect(request('/users')).rejects.toThrow();
+
+			expect(ended).toHaveBeenCalledOnce();
+		});
+
+		it('does not touch the token that has replaced it', async () => {
+			let answer!: (response: Response) => void;
+			vi.mocked(globalThis.fetch).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+			const late = request('/users');
+			setAuthToken('new');
+
+			answer(refusal('AUTH_TOKEN_INVALID'));
+			await expect(late).rejects.toThrow();
+
+			expect(localStorage.getItem('auth_token')).toBe('new');
+			expect(ended).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['WRONG_PASSWORD', 422],
+			['INVALID_CREDENTIALS', 401],
+			['ADMIN_REQUIRED', 403],
+			['RATE_LIMIT_EXCEEDED', 429],
+			['INTERNAL_ERROR', 500]
+		])('%s does not', async (code, status) => {
+			vi.mocked(globalThis.fetch).mockResolvedValue(refusal(code, status));
+
+			await expect(request('/users')).rejects.toMatchObject({ code });
+
+			expect(localStorage.getItem('auth_token')).toBe('old');
+			expect(ended).not.toHaveBeenCalled();
 		});
 	});
 

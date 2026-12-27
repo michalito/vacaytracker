@@ -44,6 +44,8 @@ type UserPage struct {
 }
 
 // UserRepository defines user data access operations
+//
+// Email addresses are kept as they were entered but compared without regard to case.
 type UserRepository interface {
 	Create(ctx context.Context, user *domain.User) error
 	GetByID(ctx context.Context, id string) (*domain.User, error)
