@@ -850,6 +850,7 @@ Content-Type: application/json
 | `name` | string | Min 1, max 100 chars |
 | `role` | string | `admin` or `employee` |
 | `vacationBalance` | number | Whole number, 0-365. Leave it out unless it should change |
+| `expectedBalance` | number | Only together with `vacationBalance`; see [PUT /api/admin/users/:id/balance](#put-apiadminusersidbalance) |
 | `startDate` | string | DD/MM/YYYY format |
 
 **Response (200 OK):**
@@ -875,6 +876,7 @@ Content-Type: application/json
 |------|--------|-----------|
 | `USER_NOT_FOUND` | 404 | User doesn't exist |
 | `ALREADY_EXISTS` | 409 | New email already taken |
+| `BALANCE_CHANGED` | 409 | The balance is not `expectedBalance` (nothing is saved) |
 | `FORBIDDEN` | 403 | Would leave no admins, or changes the caller's own role |
 
 **Implementation File:** `internal/handler/admin.go`
@@ -931,7 +933,8 @@ Authorization: Bearer <token>
 Content-Type: application/json
 
 {
-  "vacationBalance": 18
+  "vacationBalance": 18,
+  "expectedBalance": 15
 }
 ```
 
@@ -940,6 +943,10 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `vacationBalance` | number | Yes | Whole number, 0-365 |
+| `expectedBalance` | number | No | The balance the new one is based on |
+
+**Business Rules:**
+- The balance is set to an absolute value, which takes back every approval since the caller read it. Send the balance that was read as `expectedBalance` to have the update refused in that case. Without it the balance is replaced whatever it is
 
 **Response (200 OK):** the updated user, as in `GET /api/admin/users/:id`
 
@@ -949,6 +956,7 @@ Content-Type: application/json
 |------|--------|-----------|
 | `USER_NOT_FOUND` | 404 | User doesn't exist |
 | `VALIDATION_ERROR` | 400 | Missing or out-of-range balance |
+| `BALANCE_CHANGED` | 409 | The balance is not `expectedBalance` (`details`: `current`) |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1248,6 +1256,7 @@ Content-Type: application/json
 | Code | HTTP Status | Message |
 |------|-------------|---------|
 | `ALREADY_EXISTS` | 409 | Duplicate resource, e.g. a registered email |
+| `BALANCE_CHANGED` | 409 | The balance has changed to `current` in the meantime (`details`: `current`) |
 | `OVERLAPPING_REQUEST` | 409 | Request overlaps with an existing vacation |
 | `REQUEST_ALREADY_PROCESSED` | 409 | This request has already been processed |
 | `CANNOT_CANCEL_APPROVED` | 409 | Approved requests cannot be cancelled |

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { User, Role } from '#lib/types/index.js';
+	import { getChangedBalance } from '#lib/api/client.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import {
@@ -50,6 +51,8 @@
 
 	// Whether the admin has typed a balance since the form was loaded (not reactive on purpose)
 	let balanceEdited = false;
+	// The balance an edit is based on; the server refuses to replace another one
+	let baseBalance = 0;
 
 	// Load the form every time the modal opens, so a cancelled edit never leaks into the next one
 	$effect.pre(() => {
@@ -72,6 +75,7 @@
 		role = current?.role ?? 'employee';
 		vacationBalance = current?.vacationBalance ?? defaultVacationDays;
 		balanceEdited = false;
+		baseBalance = vacationBalance;
 		startDate = current?.startDate ? current.startDate.split('T')[0] : '';
 		errors = {};
 	}
@@ -115,9 +119,10 @@
 					name: name.trim(),
 					email: email.trim(),
 					role,
-					// The balance changes when a request is approved, so an untouched field must
-					// not write back the number this form was opened with
-					vacationBalance: balanceEdited ? balance : undefined,
+					...(balance !== baseBalance && {
+						vacationBalance: balance,
+						expectedBalance: baseBalance
+					}),
 					startDate: startDate || undefined
 				});
 				toast.success('User updated');
@@ -134,7 +139,14 @@
 			}
 			open = false;
 		} catch (error) {
-			toast.error(error instanceof Error ? error.message : 'Failed to save user');
+			const message = error instanceof Error ? error.message : 'Failed to save user';
+			const changedBalance = getChangedBalance(error);
+			if (changedBalance !== undefined) {
+				// Shown to the admin now, so saving again replaces it on purpose
+				baseBalance = changedBalance;
+				errors = { vacationBalance: message };
+			}
+			toast.error(message);
 		} finally {
 			isSubmitting = false;
 		}

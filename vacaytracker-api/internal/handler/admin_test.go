@@ -534,6 +534,47 @@ func TestAdminUpdateBalance_InvalidBody(t *testing.T) {
 	assert.Equal(t, dto.ErrValidation, resp.Code)
 }
 
+// The expected balance of 0 checks that it is not mistaken for a missing one
+func TestAdminUpdateBalance_ChangedInTheMeantime(t *testing.T) {
+	for _, path := range []string{"/api/admin/users/user-42/balance", "/api/admin/users/user-42"} {
+		t.Run(path, func(t *testing.T) {
+			deps := setupAdminTest(t)
+			deps.userRepo.GetByIDFn = func(ctx context.Context, id string) (*domain.User, error) {
+				return sampleUser("user-42", "emp@test.com", "Employee", domain.RoleEmployee, 20), nil
+			}
+			deps.userRepo.UpdateVacationBalanceFn = func(ctx context.Context, id string, balance int) error {
+				t.Error("must not replace the balance")
+				return nil
+			}
+
+			body := `{"vacationBalance":30,"expectedBalance":0}`
+			req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			deps.router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusConflict, w.Code)
+			var resp dto.ErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, dto.ErrBalanceChanged, resp.Code)
+			assert.EqualValues(t, 20, resp.Details["current"])
+		})
+	}
+}
+
+func TestAdminUpdateUser_ExpectedBalanceNeedsNewBalance(t *testing.T) {
+	deps := setupAdminTest(t)
+
+	for _, body := range []string{`{"expectedBalance":20}`, `{"expectedBalance":0}`} {
+		req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		deps.router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code, body)
+	}
+}
+
 // ===================================================================
 // ListPending tests
 // ===================================================================

@@ -34,7 +34,13 @@
 			<StatsCardSkeleton count={3} />
 		{:else}
 			<div class="contents content-fade-in">
-				<StatsCard title="Total Crew" value={admin.pagination.total} icon={Users} color="ocean" />
+				<!-- The list has at least the signed-in admin, unless it could not be loaded -->
+				<StatsCard
+					title="Total Crew"
+					value={admin.users.length > 0 ? admin.pagination.total : '–'}
+					icon={Users}
+					color="ocean"
+				/>
 				<StatsCard title="On Leave Today" value={onLeaveToday} icon={Umbrella} color="coral" />
 				<StatsCard
 					title="Upcoming This Week"

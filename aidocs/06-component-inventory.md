@@ -69,7 +69,7 @@
 | **ChangePasswordRequest** | `internal/dto/request.go` | currentPassword, newPassword |
 | **UpdateEmailPreferencesRequest** | `internal/dto/request.go` | vacationUpdates, weeklyDigest, teamNotifications |
 | **CreateUserRequest** | `internal/dto/request.go` | email, password, name, role, vacationBalance, startDate |
-| **UpdateUserRequest** | `internal/dto/request.go` | email, name, role, vacationBalance, startDate |
+| **UpdateUserRequest** | `internal/dto/request.go` | email, name, role, vacationBalance, expectedBalance, startDate |
 | **CreateVacationRequest** | `internal/dto/request.go` | startDate, endDate, reason |
 | **RejectVacationRequest** | `internal/dto/request.go` | reason |
 | **UpdateSettingsRequest** | `internal/dto/request.go` | weekendPolicy, newsletter, defaultVacationDays, vacationResetMonth |
@@ -129,7 +129,7 @@
 | **PendingRequests** dialogs | `src/lib/components/features/admin/PendingRequests.svelte` | requests, onUpdate | approvingRequest, rejectingRequest, rejectionReason (cleared each time the reject dialog opens) | Approve and reject dialogs on the shared `Modal` |
 | **UserTable** | `src/lib/components/features/admin/UserTable.svelte` | users, pagination, onEdit, onDelete | sortField, sortDirection | Sortable user list table |
 | **UserModal** | `src/lib/components/features/admin/UserModal.svelte` | open (bindable), user, defaultVacationDays, onClosed | form (reloaded from `user` on every open), errors, isSubmitting | Create/edit user form on the shared `Modal` |
-| **BalanceEditor** | `src/lib/components/features/admin/BalanceEditor.svelte` | users, onUpdate | editingId | Inline balance editing |
+| **BalanceEditor** | `src/lib/components/features/admin/BalanceEditor.svelte` | user | isEditing, editValue, baseBalance, isSaving | Inline balance editing |
 | **WeekendPolicy** | `src/lib/components/features/admin/WeekendPolicy.svelte` | policy, onUpdate | - | Weekend day toggles |
 | **NewsletterSettings** | `src/lib/components/features/admin/NewsletterSettings.svelte` | config, onUpdate | - | Newsletter configuration |
 

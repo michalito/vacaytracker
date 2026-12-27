@@ -164,7 +164,9 @@
 
 		{#snippet footer()}
 			<p class="text-sm text-ocean-500">
-				Showing {admin.users.length} of {admin.pagination.total} users
+				{#if admin.users.length > 0}
+					Showing {admin.users.length} of {admin.pagination.total} users
+				{/if}
 			</p>
 		{/snippet}
 	</Card>

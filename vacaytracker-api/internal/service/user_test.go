@@ -163,6 +163,7 @@ func TestUserUpdate_Rejections(t *testing.T) {
 	}{
 		{"unknown user", "nope", dto.UpdateUserRequest{Name: "X"}, "admin", dto.ErrUserNotFound, "User not found"},
 		{"email of another user", "emp", dto.UpdateUserRequest{Name: "X", Email: "admin@test.com"}, "admin", dto.ErrAlreadyExists, "email already exists"},
+		{"balance that changed since", "emp", dto.UpdateUserRequest{Name: "X", VacationBalance: intPtr(12), ExpectedBalance: intPtr(13)}, "admin", dto.ErrBalanceChanged, "changed to 10"},
 		{"own role", "admin", dto.UpdateUserRequest{Role: "employee"}, "admin", dto.ErrForbidden, "cannot modify your own role"},
 		{"role of the last admin", "admin", dto.UpdateUserRequest{Role: "employee"}, "someone", dto.ErrForbidden, "cannot demote the last admin"},
 	}
@@ -241,18 +242,38 @@ func TestUserUpdateBalance(t *testing.T) {
 	f := newUserFixture(t)
 
 	for _, balance := range []int{30, 0} {
-		user, err := f.UpdateBalance(context.Background(), "emp", balance)
+		user, err := f.UpdateBalance(context.Background(), "emp", balance, nil)
 		require.NoError(t, err)
 		assert.Equal(t, balance, user.VacationBalance)
 		assert.Equal(t, balance, f.stored(t, "emp").VacationBalance)
 	}
 
-	_, err := f.UpdateBalance(context.Background(), "emp", -5)
+	_, err := f.UpdateBalance(context.Background(), "emp", -5, nil)
 	requireAppError(t, err, dto.ErrValidation)
 	assert.Equal(t, 0, f.stored(t, "emp").VacationBalance)
 
-	_, err = f.UpdateBalance(context.Background(), "nope", 10)
+	_, err = f.UpdateBalance(context.Background(), "nope", 10, nil)
 	requireAppError(t, err, dto.ErrUserNotFound)
+}
+
+func TestUserUpdateBalance_OnlyReplacesTheExpectedBalance(t *testing.T) {
+	f := newUserFixture(t)
+	ctx := context.Background()
+
+	_, err := f.UpdateBalance(ctx, "emp", 12, intPtr(13))
+	requireAppError(t, err, dto.ErrBalanceChanged)
+	assert.Equal(t, 10, f.stored(t, "emp").VacationBalance)
+
+	for _, balance := range []int{0, 12} { // the second one expects 0, which is not "nothing"
+		before := f.stored(t, "emp").VacationBalance
+		_, err = f.UpdateBalance(ctx, "emp", balance, &before)
+		require.NoError(t, err)
+		assert.Equal(t, balance, f.stored(t, "emp").VacationBalance)
+	}
+
+	_, err = f.Update(ctx, "emp", dto.UpdateUserRequest{VacationBalance: intPtr(15), ExpectedBalance: intPtr(12)}, "admin")
+	require.NoError(t, err)
+	assert.Equal(t, 15, f.stored(t, "emp").VacationBalance)
 }
 
 func TestUserResetAllBalances(t *testing.T) {
@@ -315,7 +336,9 @@ func TestUserList_NormalizesPagination(t *testing.T) {
 				},
 			}
 
-			page, err := service.NewUserService(repo, nil, nil).List(context.Background(), &role, "ali", tt.page, tt.limit)
+			// Only the transaction can reach the repository: the totals and the page are two reads
+			transactor := &testutil.MockTransactor{Repos: repository.Repositories{Users: repo}}
+			page, err := service.NewUserService(nil, transactor, nil).List(context.Background(), &role, "ali", tt.page, tt.limit)
 
 			require.NoError(t, err)
 			assert.Len(t, page.Users, 1)
@@ -339,7 +362,7 @@ func TestUserService_UnexpectedErrorsAreNotAppErrors(t *testing.T) {
 		"Delete":           func() error { return f.Delete(ctx, "emp", "admin") },
 		"GetByID":          func() error { _, err := f.GetByID(ctx, "emp"); return err },
 		"List":             func() error { _, err := f.List(ctx, nil, "", 1, 20); return err },
-		"UpdateBalance":    func() error { _, err := f.UpdateBalance(ctx, "emp", 5); return err },
+		"UpdateBalance":    func() error { _, err := f.UpdateBalance(ctx, "emp", 5, nil); return err },
 		"ResetAllBalances": func() error { _, _, err := f.ResetAllBalances(ctx); return err },
 	}
 

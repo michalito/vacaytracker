@@ -14,6 +14,8 @@ import { createSequence } from '#lib/utils/sequence.js';
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
+const NO_PAGES: PaginationInfo = { page: 1, limit: 10, total: 0, totalPages: 0 };
+
 type Loadable = 'pendingRequests' | 'users' | 'settings';
 
 interface UsersQuery {
@@ -27,7 +29,7 @@ function createAdminStore() {
 	let users = $state<User[]>([]);
 	let pendingRequests = $state<VacationRequest[]>([]);
 	let settings = $state<Settings | null>(null);
-	let pagination = $state<PaginationInfo>({ page: 1, limit: 10, total: 0, totalPages: 0 });
+	let pagination = $state<PaginationInfo>(NO_PAGES);
 	let totalBalance = $state(0);
 	let isLoading = $state(false);
 	// Why the last fetch of each kind failed; null if it did not
@@ -56,9 +58,8 @@ function createAdminStore() {
 	const usersSequence = createSequence();
 	const pendingSequence = createSequence();
 
-	// The last query sent, and the key of the one whose results are currently in `users`. The cache
-	// may only answer that exact query: after a filtered or differently-sized fetch, `users` no
-	// longer holds the default list.
+	// The last query sent, and the key of the one that `users`, `pagination` and `totalBalance`
+	// answer; null while they are empty. The cache may only answer that exact query.
 	let usersQuery: UsersQuery | null = null;
 	let usersKey: string | null = null;
 
@@ -84,8 +85,15 @@ function createAdminStore() {
 		usersQuery = params;
 		cachedAt.users = null;
 		errors.users = null;
-		// The same list is refreshed in the background: it stays visible
-		isLoading = key !== usersKey;
+		// The same list is refreshed in the background and stays visible. Another one must not be
+		// mistaken for the answer to this query, neither until it arrives nor if it never does.
+		if (key !== usersKey) {
+			users = [];
+			pagination = NO_PAGES;
+			totalBalance = 0;
+			usersKey = null;
+		}
+		isLoading = usersKey === null;
 		try {
 			const response = await adminApi.listUsers(params);
 			if (!isLatest()) return;
@@ -103,10 +111,6 @@ function createAdminStore() {
 			if (!isLatest()) return;
 			console.error('Failed to fetch users:', e);
 			errors.users = e instanceof Error ? e.message : 'Failed to fetch users';
-			if (key !== usersKey) {
-				users = [];
-				usersKey = null;
-			}
 		} finally {
 			if (isLatest()) isLoading = false;
 		}
@@ -184,14 +188,25 @@ function createAdminStore() {
 		}
 	}
 
-	function replaceUser(user: User) {
-		users = users.map((u) => (u.id === user.id ? user : u));
-		refreshUsers();
-		// Admins can edit themselves. This answer may be older than the balance shown, for example
-		// when a vacation was booked in the meantime, so the current one is fetched as well.
-		if (user.id === auth.user?.id) {
-			auth.updateUser(user);
-			vacation.fetchRequests({ force: true });
+	// Admins can edit themselves, and their own balance is shown outside the user list as well
+	async function refreshAfterEdit(id: string): Promise<void> {
+		await Promise.all([
+			refreshUsers(),
+			id === auth.user?.id && vacation.fetchRequests({ force: true })
+		]);
+	}
+
+	async function saveUser(id: string, saving: Promise<User>): Promise<User> {
+		try {
+			const user = await saving;
+			users = users.map((u) => (u.id === id ? user : u));
+			if (id === auth.user?.id) auth.updateUser(user);
+			refreshAfterEdit(id);
+			return user;
+		} catch (e) {
+			// Probably deleted, or the balance has changed
+			if (isStateConflict(e)) await refreshAfterEdit(id);
+			throw e;
 		}
 	}
 
@@ -201,25 +216,29 @@ function createAdminStore() {
 		return user;
 	}
 
-	async function updateUser(id: string, data: Parameters<typeof adminApi.updateUser>[1]) {
-		const user = await adminApi.updateUser(id, data);
-		replaceUser(user);
-		return user;
+	function updateUser(id: string, data: Parameters<typeof adminApi.updateUser>[1]) {
+		return saveUser(id, adminApi.updateUser(id, data));
+	}
+
+	function updateBalance(id: string, balance: number, expectedBalance: number) {
+		return saveUser(id, adminApi.updateBalance(id, balance, expectedBalance));
+	}
+
+	// The user's requests are deleted with them
+	async function refreshAfterDelete(): Promise<void> {
+		await Promise.all([refreshUsers(), fetchPendingRequests({ force: true }), calendar.refresh()]);
 	}
 
 	async function deleteUser(id: string) {
-		await adminApi.deleteUser(id);
-		users = users.filter((u) => u.id !== id);
-		refreshUsers();
-		// The user's requests are deleted with them
-		fetchPendingRequests({ force: true });
-		calendar.refresh();
-	}
-
-	async function updateBalance(id: string, balance: number) {
-		const user = await adminApi.updateBalance(id, balance);
-		replaceUser(user);
-		return user;
+		try {
+			await adminApi.deleteUser(id);
+			users = users.filter((u) => u.id !== id);
+			refreshAfterDelete();
+		} catch (e) {
+			// Probably deleted by someone else
+			if (isStateConflict(e)) await refreshAfterDelete();
+			throw e;
+		}
 	}
 
 	async function resetAllBalances() {

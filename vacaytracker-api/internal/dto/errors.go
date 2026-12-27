@@ -29,6 +29,7 @@ const (
 
 	// Business logic errors
 	ErrInsufficientBalance     = "INSUFFICIENT_BALANCE"
+	ErrBalanceChanged          = "BALANCE_CHANGED"
 	ErrCannotCancelApproved    = "CANNOT_CANCEL_APPROVED"
 	ErrCannotCancelRejected    = "CANNOT_CANCEL_REJECTED"
 	ErrOverlappingRequest      = "OVERLAPPING_REQUEST"
@@ -153,6 +154,18 @@ func ErrInsufficientBalanceError(requested, available int) *AppError {
 	).WithDetails(map[string]interface{}{
 		"requested": requested,
 		"available": available,
+	})
+}
+
+// ErrBalanceChangedError returns the error for replacing a balance that is no longer the
+// expected one
+func ErrBalanceChangedError(current int) *AppError {
+	return NewAppError(
+		ErrBalanceChanged,
+		fmt.Sprintf("The balance has changed to %d in the meantime", current),
+		http.StatusConflict,
+	).WithDetails(map[string]interface{}{
+		"current": current,
 	})
 }
 

@@ -105,15 +105,15 @@ describe('adminApi', () => {
 	});
 
 	describe('updateBalance', () => {
-		it('sends PUT to /admin/users/{id}/balance with vacationBalance body', async () => {
+		it('sends PUT to /admin/users/{id}/balance with the new and the expected balance', async () => {
 			const mockResponse = { id: 'user-1', vacationBalance: 25 };
 			mockRequest.mockResolvedValueOnce(mockResponse);
 
-			const result = await adminApi.updateBalance('user-1', 25);
+			const result = await adminApi.updateBalance('user-1', 25, 20);
 
 			expect(mockRequest).toHaveBeenCalledWith('/admin/users/user-1/balance', {
 				method: 'PUT',
-				body: JSON.stringify({ vacationBalance: 25 })
+				body: JSON.stringify({ vacationBalance: 25, expectedBalance: 20 })
 			});
 			expect(result).toEqual(mockResponse);
 		});

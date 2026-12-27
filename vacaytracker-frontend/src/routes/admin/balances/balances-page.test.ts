@@ -42,6 +42,9 @@ describe('admin balances page', () => {
 		render(BalancesPage);
 		expect(await screen.findByRole('alert')).toHaveTextContent('The balances could not be loaded');
 		expect(screen.queryByText('No users found')).not.toBeInTheDocument();
+		expect(figure('Total Users')).toHaveTextContent('–');
+		expect(figure('Total Days Available')).toHaveTextContent('–');
+		expect(figure('Average Balance')).toHaveTextContent('–');
 
 		serve(20, 820);
 		await user.click(screen.getByRole('button', { name: 'Try again' }));

@@ -327,6 +327,21 @@ describe('calendar store', () => {
 			expect(calendarApi.getMonth).toHaveBeenCalledTimes(2);
 		});
 
+		it('keeps the answer to the later of two overlapping fetches', async () => {
+			const june = { month: 6, year: 2025 };
+			const old = Promise.withResolvers<Awaited<ReturnType<typeof calendarApi.getMonth>>>();
+			vi.mocked(calendarApi.getMonth).mockReturnValueOnce(old.promise);
+			const dashboard = calendar.fetchCurrentMonth();
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [mockVacation()], ...june });
+
+			await calendar.ensureDataForCurrentView();
+			old.resolve({ vacations: [], ...june });
+			await dashboard;
+
+			expect(calendar.currentMonthVacations).toHaveLength(1);
+			expect(calendarApi.getMonth).toHaveBeenCalledTimes(2);
+		});
+
 		it('asks again for a month that was read before a refresh', async () => {
 			const july = { month: 7, year: 2025 };
 			const old = Promise.withResolvers<Awaited<ReturnType<typeof calendarApi.getMonth>>>();

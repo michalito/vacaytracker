@@ -200,7 +200,7 @@ func (h *AdminHandler) UpdateBalance(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userService.UpdateBalance(c.Request.Context(), userID, *req.VacationBalance)
+	user, err := h.userService.UpdateBalance(c.Request.Context(), userID, *req.VacationBalance, req.ExpectedBalance)
 	if err != nil {
 		respondError(c, err)
 		return

@@ -9,6 +9,8 @@ export type CalendarView = 'week' | 'month';
 export interface CachedMonth {
 	vacations: TeamVacation[];
 	fetchedAt: number;
+	/** When it was asked for, compared to the other fetches and refreshes */
+	order: number;
 }
 
 export interface UserInfo {
@@ -29,7 +31,9 @@ function createCalendarStore() {
 	let isLoading = $state(false);
 	let error = $state<string | null>(null);
 	const viewSequence = createSequence();
-	let refreshCount = 0;
+	// Numbers the fetches and refreshes in the order they started
+	let lastOrder = 0;
+	let refreshOrder = 0;
 
 	// Derived values
 	const currentMonth = $derived(currentDate.getMonth() + 1);
@@ -96,15 +100,17 @@ function createCalendarStore() {
 		const key = getCacheKey(month, year);
 		if (isCacheValid(key)) return;
 
-		const refreshesBefore = refreshCount;
+		const order = ++lastOrder;
 		const response = await calendarApi.getMonth(month, year);
 		// Read before the approved vacations changed: use the newer answer, or ask again
-		if (refreshCount !== refreshesBefore) return fetchMonth(month, year);
+		if (order < refreshOrder) return fetchMonth(month, year);
+		// A fetch that started later has already answered
+		if (order < (monthCache.get(key)?.order ?? 0)) return;
 
 		// Reassign a new Map so dependents re-run (Maps in $state are not deeply reactive)
 		monthCache = new Map([
 			...monthCache,
-			[key, { vacations: response.vacations, fetchedAt: Date.now() }]
+			[key, { vacations: response.vacations, fetchedAt: Date.now(), order }]
 		]);
 	}
 
@@ -200,7 +206,7 @@ function createCalendarStore() {
 	// Call when the approved vacations changed. Refetches the dashboard's month now and every
 	// other cached month the next time it is viewed; the old data stays visible until then.
 	async function refresh(): Promise<void> {
-		refreshCount++;
+		refreshOrder = ++lastOrder;
 		monthCache = new Map(
 			[...monthCache].map(([key, cached]) => [key, { ...cached, fetchedAt: 0 }])
 		);

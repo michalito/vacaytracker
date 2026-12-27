@@ -244,21 +244,27 @@ describe('admin store', () => {
 			expect(admin.users).toHaveLength(1);
 		});
 
-		it('returns to a list it still has while an older query is on its way', async () => {
-			const everyone = usersAnswer(mockUser(), mockUser({ id: '2' }));
-			vi.mocked(adminApi.listUsers).mockResolvedValue(everyone);
-			await admin.fetchUsers({ limit: 20 });
-			const old = Promise.withResolvers<UserListResponse>();
-			vi.mocked(adminApi.listUsers).mockReturnValueOnce(old.promise);
-			const summary = admin.fetchUsers({ limit: 1 });
+		it('does not pass off another list as the one asked for, also when that fails', async () => {
+			vi.mocked(adminApi.listUsers).mockResolvedValueOnce(usersAnswer(mockUser()));
+			await admin.fetchUsers({ limit: 10, search: 'test' });
+			expect(admin.totalBalance).toBe(20);
+			const everyone = Promise.withResolvers<UserListResponse>();
+			vi.mocked(adminApi.listUsers).mockReturnValueOnce(everyone.promise);
 
-			const back = admin.fetchUsers({ limit: 20 });
+			const loading = admin.fetchUsers({ limit: 20 });
+			const expectNothing = () => {
+				expect(admin.users).toEqual([]);
+				expect(admin.pagination.total).toBe(0);
+				expect(admin.totalBalance).toBe(0);
+			};
+			expectNothing();
+			expect(admin.isLoading).toBe(true);
+
+			everyone.reject(new Error('Network failure'));
+			await loading;
+			expectNothing();
 			expect(admin.isLoading).toBe(false);
-			await back;
-			old.resolve(usersAnswer(mockUser()));
-			await summary;
-
-			expect(admin.users).toEqual(everyone.users);
+			expect(admin.errors.users).toBe('Network failure');
 		});
 
 		it('keeps the list visible while it is refreshed, also when that fails', async () => {
@@ -313,7 +319,7 @@ describe('admin store', () => {
 			vi.mocked(adminApi.updateBalance).mockResolvedValue(edited);
 			vi.mocked(adminApi.listUsers).mockResolvedValueOnce(usersAnswer(edited));
 
-			await admin.updateBalance('1', 7);
+			await admin.updateBalance('1', 7, 20);
 			beforeEdit.resolve(usersAnswer(mockUser({ vacationBalance: 20 })));
 			await loading;
 			await settle();
@@ -497,6 +503,37 @@ describe('admin store', () => {
 			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1);
 		});
 
+		it('deleteUser reloads the list when the user is already gone', async () => {
+			const user2 = mockUser({ id: '2' });
+			vi.mocked(adminApi.listUsers).mockResolvedValueOnce(usersAnswer(mockUser(), user2));
+			await admin.fetchUsers();
+			vi.mocked(adminApi.listUsers).mockResolvedValue(usersAnswer(user2));
+			vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
+			const gone = new ApiException('USER_NOT_FOUND', 'User not found', 404);
+			vi.mocked(adminApi.deleteUser).mockRejectedValue(gone);
+
+			await expect(admin.deleteUser('1')).rejects.toBe(gone);
+
+			expect(admin.users).toEqual([user2]);
+			expect(adminApi.pendingRequests).toHaveBeenCalledTimes(1);
+			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1);
+		});
+
+		it('reloads the list when a balance changed before it was corrected', async () => {
+			vi.mocked(adminApi.listUsers).mockResolvedValueOnce(usersAnswer(mockUser()));
+			await admin.fetchUsers();
+			vi.mocked(adminApi.listUsers).mockResolvedValue(
+				usersAnswer(mockUser({ vacationBalance: 17 }))
+			);
+			const changed = new ApiException('BALANCE_CHANGED', 'changed to 17', 409, { current: 17 });
+			vi.mocked(adminApi.updateBalance).mockRejectedValue(changed);
+
+			await expect(admin.updateBalance('1', 22, 20)).rejects.toBe(changed);
+
+			expect(admin.users[0].vacationBalance).toBe(17);
+			expect(authApi.me).not.toHaveBeenCalled();
+		});
+
 		it('updateBalance calls API and updates user in list', async () => {
 			const user = mockUser({ id: '1', vacationBalance: 20 });
 			const updatedUser = mockUser({ id: '1', vacationBalance: 25 });
@@ -506,9 +543,9 @@ describe('admin store', () => {
 
 			vi.mocked(adminApi.updateBalance).mockResolvedValue(updatedUser);
 
-			const result = await admin.updateBalance('1', 25);
+			const result = await admin.updateBalance('1', 25, 20);
 
-			expect(adminApi.updateBalance).toHaveBeenCalledWith('1', 25);
+			expect(adminApi.updateBalance).toHaveBeenCalledWith('1', 25, 20);
 			expect(result).toEqual(updatedUser);
 			expect(admin.users[0].vacationBalance).toBe(25);
 		});
@@ -521,7 +558,7 @@ describe('admin store', () => {
 				usersAnswer(mockUser({ vacationBalance: 22 }))
 			);
 
-			await admin.updateBalance('1', 25);
+			await admin.updateBalance('1', 25, 20);
 			await settle();
 
 			expect(admin.users[0].vacationBalance).toBe(22);
@@ -543,7 +580,7 @@ describe('admin store', () => {
 			vi.mocked(adminApi.updateBalance).mockResolvedValue(captain(7));
 			serveOwnBalance(7);
 
-			await admin.updateBalance('1', 7);
+			await admin.updateBalance('1', 7, 20);
 			expect(auth.user?.vacationBalance).toBe(7);
 
 			await settle();
@@ -558,7 +595,7 @@ describe('admin store', () => {
 			const loading = vacation.fetchRequests();
 			vi.mocked(adminApi.updateBalance).mockResolvedValue(captain(7));
 
-			await admin.updateBalance('1', 7);
+			await admin.updateBalance('1', 7, 20);
 			await settle();
 			old.resolve(captain(20));
 			await loading;
@@ -570,7 +607,7 @@ describe('admin store', () => {
 			await signIn(captain(20));
 			const saved = Promise.withResolvers<User>();
 			vi.mocked(adminApi.updateBalance).mockReturnValue(saved.promise);
-			const editing = admin.updateBalance('1', 25);
+			const editing = admin.updateBalance('1', 25, 20);
 
 			// Three days are booked and approved while the answer to the edit is on its way
 			serveOwnBalance(22);
@@ -580,6 +617,20 @@ describe('admin store', () => {
 			await settle();
 
 			expect(auth.user?.vacationBalance).toBe(22);
+		});
+
+		it('shows the current balance when it changed before the edit', async () => {
+			await signIn(captain(20));
+			serveOwnBalance(17);
+			vi.mocked(adminApi.updateUser).mockRejectedValue(
+				new ApiException('BALANCE_CHANGED', 'changed to 17', 409, { current: 17 })
+			);
+
+			await expect(
+				admin.updateUser('1', { vacationBalance: 22, expectedBalance: 20 })
+			).rejects.toThrow('changed to 17');
+
+			expect(auth.user?.vacationBalance).toBe(17);
 		});
 
 		it('leaves the signed-in admin alone when another user is edited', async () => {

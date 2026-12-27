@@ -66,7 +66,8 @@ func (s *UserService) GetByID(ctx context.Context, id string) (*domain.User, err
 	return requireUser(ctx, s.userRepo, id)
 }
 
-// List lists all users with optional filtering and pagination
+// List lists all users with optional filtering and pagination. It reads in a transaction, so
+// that the totals and the users on the page describe the same moment.
 func (s *UserService) List(ctx context.Context, role *domain.Role, search string, page, limit int) (*repository.UserPage, error) {
 	if page < 1 {
 		page = 1
@@ -75,20 +76,24 @@ func (s *UserService) List(ctx context.Context, role *domain.Role, search string
 		limit = 20
 	}
 
-	return s.userRepo.GetAll(ctx, role, search, limit, (page-1)*limit)
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*repository.UserPage, error) {
+		return tx.Users.GetAll(ctx, role, search, limit, (page-1)*limit)
+	})
 }
 
-// UpdateBalance sets a user's vacation balance to an absolute value
-func (s *UserService) UpdateBalance(ctx context.Context, id string, balance int) (*domain.User, error) {
+// UpdateBalance sets a user's vacation balance to an absolute value. See setBalance for the
+// optional expected balance.
+func (s *UserService) UpdateBalance(ctx context.Context, id string, balance int, expected *int) (*domain.User, error) {
 	if balance < 0 {
 		return nil, dto.ErrValidationError("vacation balance cannot be negative")
 	}
 
 	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.User, error) {
-		if _, err := requireUser(ctx, tx.Users, id); err != nil {
+		user, err := requireUser(ctx, tx.Users, id)
+		if err != nil {
 			return nil, err
 		}
-		if err := tx.Users.UpdateVacationBalance(ctx, id, balance); err != nil {
+		if err := setBalance(ctx, tx, user, balance, expected); err != nil {
 			return nil, err
 		}
 		return requireUser(ctx, tx.Users, id)
@@ -205,12 +210,22 @@ func updateUser(ctx context.Context, tx repository.Repositories, id string, req 
 		return nil, err
 	}
 	if req.VacationBalance != nil {
-		if err := tx.Users.UpdateVacationBalance(ctx, id, *req.VacationBalance); err != nil {
+		if err := setBalance(ctx, tx, user, *req.VacationBalance, req.ExpectedBalance); err != nil {
 			return nil, err
 		}
 	}
 
 	return requireUser(ctx, tx.Users, id)
+}
+
+// setBalance replaces the balance of a user read in the same transaction. An absolute value
+// takes back every approval since the admin looked at the balance, so a caller that says which
+// balance it expected is refused if the user has another one.
+func setBalance(ctx context.Context, tx repository.Repositories, user *domain.User, balance int, expected *int) error {
+	if expected != nil && *expected != user.VacationBalance {
+		return dto.ErrBalanceChangedError(user.VacationBalance)
+	}
+	return tx.Users.UpdateVacationBalance(ctx, user.ID, balance)
 }
 
 func deleteUser(ctx context.Context, tx repository.Repositories, id string) error {

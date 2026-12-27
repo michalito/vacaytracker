@@ -128,6 +128,8 @@ export interface UpdateUserForm {
 	name?: string;
 	role?: Role;
 	vacationBalance?: number;
+	/** The balance the new one is based on; the server refuses to replace another one */
+	expectedBalance?: number;
 	startDate?: string;
 }
 

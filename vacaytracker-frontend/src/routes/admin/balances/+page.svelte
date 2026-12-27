@@ -14,9 +14,8 @@
 		admin.fetchUsers({ page, limit: 20 });
 	}
 
-	const averageBalance = $derived(
-		admin.pagination.total > 0 ? Math.round(admin.totalBalance / admin.pagination.total) : 0
-	);
+	// Everyone is listed here, at least the admin who is looking. No users: no figures yet.
+	const hasFigures = $derived(admin.users.length > 0);
 </script>
 
 <svelte:head>
@@ -39,7 +38,9 @@
 					<Users class="w-6 h-6" />
 				</div>
 				<div>
-					<p class="text-2xl font-bold text-ocean-900">{admin.pagination.total}</p>
+					<p class="text-2xl font-bold text-ocean-900">
+						{hasFigures ? admin.pagination.total : '–'}
+					</p>
 					<p class="text-sm text-ocean-500">Total Users</p>
 				</div>
 			</div>
@@ -53,7 +54,7 @@
 					<Wallet class="w-6 h-6" />
 				</div>
 				<div>
-					<p class="text-2xl font-bold text-ocean-900">{admin.totalBalance}</p>
+					<p class="text-2xl font-bold text-ocean-900">{hasFigures ? admin.totalBalance : '–'}</p>
 					<p class="text-sm text-ocean-500">Total Days Available</p>
 				</div>
 			</div>
@@ -67,7 +68,9 @@
 					<Wallet class="w-6 h-6" />
 				</div>
 				<div>
-					<p class="text-2xl font-bold text-ocean-900">{averageBalance}</p>
+					<p class="text-2xl font-bold text-ocean-900">
+						{hasFigures ? Math.round(admin.totalBalance / admin.pagination.total) : '–'}
+					</p>
 					<p class="text-sm text-ocean-500">Average Balance</p>
 				</div>
 			</div>
