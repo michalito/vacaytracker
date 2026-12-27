@@ -202,7 +202,10 @@ function createAdminStore() {
 		if (!previous) return;
 		users = user ? users.map((u) => (u.id === id ? user : u)) : users.filter((u) => u.id !== id);
 		totalBalance += (user?.vacationBalance ?? 0) - previous.vacationBalance;
-		if (!user) pagination = { ...pagination, total: pagination.total - 1 };
+		if (!user) {
+			const total = pagination.total - 1;
+			pagination = { ...pagination, total, totalPages: Math.ceil(total / pagination.limit) };
+		}
 	}
 
 	async function saveUser(id: string, saving: Promise<User>): Promise<User> {

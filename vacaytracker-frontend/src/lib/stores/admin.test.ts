@@ -551,9 +551,11 @@ describe('admin store', () => {
 		});
 
 		it('keeps the figures in step with the rows when the refresh after a change fails', async () => {
-			vi.mocked(adminApi.listUsers).mockResolvedValueOnce(
-				usersAnswer(mockUser(), mockUser({ id: '2', vacationBalance: 5 }))
-			);
+			vi.mocked(adminApi.listUsers).mockResolvedValueOnce({
+				...usersAnswer(mockUser(), mockUser({ id: '2', vacationBalance: 5 })),
+				pagination: { page: 1, limit: 2, total: 3, totalPages: 2 },
+				totalBalance: 35
+			});
 			await admin.fetchUsers();
 			vi.mocked(adminApi.listUsers).mockRejectedValue(new Error('offline'));
 
@@ -562,15 +564,15 @@ describe('admin store', () => {
 			await settle();
 			expect(admin.errors.users).toBe('offline');
 			expect(admin.users.map((u) => u.vacationBalance)).toEqual([22, 5]);
-			expect(admin.totalBalance).toBe(27);
+			expect(admin.totalBalance).toBe(37);
 
 			vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
 			vi.mocked(adminApi.deleteUser).mockResolvedValue(undefined);
 			await admin.deleteUser('1');
 			await settle();
 			expect(admin.users).toHaveLength(1);
-			expect(admin.pagination.total).toBe(1);
-			expect(admin.totalBalance).toBe(5);
+			expect(admin.pagination).toEqual({ page: 1, limit: 2, total: 2, totalPages: 1 });
+			expect(admin.totalBalance).toBe(15);
 		});
 
 		it('shows a deduction that happened while the balance was being saved', async () => {

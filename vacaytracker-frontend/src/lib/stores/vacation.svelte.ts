@@ -1,6 +1,9 @@
 import { authApi } from '#lib/api/auth.js';
 import { isStateConflict } from '#lib/api/client.js';
 import { vacationApi } from '#lib/api/vacation.js';
+// admin and vacation import each other: a change to an admin's own request concerns both. That
+// is safe as long as they only use each other inside functions.
+import { admin } from '#lib/stores/admin.svelte.js';
 import { auth } from '#lib/stores/auth.svelte.js';
 import { calendar } from '#lib/stores/calendar.svelte.js';
 import { clock } from '#lib/stores/clock.svelte.js';
@@ -84,9 +87,16 @@ function createVacationStore() {
 		isLoading = false;
 	}
 
+	// Someone who became an admin can have a pending request from before, which they and the other
+	// admins are asked to review
+	function refreshReviewQueue(): void {
+		if (auth.isAdmin) admin.fetchPendingRequests({ force: true });
+	}
+
 	// The server refused a change because this page was out of date, for example after a review
 	async function reloadAfterConflict(): Promise<void> {
 		calendar.refresh();
+		refreshReviewQueue();
 		await fetchRequests({ force: true });
 	}
 
@@ -109,6 +119,7 @@ function createVacationStore() {
 		try {
 			await vacationApi.cancel(id);
 			requests = requests.filter((r) => r.id !== id);
+			refreshReviewQueue();
 			fetchRequests({ force: true });
 		} catch (e) {
 			if (isStateConflict(e)) await reloadAfterConflict();

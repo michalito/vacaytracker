@@ -4,6 +4,9 @@ import type { User, VacationRequest } from '#lib/types/index.js';
 vi.mock('#lib/api/vacation.js', () => ({
 	vacationApi: { list: vi.fn(), create: vi.fn(), cancel: vi.fn() }
 }));
+vi.mock('#lib/api/admin.js', () => ({
+	adminApi: { pendingRequests: vi.fn() }
+}));
 vi.mock('#lib/api/auth.js', () => ({
 	authApi: { login: vi.fn(), me: vi.fn() }
 }));
@@ -53,8 +56,10 @@ async function settle(): Promise<void> {
 
 describe('vacation store', () => {
 	let vacation: (typeof import('#lib/stores/vacation.svelte.js'))['vacation'];
+	let admin: (typeof import('#lib/stores/admin.svelte.js'))['admin'];
 	let auth: (typeof import('#lib/stores/auth.svelte.js'))['auth'];
 	let vacationApi: (typeof import('#lib/api/vacation.js'))['vacationApi'];
+	let adminApi: (typeof import('#lib/api/admin.js'))['adminApi'];
 	let authApi: (typeof import('#lib/api/auth.js'))['authApi'];
 	let calendarApi: (typeof import('#lib/api/calendar.js'))['calendarApi'];
 	let ApiException: (typeof import('#lib/api/client.js'))['ApiException'];
@@ -72,8 +77,10 @@ describe('vacation store', () => {
 		vi.clearAllMocks();
 
 		({ vacation } = await import('#lib/stores/vacation.svelte.js'));
+		({ admin } = await import('#lib/stores/admin.svelte.js'));
 		({ auth } = await import('#lib/stores/auth.svelte.js'));
 		({ vacationApi } = await import('#lib/api/vacation.js'));
+		({ adminApi } = await import('#lib/api/admin.js'));
 		({ authApi } = await import('#lib/api/auth.js'));
 		({ calendarApi } = await import('#lib/api/calendar.js'));
 		({ ApiException } = await import('#lib/api/client.js'));
@@ -313,6 +320,7 @@ describe('vacation store', () => {
 			await vacation.cancelRequest('1');
 
 			expect(vacationApi.cancel).toHaveBeenCalledWith('1');
+			expect(adminApi.pendingRequests).not.toHaveBeenCalled(); // for admins only
 			expect(ids(vacation.pendingRequests)).toEqual(['2']);
 
 			await settle();
@@ -334,6 +342,35 @@ describe('vacation store', () => {
 			expect(auth.user?.vacationBalance).toBe(15);
 			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1); // the team sees it now
 		});
+
+		// Requested before the user became an admin; admins' own requests are never pending
+		it.each(['has not been reviewed', 'was just rejected by someone else'])(
+			'takes an own request that %s out of the review queue',
+			async (state) => {
+				vi.mocked(authApi.login).mockResolvedValue({
+					token: 'token',
+					user: { ...mockUser(20), role: 'admin' }
+				});
+				await auth.login('user@test.com', 'password');
+				vi.mocked(adminApi.pendingRequests).mockResolvedValue({
+					requests: [mockRequest()],
+					total: 1
+				});
+				await admin.fetchPendingRequests();
+				const conflict = new ApiException('CANNOT_CANCEL_REJECTED', 'Already rejected', 409);
+				if (state === 'has not been reviewed') {
+					vi.mocked(vacationApi.cancel).mockResolvedValue(undefined);
+				} else {
+					vi.mocked(vacationApi.cancel).mockRejectedValue(conflict);
+				}
+				vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
+
+				await vacation.cancelRequest('1').catch((e) => expect(e).toBe(conflict));
+				await settle();
+
+				expect(admin.pendingRequests).toEqual([]);
+			}
+		);
 
 		it('keeps the request when the server cannot be reached', async () => {
 			vi.mocked(vacationApi.cancel).mockRejectedValue(new TypeError('Failed to fetch'));
