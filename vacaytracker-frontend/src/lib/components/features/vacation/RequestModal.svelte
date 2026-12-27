@@ -261,8 +261,7 @@
 				placeholder="Family vacation, personal time, etc."
 				class="w-full resize-none rounded-lg border-2 border-ocean-500/40 bg-white px-4 py-2.5 text-ocean-900
 					placeholder-ocean-500/50 transition-all duration-200 hover:border-ocean-500
-					focus:border-ocean-500 focus:outline-none focus:ring-2 focus:ring-ocean-500/30"
-			></textarea>
+					focus:border-ocean-500 focus:outline-none focus:ring-2 focus:ring-ocean-500/30"></textarea>
 		</div>
 
 		<div class="space-y-2 rounded-xl bg-ocean-500/10 p-4">

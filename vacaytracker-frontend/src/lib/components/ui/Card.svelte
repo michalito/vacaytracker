@@ -20,10 +20,7 @@
 	};
 
 	const cardClasses = $derived(
-		clsx(
-			'bg-white/90 backdrop-blur-sm rounded-xl shadow-md border border-white/40',
-			className
-		)
+		clsx('bg-white/90 backdrop-blur-sm rounded-xl shadow-md border border-white/40', className)
 	);
 
 	const contentClasses = $derived(paddingStyles[padding]);

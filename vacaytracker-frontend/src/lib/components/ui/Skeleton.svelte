@@ -9,13 +9,7 @@
 		count?: number;
 	}
 
-	let {
-		variant = 'text',
-		width,
-		height,
-		class: className = '',
-		count = 1
-	}: Props = $props();
+	let { variant = 'text', width, height, class: className = '', count = 1 }: Props = $props();
 
 	// Use shimmer effect for modern look
 	const baseStyles = 'skeleton-shimmer rounded';
@@ -49,7 +43,9 @@
 {#each Array(count) as _, i (i)}
 	<div
 		class={clsx(baseStyles, variantStyles[variant], className)}
-		style={Object.entries(getStyles(i)).map(([k, v]) => `${k}: ${v}`).join('; ')}
+		style={Object.entries(getStyles(i))
+			.map(([k, v]) => `${k}: ${v}`)
+			.join('; ')}
 		role="status"
 		aria-label="Loading"
 	></div>

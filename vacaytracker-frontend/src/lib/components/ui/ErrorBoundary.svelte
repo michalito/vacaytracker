@@ -45,9 +45,7 @@
 						<AlertTriangle class="w-8 h-8 text-coral-500" />
 					</div>
 
-					<h3 class="text-lg font-semibold text-ocean-800 mb-2">
-						Something went wrong
-					</h3>
+					<h3 class="text-lg font-semibold text-ocean-800 mb-2">Something went wrong</h3>
 
 					<p class="text-sm text-ocean-600 mb-6 max-w-sm">
 						{error.message || 'An unexpected error occurred. Please try again.'}

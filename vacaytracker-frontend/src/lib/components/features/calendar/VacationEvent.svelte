@@ -48,7 +48,8 @@
 				{formatDateRangeShort(vacation.startDate, vacation.endDate)}
 			</div>
 			<div class="text-ocean-300 text-xs">
-				{vacation.totalDays} {daysLabel}
+				{vacation.totalDays}
+				{daysLabel}
 			</div>
 		</div>
 	{/snippet}

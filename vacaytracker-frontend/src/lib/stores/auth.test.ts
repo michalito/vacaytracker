@@ -120,9 +120,7 @@ describe('auth store', () => {
 			const loginError = new Error('Invalid credentials');
 			vi.mocked(authApi.login).mockRejectedValue(loginError);
 
-			await expect(auth.login('bad@example.com', 'wrong')).rejects.toThrow(
-				'Invalid credentials'
-			);
+			await expect(auth.login('bad@example.com', 'wrong')).rejects.toThrow('Invalid credentials');
 
 			expect(auth.error).toBe('Invalid credentials');
 			expect(auth.user).toBeNull();

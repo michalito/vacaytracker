@@ -14,9 +14,7 @@ export const calendarApi = {
 
 	// Fetch team vacations for multiple months and merge results
 	getMonths: async (months: MonthKey[]): Promise<TeamVacation[]> => {
-		const responses = await Promise.all(
-			months.map((m) => vacationApi.team(m.month, m.year))
-		);
+		const responses = await Promise.all(months.map((m) => vacationApi.team(m.month, m.year)));
 
 		// Merge and deduplicate by vacation id
 		const vacationMap = new Map<string, TeamVacation>();

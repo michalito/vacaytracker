@@ -77,9 +77,7 @@
 						onclick={handleSelectAll}
 						class={clsx(
 							'flex-1 px-3 py-1.5 text-sm font-medium rounded-md transition-all duration-200 cursor-pointer',
-							showAll
-								? 'bg-white text-ocean-700 shadow-sm'
-								: 'text-ocean-500 hover:text-ocean-700'
+							showAll ? 'bg-white text-ocean-700 shadow-sm' : 'text-ocean-500 hover:text-ocean-700'
 						)}
 					>
 						All
@@ -110,10 +108,7 @@
 									isSelected ? 'bg-ocean-50' : 'hover:bg-sand-50 opacity-60'
 								)}
 							>
-								<Checkbox
-									checked={isSelected}
-									onchange={() => handleToggleUser(user.id)}
-								/>
+								<Checkbox checked={isSelected} onchange={() => handleToggleUser(user.id)} />
 								<span class={clsx('w-3 h-3 rounded-full flex-shrink-0', color.background)}></span>
 								<span class="text-sm text-ocean-700 truncate">{user.name}</span>
 							</label>

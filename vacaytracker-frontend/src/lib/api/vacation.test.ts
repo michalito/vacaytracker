@@ -69,9 +69,7 @@ describe('vacationApi', () => {
 
 			await vacationApi.list({ status: 'approved', year: 2025 });
 
-			expect(mockRequest).toHaveBeenCalledWith(
-				'/vacation/requests?status=approved&year=2025'
-			);
+			expect(mockRequest).toHaveBeenCalledWith('/vacation/requests?status=approved&year=2025');
 		});
 	});
 

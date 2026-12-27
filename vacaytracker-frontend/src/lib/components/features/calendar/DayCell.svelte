@@ -17,13 +17,7 @@
 		class?: string;
 	}
 
-	let {
-		day,
-		vacations,
-		variant = 'month',
-		maxEvents = 3,
-		class: className = ''
-	}: Props = $props();
+	let { day, vacations, variant = 'month', maxEvents = 3, class: className = '' }: Props = $props();
 
 	const visibleVacations = $derived(vacations.slice(0, maxEvents));
 	const hiddenCount = $derived(Math.max(0, vacations.length - maxEvents));
@@ -95,7 +89,9 @@
 								{#each hiddenVacations as vacation (vacation.id)}
 									{const color = $derived(getUserColor(vacation.userId))}
 									<div class="px-3 py-2 flex items-start gap-2 hover:bg-ocean-50 transition-colors">
-										<span class={clsx('w-2 h-2 rounded-full mt-1.5 flex-shrink-0', color.background)}></span>
+										<span
+											class={clsx('w-2 h-2 rounded-full mt-1.5 flex-shrink-0', color.background)}
+										></span>
 										<div class="min-w-0 flex-1">
 											<div class="text-sm font-medium text-ocean-800 truncate">
 												{vacation.userName}

@@ -222,8 +222,7 @@
 					aria-describedby="rejection-reason-hint"
 					class="w-full resize-none rounded-lg border-2 border-ocean-500/40 bg-white px-4 py-2.5 text-ocean-900
 						placeholder-ocean-500/50 transition-all duration-200 hover:border-ocean-500
-						focus:border-ocean-500 focus:outline-none focus:ring-2 focus:ring-ocean-500/30"
-				></textarea>
+						focus:border-ocean-500 focus:outline-none focus:ring-2 focus:ring-ocean-500/30"></textarea>
 				<p id="rejection-reason-hint" class="mt-1.5 text-xs text-ocean-400">
 					This message will be included in the notification email.
 				</p>

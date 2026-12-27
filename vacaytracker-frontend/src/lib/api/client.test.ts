@@ -1,10 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { request, setAuthToken, clearAuthToken, ApiException } from './client';
 
-function mockFetchResponse(
-	body: unknown,
-	init: { ok?: boolean; status?: number } = {}
-): Response {
+function mockFetchResponse(body: unknown, init: { ok?: boolean; status?: number } = {}): Response {
 	const { ok = true, status = 200 } = init;
 	return {
 		ok,
@@ -113,9 +110,7 @@ describe('client', () => {
 
 		it('throws ApiException with UNKNOWN_ERROR when error response has non-JSON body', async () => {
 			const response = mockFetchResponse(null, { ok: false, status: 500 });
-			(response.json as ReturnType<typeof vi.fn>).mockRejectedValue(
-				new Error('Invalid JSON')
-			);
+			(response.json as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Invalid JSON'));
 			vi.mocked(globalThis.fetch).mockResolvedValue(response);
 
 			try {

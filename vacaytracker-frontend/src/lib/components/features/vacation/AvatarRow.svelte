@@ -38,12 +38,7 @@
 				class="stacked-avatar-wrapper rounded-full"
 				style="z-index: {zIndex}; margin-left: {index === 0 ? '0' : '-12px'};"
 			>
-				<VacationAvatarItem
-					{vacation}
-					showStatusIndicator={false}
-					showEndDate={false}
-					size="md"
-				/>
+				<VacationAvatarItem {vacation} showStatusIndicator={false} showEndDate={false} size="md" />
 			</div>
 		{:else}
 			<div>
@@ -87,7 +82,9 @@
 						</div>
 						<div class="max-h-48 overflow-y-auto">
 							{#each hiddenVacations as vacation (vacation.id)}
-								<div class="px-3 py-2 flex items-center gap-2 hover:bg-ocean-50/50 transition-colors">
+								<div
+									class="px-3 py-2 flex items-center gap-2 hover:bg-ocean-50/50 transition-colors"
+								>
 									<Avatar name={vacation.userName} size="sm" />
 									<div class="min-w-0 flex-1">
 										<p class="text-sm font-medium text-ocean-800 truncate">{vacation.userName}</p>

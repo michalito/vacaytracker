@@ -3,14 +3,7 @@
 	import type { Snippet } from 'svelte';
 
 	interface Props {
-		variant?:
-			| 'default'
-			| 'success'
-			| 'warning'
-			| 'error'
-			| 'info'
-			| 'ocean'
-			| 'coral';
+		variant?: 'default' | 'success' | 'warning' | 'error' | 'info' | 'ocean' | 'coral';
 		size?: 'sm' | 'md';
 		class?: string;
 		children: Snippet;
