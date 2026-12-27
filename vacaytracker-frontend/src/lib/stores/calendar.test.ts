@@ -297,6 +297,28 @@ describe('calendar store', () => {
 			expect(calendarApi.getMonth).toHaveBeenLastCalledWith(7, 2025);
 		});
 
+		it('forgets a deleted user in every month and in the filter', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const bobs = mockVacation({ id: 'v2', userId: 'u2', userName: 'Bob' });
+			vi.mocked(calendarApi.getMonth).mockImplementation(async (month, year) => ({
+				vacations: month === 7 ? [mockVacation(), bobs] : [bobs],
+				month,
+				year
+			}));
+			calendar.goToNext();
+			await calendar.ensureDataForCurrentView(); // July
+			await calendar.fetchCurrentMonth(); // June
+			calendar.setSelectedUsers(['u1', 'u2']);
+			vi.mocked(calendarApi.getMonth).mockRejectedValue(new Error('offline'));
+
+			await calendar.removeUser('u1');
+
+			expect(calendar.availableUsers).toEqual([{ id: 'u2', name: 'Bob' }]);
+			expect([...calendar.selectedUserIds]).toEqual(['u2']);
+			expect(calendar.filteredVacations).toEqual([bobs]);
+			expect(calendar.currentMonthError).toBe('offline'); // it was refreshed as well
+		});
+
 		it('refresh keeps the current data when the server cannot be reached', async () => {
 			vi.spyOn(console, 'error').mockImplementation(() => {});
 			vi.mocked(calendarApi.getMonth).mockResolvedValue({

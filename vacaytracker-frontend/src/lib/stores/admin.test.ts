@@ -86,6 +86,7 @@ function usersAnswer(...users: User[]): UserListResponse {
 describe('admin store', () => {
 	let admin: (typeof import('#lib/stores/admin.svelte.js'))['admin'];
 	let auth: (typeof import('#lib/stores/auth.svelte.js'))['auth'];
+	let calendar: (typeof import('#lib/stores/calendar.svelte.js'))['calendar'];
 	let vacation: (typeof import('#lib/stores/vacation.svelte.js'))['vacation'];
 	let adminApi: (typeof import('#lib/api/admin.js'))['adminApi'];
 	let authApi: (typeof import('#lib/api/auth.js'))['authApi'];
@@ -122,6 +123,7 @@ describe('admin store', () => {
 
 		({ admin } = await import('#lib/stores/admin.svelte.js'));
 		({ auth } = await import('#lib/stores/auth.svelte.js'));
+		({ calendar } = await import('#lib/stores/calendar.svelte.js'));
 		({ vacation } = await import('#lib/stores/vacation.svelte.js'));
 		({ adminApi } = await import('#lib/api/admin.js'));
 		({ authApi } = await import('#lib/api/auth.js'));
@@ -507,12 +509,14 @@ describe('admin store', () => {
 			await admin.fetchPendingRequests();
 			vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
 			vi.mocked(adminApi.deleteUser).mockResolvedValue(undefined);
+			calendar.setSelectedUsers(['1', '2']);
 
 			await admin.deleteUser('1');
 			await settle();
 
 			expect(admin.pendingRequests).toEqual([]);
 			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1);
+			expect([...calendar.selectedUserIds]).toEqual(['2']);
 		});
 
 		it('deleteUser reloads the list when the user is already gone', async () => {

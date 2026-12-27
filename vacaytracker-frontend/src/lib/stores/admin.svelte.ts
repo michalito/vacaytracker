@@ -237,18 +237,22 @@ function createAdminStore() {
 	}
 
 	// The user's requests are deleted with them
-	async function refreshAfterDelete(): Promise<void> {
-		await Promise.all([refreshUsers(), fetchPendingRequests({ force: true }), calendar.refresh()]);
+	async function refreshAfterDelete(id: string): Promise<void> {
+		await Promise.all([
+			refreshUsers(),
+			fetchPendingRequests({ force: true }),
+			calendar.removeUser(id)
+		]);
 	}
 
 	async function deleteUser(id: string) {
 		try {
 			await adminApi.deleteUser(id);
 			replaceUser(id, null);
-			refreshAfterDelete();
+			refreshAfterDelete(id);
 		} catch (e) {
 			// Probably deleted by someone else
-			if (isStateConflict(e)) await refreshAfterDelete();
+			if (isStateConflict(e)) await refreshAfterDelete(id);
 			throw e;
 		}
 	}

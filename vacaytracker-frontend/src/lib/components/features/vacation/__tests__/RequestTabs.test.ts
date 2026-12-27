@@ -103,6 +103,15 @@ describe('RequestTabs', () => {
 		});
 	});
 
+	it('shows as many requests as it counts, so that each can be cancelled', () => {
+		const pendingRequests = Array.from({ length: 51 }, (_, i) => makeRequest({ id: `r${i}` }));
+
+		render(RequestTabs, { props: { ...none, pendingRequests } });
+
+		expect(screen.getByRole('tab', { name: 'Pending 51' })).toBeInTheDocument();
+		expect(screen.getAllByRole('button', { name: 'Cancel Request' })).toHaveLength(51);
+	});
+
 	it.each([
 		['2026-06-08', 'Happening now'],
 		['2026-06-10', 'Starts today'],

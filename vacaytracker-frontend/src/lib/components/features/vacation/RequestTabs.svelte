@@ -33,11 +33,6 @@
 	const { pendingRequests, upcomingRequests, pastRequests, onRequestVacation }: Props = $props();
 
 	// ===================
-	// Constants
-	// ===================
-	const MAX_REQUESTS_PER_TAB = 50;
-
-	// ===================
 	// Tab Types
 	// ===================
 	type TabId = 'pending' | 'upcoming' | 'past';
@@ -100,7 +95,7 @@
 			label: 'Pending',
 			icon: Clock,
 			count: pendingRequests.length,
-			requests: pendingRequests.slice(0, MAX_REQUESTS_PER_TAB),
+			requests: pendingRequests,
 			variant: 'pending'
 		},
 		{
@@ -108,7 +103,7 @@
 			label: 'Upcoming',
 			icon: CalendarCheck,
 			count: upcomingRequests.length,
-			requests: upcomingRequests.slice(0, MAX_REQUESTS_PER_TAB),
+			requests: upcomingRequests,
 			variant: 'upcoming'
 		},
 		{
@@ -116,7 +111,7 @@
 			label: 'Past',
 			icon: History,
 			count: pastRequests.length,
-			requests: filteredPastRequests.slice(0, MAX_REQUESTS_PER_TAB),
+			requests: filteredPastRequests,
 			variant: 'past'
 		}
 	]);

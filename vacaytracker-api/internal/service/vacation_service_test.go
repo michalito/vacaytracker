@@ -12,6 +12,7 @@ import (
 
 	"vacaytracker-api/internal/domain"
 	"vacaytracker-api/internal/dto"
+	"vacaytracker-api/internal/repository"
 	"vacaytracker-api/internal/repository/sqlite"
 	"vacaytracker-api/internal/testutil"
 )
@@ -495,6 +496,17 @@ func TestVacationRace_DoubleSubmitCreatesOneRequest(t *testing.T) {
 // Lists and unexpected errors
 // ============================================
 
+// countingTransactor counts the transactions that run on the real one
+type countingTransactor struct {
+	repository.Transactor
+	count int
+}
+
+func (c *countingTransactor) WithinTx(ctx context.Context, fn func(tx repository.Repositories) error) error {
+	c.count++
+	return c.Transactor.WithinTx(ctx, fn)
+}
+
 // Reading the requests and the balance apart could show an approved vacation next to a balance
 // that still contains its days
 func TestVacationListByUser_ReadsRequestsAndBalanceInOneTransaction(t *testing.T) {
@@ -502,7 +514,8 @@ func TestVacationListByUser_ReadsRequestsAndBalanceInOneTransaction(t *testing.T
 	f.addRequest(t, "req", 4, domain.StatusPending)
 	require.NoError(t, f.approval("req")())
 	// Without a repository of its own, the service can only read through the transaction
-	service := NewVacationService(nil, f.db)
+	transactor := &countingTransactor{Transactor: f.db}
+	service := NewVacationService(nil, transactor)
 
 	requests, balance, err := service.ListByUser(context.Background(), "emp", nil, nil)
 
@@ -510,6 +523,7 @@ func TestVacationListByUser_ReadsRequestsAndBalanceInOneTransaction(t *testing.T
 	require.Len(t, requests, 1)
 	assert.Equal(t, domain.StatusApproved, requests[0].Status)
 	assert.Equal(t, 6, balance)
+	assert.Equal(t, 1, transactor.count)
 
 	_, _, err = service.ListByUser(context.Background(), "nope", nil, nil)
 	assertAppError(t, err, dto.ErrUserNotFound)

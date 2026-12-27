@@ -223,6 +223,18 @@ function createCalendarStore() {
 		await fetchCurrentMonth();
 	}
 
+	// Call when a user was deleted, and their vacations with them
+	async function removeUser(userId: string): Promise<void> {
+		monthCache = new Map(
+			[...monthCache].map(([key, cached]) => [
+				key,
+				{ ...cached, vacations: cached.vacations.filter((v) => v.userId !== userId) }
+			])
+		);
+		selectedUserIds = new Set([...selectedUserIds].filter((id) => id !== userId));
+		await refresh();
+	}
+
 	return {
 		// Getters
 		get currentDate() {
@@ -275,7 +287,8 @@ function createCalendarStore() {
 		setSelectedUsers,
 		ensureDataForCurrentView,
 		fetchCurrentMonth,
-		refresh
+		refresh,
+		removeUser
 	};
 }
 
