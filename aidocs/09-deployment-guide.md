@@ -257,7 +257,7 @@ services:
       context: ./vacaytracker-api
       dockerfile: Dockerfile
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"  # only for the reverse proxy on this server
     volumes:
       - backend-data:/app/data
     environment:
@@ -272,6 +272,7 @@ services:
       - EMAIL_FROM_ADDRESS=${EMAIL_FROM_ADDRESS}
       - EMAIL_FROM_NAME=${EMAIL_FROM_NAME}
       - APP_URL=${APP_URL}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
@@ -312,6 +313,7 @@ volumes:
 | `PORT` | No | `3000` | Server port |
 | `ENV` | No | `development` | Environment (development/production) |
 | `APP_URL` | Production | `http://localhost:3000` | Public URL |
+| `TRUSTED_PROXIES` | Behind a proxy | - | Addresses or CIDR ranges of the reverse proxies in front of the API, comma-separated; see [Configure Reverse Proxy](#4-configure-reverse-proxy-nginx) |
 | `TZ` | No | UTC in Docker | Timezone of "today" when requests are checked for past dates, e.g. `Europe/Athens` |
 | **Database** |
 | `DB_PATH` | No | `./data/vacaytracker.db` | SQLite database path |
@@ -355,6 +357,8 @@ ADMIN_NAME=Captain Admin
 PORT=3000
 ENV=production
 APP_URL=https://vacaytracker.yourcompany.com
+# The reverse proxy, see "Configure Reverse Proxy"
+TRUSTED_PROXIES=172.16.0.0/12
 
 # Database
 DB_PATH=/app/data/vacaytracker.db
@@ -394,6 +398,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 - [ ] JWT_SECRET is cryptographically random
 - [ ] ADMIN_PASSWORD is secure
 - [ ] SSL/TLS certificate configured
+- [ ] TRUSTED_PROXIES names the reverse proxy, and the API's port is not public
 - [ ] Database backup strategy in place
 - [ ] Monitoring configured
 - [ ] Log aggregation configured
@@ -480,7 +485,8 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # Replaces what the client sent; $proxy_add_x_forwarded_for would keep it
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
@@ -490,6 +496,12 @@ server {
     }
 }
 ```
+
+The API limits logins and requests per client address. Behind a proxy it only sees the proxy's address, so tell it which proxy may name the client in `X-Forwarded-For`:
+
+- Set `TRUSTED_PROXIES` to the address the API sees the proxy under. For a proxy on the Docker host that is the gateway of the Docker network; `172.16.0.0/12` covers the networks Docker usually creates. As long as the variable is missing, the API's access log shows this address for every request.
+- Without it the header is ignored and all users share one limit: five logins per minute for the whole company.
+- The proxy must replace the header, as above, and the API must not be reachable past the proxy. Otherwise a client can make up a new address for every login attempt.
 
 #### 5. SSL Certificate (Let's Encrypt)
 

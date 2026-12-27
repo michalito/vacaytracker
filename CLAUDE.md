@@ -233,6 +233,7 @@ Email (optional):
 
 Server:
 - `PORT` (default: 3000), `ENV`, `APP_URL`
+- `TRUSTED_PROXIES` (default: none) — comma-separated addresses or CIDR ranges of the reverse proxies whose `X-Forwarded-For` is believed. The rate limits and logs identify clients by it (`c.ClientIP()`)
 - `TZ` (default: UTC in Docker) — decides which day is "today" when a request is checked for past dates
 
 Database:

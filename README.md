@@ -119,6 +119,7 @@ docker compose ps
 | `ADMIN_PASSWORD` | Yes | - | Initial admin password |
 | `ADMIN_EMAIL` | No | `admin@company.com` | Admin email address |
 | `ADMIN_NAME` | No | `Captain Admin` | Admin display name |
+| `TRUSTED_PROXIES` | Behind a proxy | - | Addresses or CIDR ranges of the reverse proxies in front of the API, comma-separated |
 | `RESEND_API_KEY` | No | - | Resend API key for emails |
 | `EMAIL_FROM_ADDRESS` | No | - | Sender email (verified in Resend) |
 | `EMAIL_FROM_NAME` | No | `VacayTracker` | Sender display name |

@@ -312,15 +312,11 @@ func CORS(allowOrigin string) gin.HandlerFunc {
 
 ### Rate Limiting (Production)
 
-```go
-// Implement for production
-// Consider: golang.org/x/time/rate or gin-contrib/limiter
+Per client address (`internal/middleware/ratelimit.go`):
+- Login: 5 attempts per minute
+- API: 100 requests per minute
 
-// Per-IP limits
-// - Login: 5 attempts per minute
-// - API: 100 requests per minute
-// - Admin actions: 30 per minute
-```
+The address is that of the connection. `X-Forwarded-For` only counts if it comes from a proxy in `TRUSTED_PROXIES`, because anyone can send that header (see the reverse proxy section of `09-deployment-guide.md`).
 
 ### Security Headers
 
@@ -431,6 +427,7 @@ dsn := fmt.Sprintf("%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)", dbPa
 | `JWT_SECRET` | Yes | High - must be random, 32+ chars |
 | `ADMIN_PASSWORD` | Yes | High - initial admin password |
 | `RESEND_API_KEY` | No | Medium - email service key |
+| `TRUSTED_PROXIES` | Behind a proxy | Medium - who may name the client address for the rate limits |
 | `DB_PATH` | No | Low - file path |
 | `PORT` | No | Low - server port |
 

@@ -81,6 +81,14 @@ func main() {
 	// Create Gin router
 	router := gin.New()
 
+	// Decides which address the rate limits and the logs use for a client
+	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		log.Fatalf("Invalid TRUSTED_PROXIES: %v", err)
+	}
+	if cfg.IsProduction() && len(cfg.TrustedProxies) == 0 {
+		log.Println("TRUSTED_PROXIES is not set: behind a reverse proxy, all users share one rate limit")
+	}
+
 	// Add global middleware
 	router.Use(gin.Logger())
 	router.Use(gin.Recovery())
