@@ -956,7 +956,7 @@ Content-Type: application/json
 | `expectedBalance` | number | No | The balance the new one is based on |
 
 **Business Rules:**
-- The balance is set to an absolute value, which takes back every approval since the caller read it. Send the balance that was read as `expectedBalance` to have the update refused in that case. Without it the balance is replaced whatever it is
+- The balance is set to an absolute value, which takes back every approval since the caller read it. Send the balance that was read as `expectedBalance` to have the update refused if the current balance is a different one. Without it the balance is replaced whatever it is
 
 **Response (200 OK):** the updated user, as in `GET /api/admin/users/:id`
 
