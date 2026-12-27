@@ -8,17 +8,21 @@
 	type Theme = 'healthy' | 'warning' | 'critical';
 
 	interface Props {
-		total: number; // Total yearly allowance from admin settings
+		/** Days the user can still request: their balance on the server */
+		available: number;
+		/** Days of this year's vacations that have started */
 		used: number;
+		/** Days of approved vacations that have not started */
 		upcoming: number;
 		nextVacation?: VacationRequest | null;
 	}
 
-	let { total, used, upcoming, nextVacation = null }: Props = $props();
+	let { available, used, upcoming, nextVacation = null }: Props = $props();
 
-	// Calculate available days: total - used - upcoming
-	const available = $derived(Math.max(0, total - used - upcoming));
-	const percentage = $derived(total > 0 ? Math.round((available / total) * 100) : 0);
+	// There is no yearly total: the balance is a running count that admins can correct or reset.
+	// The ring compares the three numbers with each other.
+	const total = $derived(Math.max(0, available) + used + upcoming);
+	const percentage = $derived(total > 0 ? Math.round((Math.max(0, available) / total) * 100) : 0);
 
 	// Determine theme based on available percentage (spa/resort traffic light)
 	const theme = $derived<Theme>(
@@ -27,7 +31,7 @@
 
 	// Ring segments: [available, upcoming, used] - clockwise from 12 o'clock, matches legend order
 	const segments = $derived([
-		{ value: available, label: 'Available' },
+		{ value: Math.max(0, available), label: 'Available' },
 		{ value: upcoming, label: 'Upcoming' },
 		{ value: used, label: 'Used' }
 	]);
@@ -58,7 +62,9 @@
 
 	// Days until next vacation. Dates are parsed as local days: `new Date('YYYY-MM-DD')` is UTC
 	// midnight, which made the count one too high east of UTC.
-	const daysUntilVacation = $derived(nextVacation ? getDaysUntilStart(nextVacation.startDate) : null);
+	const daysUntilVacation = $derived(
+		nextVacation ? getDaysUntilStart(nextVacation.startDate) : null
+	);
 
 	// Format date range for display (e.g., "Dec 23-27")
 	const formattedDateRange = $derived.by(() => {
@@ -87,7 +93,7 @@
 
 	// Dynamic message based on balance (when no upcoming vacation)
 	const balanceMessage = $derived.by(() => {
-		if (available === 0) return 'All adventured out this year!';
+		if (available <= 0) return 'All adventured out this year!';
 		if (percentage > 60) return 'Plenty of beach days ahead!';
 		if (percentage > 30) return 'Still time for an adventure';
 		return "Don't let these days slip away!";
@@ -102,7 +108,7 @@
 	<div class="flex items-center justify-between mb-6">
 		<h2 class="text-lg font-semibold text-ocean-700">Your Vacation Balance</h2>
 		<Tooltip
-			content="Your vacation balance shows how many days you have available this year. Days reset annually."
+			content="The days you can still request. Approved vacations are already deducted, pending requests are not."
 			placement="left"
 		>
 			{#snippet child({ props })}
@@ -128,7 +134,7 @@
 				size={140}
 				strokeWidth={12}
 				centerLabel={String(available)}
-				centerSubLabel="of {total}"
+				centerSubLabel={available === 1 ? 'day left' : 'days left'}
 			/>
 		</div>
 
@@ -139,7 +145,9 @@
 				<div class="w-3 h-3 rounded-full {legendColors.available}"></div>
 				<div class="flex items-center gap-2">
 					<Palmtree class="w-4 h-4 {iconColors.available}" />
-					<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right">{available}</span>
+					<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right"
+						>{available}</span
+					>
 					<span class="text-ocean-500 text-sm">days available</span>
 				</div>
 			</div>
@@ -150,7 +158,9 @@
 					<div class="w-3 h-3 rounded-full {legendColors.upcoming}"></div>
 					<div class="flex items-center gap-2">
 						<Plane class="w-4 h-4 {iconColors.upcoming}" />
-						<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right">{upcoming}</span>
+						<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right"
+							>{upcoming}</span
+						>
 						<span class="text-ocean-500 text-sm">days upcoming</span>
 					</div>
 				</div>
@@ -162,8 +172,10 @@
 					<div class="w-3 h-3 rounded-full {legendColors.used}"></div>
 					<div class="flex items-center gap-2">
 						<CheckCircle class="w-4 h-4 {iconColors.used}" />
-						<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right">{used}</span>
-						<span class="text-ocean-500 text-sm">days used</span>
+						<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right"
+							>{used}</span
+						>
+						<span class="text-ocean-500 text-sm">days used this year</span>
 					</div>
 				</div>
 			{/if}
@@ -177,7 +189,9 @@
 				<div class="p-1.5 rounded-lg bg-caribbean-400/15">
 					<Umbrella class="w-4 h-4 text-caribbean-500" />
 				</div>
-				<span class="font-medium text-ocean-700">Next escape: {formattedDateRange}</span>
+				<span class="font-medium text-ocean-700">
+					{daysUntilVacation !== null && daysUntilVacation <= 0 ? 'Current' : 'Next'} escape: {formattedDateRange}
+				</span>
 				{#if daysUntilVacation !== null && daysUntilVacation > 0}
 					<span class="text-sm text-ocean-400">({daysUntilVacation} days)</span>
 				{/if}

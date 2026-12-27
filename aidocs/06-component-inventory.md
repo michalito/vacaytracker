@@ -156,9 +156,9 @@
 |-------|------|-------|---------|---------|
 | **auth** | `src/lib/stores/auth.svelte.ts` | user, isLoading, error | isAuthenticated, isAdmin, isEmployee | initialize, login, logout, updateUser |
 | **toast** | `src/lib/stores/toast.svelte.ts` | toasts | - | add, dismiss, dismissAll, success, error, warning, info |
-| **vacation** | `src/lib/stores/vacation.svelte.ts` | requests, isLoading, error | pendingRequests, approvedRequests, rejectedRequests | fetchRequests, createRequest, cancelRequest, updateRequest |
-| **admin** | `src/lib/stores/admin.svelte.ts` | users, settings, isLoading | - | fetchUsers, fetchSettings, updateSettings |
-| **calendar** | `src/lib/stores/calendar.svelte.ts` | vacations, currentDate, view, cache | currentMonth, currentYear | fetchVacations, navigate, setView |
+| **vacation** | `src/lib/stores/vacation.svelte.ts` | requests, isLoading, error | pendingRequests, upcomingRequests, pastRequests, usedDays, upcomingDays | fetchRequests, createRequest, cancelRequest |
+| **admin** | `src/lib/stores/admin.svelte.ts` | users, pagination, pendingRequests, settings, newsletterPreview, isLoading, isSendingNewsletter, error | - | fetchUsers, createUser, updateUser, deleteUser, updateBalance, resetAllBalances, fetchPendingRequests, reviewRequest, fetchSettings, updateSettings, fetchNewsletterPreview, sendNewsletter |
+| **calendar** | `src/lib/stores/calendar.svelte.ts` | currentDate, viewType, showAll, selectedUserIds, isLoading, error | currentMonth, currentYear, filteredVacations, currentMonthVacations, availableUsers | ensureDataForCurrentView, fetchCurrentMonth, refresh, goToToday, goToPrevious, goToNext, goToDate, setViewType, setShowAll, toggleUserFilter, clearFilters, selectNone, setSelectedUsers |
 
 ### API Modules
 

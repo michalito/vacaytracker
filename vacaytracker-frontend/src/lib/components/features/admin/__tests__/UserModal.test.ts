@@ -129,12 +129,34 @@ describe('UserModal', () => {
 
 		expect(admin.updateUser).toHaveBeenCalledWith(
 			'u1',
-			expect.objectContaining({
-				name: 'Alice Brown',
-				email: 'alice@example.com',
-				vacationBalance: 20
-			})
+			expect.objectContaining({ name: 'Alice Brown', email: 'alice@example.com' })
 		);
 		await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+	});
+
+	// An approval may have deducted days since the form was opened
+	it('does not send a balance the admin left alone', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: alice } });
+
+		await user.type(await nameInput(), ' Jr');
+		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		const [, changes] = vi.mocked(admin.updateUser).mock.lastCall!;
+		expect(changes.vacationBalance).toBeUndefined();
+	});
+
+	it('sends a balance the admin changed', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: alice } });
+
+		await user.clear(await balanceInput());
+		await user.type(await balanceInput(), '0');
+		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		expect(admin.updateUser).toHaveBeenCalledWith(
+			'u1',
+			expect.objectContaining({ vacationBalance: 0 })
+		);
 	});
 });

@@ -69,8 +69,8 @@ type VacationRepository interface {
 	ListTeam(ctx context.Context, month, year int) ([]*domain.TeamVacation, error)
 	// Review records the decision on a pending request, or returns ErrNotPending
 	Review(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error
-	// DeletePending deletes a pending request, or returns ErrNotPending. Reviewed requests
-	// are never deleted: their days have already been deducted.
+	// DeletePending deletes a pending request, or returns ErrNotPending. A review is final:
+	// deleting an approved request would lose the days it deducted.
 	DeletePending(ctx context.Context, id string) error
 	// HasOverlap checks if a user has a request with one of the statuses that shares at least
 	// one day with the given range

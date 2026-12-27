@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { vacation } from '#lib/stores/vacation.svelte.js';
 	import { calendar } from '#lib/stores/calendar.svelte.js';
 	import { settingsApi, type PublicSettings } from '#lib/api/settings.js';
+	import { toast } from '#lib/stores/toast.svelte.js';
 	import AdminSection from '#lib/components/features/dashboard/AdminSection.svelte';
 	import EmployeeSection from '#lib/components/features/dashboard/EmployeeSection.svelte';
 	import RequestModal from '#lib/components/features/vacation/RequestModal.svelte';
@@ -13,42 +15,38 @@
 	let isRequestModalOpen = $state(false);
 	let isLoadingTeam = $state(true);
 	let isLoadingAdmin = $state(true);
-	let hasMounted = $state(false);
 	let publicSettings = $state<PublicSettings | null>(null);
 
-	$effect(() => {
-		if (hasMounted) return;
-		hasMounted = true;
-		loadData();
+	onMount(() => {
+		vacation.fetchRequests();
+		loadSettings();
+		loadTeam();
+		if (auth.isAdmin) loadAdmin();
 	});
 
-	async function loadData() {
-		// Load employee data (with caching)
-		vacation.fetchRequests();
-
-		// Fetch public settings for balance display and the request form's weekend policy
+	// The request form previews business days with the company's weekend policy
+	async function loadSettings() {
 		try {
 			publicSettings = await settingsApi.getPublic();
 		} catch (e) {
 			console.error('Failed to fetch settings:', e);
 		}
+	}
 
-		// Use shared calendar store for team vacations (with caching)
-		isLoadingTeam = true;
-		await calendar.fetchCurrentMonth();
-		isLoadingTeam = false;
-
-		// Load admin data if user is admin (with caching)
-		if (auth.isAdmin) {
-			isLoadingAdmin = true;
-			await Promise.all([admin.fetchPendingRequests(), admin.fetchUsers({ limit: 1 })]);
-			isLoadingAdmin = false;
+	async function loadTeam() {
+		try {
+			await calendar.fetchCurrentMonth();
+		} catch (e) {
+			toast.error('Failed to load team vacations', e instanceof Error ? e.message : undefined);
+		} finally {
+			isLoadingTeam = false;
 		}
 	}
 
-	async function handleUpdate() {
-		// Only refresh pending requests after approve/reject (targeted update)
-		await admin.fetchPendingRequests({ force: true });
+	async function loadAdmin() {
+		await Promise.all([admin.fetchPendingRequests(), admin.fetchUsers({ limit: 1 })]);
+		isLoadingAdmin = false;
+		if (admin.error) toast.error('Failed to load the admin overview', admin.error);
 	}
 </script>
 
@@ -73,18 +71,13 @@
 
 	<!-- Admin Section (only for admins) -->
 	{#if auth.isAdmin}
-		<AdminSection
-			isLoading={isLoadingAdmin}
-			onUpdate={handleUpdate}
-			teamVacations={calendar.currentMonthVacations}
-		/>
+		<AdminSection isLoading={isLoadingAdmin} teamVacations={calendar.currentMonthVacations} />
 	{/if}
 
 	<!-- Employee Section (for everyone) -->
 	<EmployeeSection
 		teamVacations={calendar.currentMonthVacations}
 		{isLoadingTeam}
-		defaultVacationDays={publicSettings?.defaultVacationDays ?? 25}
 		onRequestVacation={() => (isRequestModalOpen = true)}
 	/>
 </div>

@@ -1,7 +1,5 @@
 <script lang="ts">
 	import type { VacationRequest } from '#lib/types/index.js';
-	import { vacation } from '#lib/stores/vacation.svelte.js';
-	import { toast } from '#lib/stores/toast.svelte.js';
 	import { formatDateMedium, getDaysUntilStart } from '#lib/utils/date.js';
 	import StatusBadge from '#lib/components/ui/StatusBadge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -18,14 +16,11 @@
 	interface Props {
 		request: VacationRequest;
 		variant: CardVariant;
+		/** Asks to cancel the request; only offered while it is pending. */
+		onCancel?: () => void;
 	}
 
-	const { request, variant }: Props = $props();
-
-	// ===================
-	// State
-	// ===================
-	let isCancelling = $state(false);
+	const { request, variant, onCancel }: Props = $props();
 
 	// ===================
 	// Styling Configuration
@@ -62,7 +57,7 @@
 		if (variant !== 'upcoming') return null;
 
 		const days = getDaysUntilStart(request.startDate);
-		if (days < 0) return null;
+		if (days < 0) return 'Happening now';
 		if (days === 0) return 'Starts today';
 		if (days === 1) return 'Starts tomorrow';
 		if (days <= 7) return `in ${days} days`;
@@ -83,27 +78,12 @@
 	});
 
 	const dotColor = $derived(isRejected ? 'bg-red-200' : isPast ? 'bg-sand-300' : 'bg-ocean-400');
-
-	// ===================
-	// Event Handlers
-	// ===================
-	async function handleCancel() {
-		if (!confirm('Are you sure you want to cancel this request?')) return;
-
-		isCancelling = true;
-		try {
-			await vacation.cancelRequest(request.id);
-			toast.success('Request cancelled');
-		} catch (error) {
-			toast.error(error instanceof Error ? error.message : 'Failed to cancel');
-		} finally {
-			isCancelling = false;
-		}
-	}
 </script>
 
 <article
-	class="relative rounded-xl border-l-4 {BORDER_COLORS[variant]} {CARD_BACKGROUNDS[variant]} p-4 shadow-sm transition-all duration-200 hover:shadow-md hover:-translate-y-0.5"
+	class="relative rounded-xl border-l-4 {BORDER_COLORS[variant]} {CARD_BACKGROUNDS[
+		variant
+	]} p-4 shadow-sm transition-all duration-200 hover:shadow-md hover:-translate-y-0.5"
 	class:opacity-75={isPast}
 >
 	<!-- Header: Date range and status -->
@@ -164,15 +144,9 @@
 	{/if}
 
 	<!-- Actions -->
-	{#if isPending}
+	{#if isPending && onCancel}
 		<footer class="mt-4 flex justify-end">
-			<Button
-				variant="ghost"
-				size="sm"
-				onclick={handleCancel}
-				loading={isCancelling}
-				class="text-error hover:bg-red-50"
-			>
+			<Button variant="ghost" size="sm" onclick={onCancel} class="text-error hover:bg-red-50">
 				<Trash2 class="w-4 h-4 mr-1.5" />
 				Cancel Request
 			</Button>

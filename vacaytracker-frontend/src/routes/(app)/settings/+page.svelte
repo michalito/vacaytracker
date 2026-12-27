@@ -1,11 +1,18 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { auth } from '#lib/stores/auth.svelte.js';
+	import { vacation } from '#lib/stores/vacation.svelte.js';
 	import { formatDateLong } from '#lib/utils/date.js';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import PasswordChange from '#lib/components/features/auth/PasswordChange.svelte';
 	import EmailPreferences from '#lib/components/features/auth/EmailPreferences.svelte';
 	import { User, Calendar, Briefcase } from 'lucide-svelte';
+
+	// Also updates the balance shown here, which may have changed since the user signed in
+	onMount(() => {
+		vacation.fetchRequests();
+	});
 </script>
 
 <svelte:head>
@@ -64,7 +71,7 @@
 		<div class="flex items-center justify-between">
 			<div>
 				<p class="text-3xl font-bold text-ocean-800">{auth.user?.vacationBalance ?? 0}</p>
-				<p class="text-sm text-ocean-500">days remaining this year</p>
+				<p class="text-sm text-ocean-500">days left</p>
 			</div>
 			<div class="p-4 bg-ocean-50 rounded-lg">
 				<Calendar class="w-8 h-8 text-ocean-500" />

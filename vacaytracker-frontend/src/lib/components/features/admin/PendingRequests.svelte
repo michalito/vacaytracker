@@ -1,20 +1,14 @@
 <script lang="ts">
 	import type { VacationRequest } from '#lib/types/index.js';
-	import { adminApi } from '#lib/api/admin.js';
+	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { formatDateShort } from '#lib/utils/date.js';
+	import { MAX_REASON_LENGTH } from '#lib/utils/limits.js';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import Modal from '#lib/components/ui/Modal.svelte';
 	import { Check, X, Clock, XCircle, CheckCircle, Calendar, Umbrella } from 'lucide-svelte';
-
-	interface Props {
-		requests: VacationRequest[];
-		onUpdate: () => void;
-	}
-
-	let { requests, onUpdate }: Props = $props();
 
 	let processingId = $state<string | null>(null);
 	let rejectionReason = $state('');
@@ -36,48 +30,45 @@
 		rejectOpen = true;
 	}
 
-	async function confirmApprove() {
-		if (!approvingRequest) return;
-
-		processingId = approvingRequest.id;
+	async function review(
+		request: VacationRequest,
+		status: 'approved' | 'rejected',
+		reason?: string
+	): Promise<void> {
+		processingId = request.id;
 		try {
-			await adminApi.reviewRequest(approvingRequest.id, 'approved');
-			toast.success('Request approved');
-			approveOpen = false;
-			onUpdate();
+			await admin.reviewRequest(request.id, status, reason);
+			toast.success(`Request ${status}`);
 		} catch (error) {
-			toast.error('Failed to approve request');
+			toast.error(
+				`Failed to ${status === 'approved' ? 'approve' : 'reject'} request`,
+				error instanceof Error ? error.message : undefined
+			);
 		} finally {
 			processingId = null;
+		}
+
+		// Stay open for another try, unless the request no longer awaits a review
+		if (!admin.pendingRequests.some((r) => r.id === request.id)) {
+			approveOpen = false;
+			rejectOpen = false;
 		}
 	}
 
-	async function confirmReject() {
-		if (!rejectingRequest) return;
+	function confirmApprove() {
+		if (approvingRequest) review(approvingRequest, 'approved');
+	}
 
-		processingId = rejectingRequest.id;
-		try {
-			await adminApi.reviewRequest(
-				rejectingRequest.id,
-				'rejected',
-				rejectionReason.trim() || undefined
-			);
-			toast.success('Request rejected');
-			rejectOpen = false;
-			onUpdate();
-		} catch (error) {
-			toast.error('Failed to reject request');
-		} finally {
-			processingId = null;
-		}
+	function confirmReject() {
+		if (rejectingRequest) review(rejectingRequest, 'rejected', rejectionReason.trim() || undefined);
 	}
 </script>
 
-{#if requests.length === 0}
+{#if admin.pendingRequests.length === 0}
 	<EmptyState icon={Clock} message="No pending requests" iconSize="lg" />
 {:else}
 	<div class="divide-y divide-sand-200">
-		{#each requests as request (request.id)}
+		{#each admin.pendingRequests as request (request.id)}
 			<div class="flex items-center justify-between py-4">
 				<div class="flex items-center gap-4">
 					<Avatar name={request.userName} size="md" />
@@ -222,6 +213,7 @@
 					id="rejection-reason"
 					bind:value={rejectionReason}
 					rows="3"
+					maxlength={MAX_REASON_LENGTH}
 					placeholder="Let the crew member know why their request was rejected..."
 					aria-describedby="rejection-reason-hint"
 					class="w-full resize-none rounded-lg border-2 border-ocean-500/40 bg-white px-4 py-2.5 text-ocean-900

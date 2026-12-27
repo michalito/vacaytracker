@@ -1,111 +1,107 @@
+import { authApi } from '#lib/api/auth.js';
+import { isStateConflict } from '#lib/api/client.js';
 import { vacationApi } from '#lib/api/vacation.js';
-import type { VacationRequest, VacationStatus } from '#lib/types/index.js';
+import { auth } from '#lib/stores/auth.svelte.js';
+import { calendar } from '#lib/stores/calendar.svelte.js';
+import type { CreateVacationForm, VacationRequest } from '#lib/types/index.js';
 import { formatDateISO } from '#lib/utils/date.js';
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
+/**
+ * The signed-in user's own requests. The days they have left are `auth.user.vacationBalance`,
+ * which every fetch updates as well: a review changes both.
+ */
 function createVacationStore() {
 	let requests = $state<VacationRequest[]>([]);
 	let isLoading = $state(false);
 	let error = $state<string | null>(null);
-	let cachedAt = $state<number | null>(null);
+	let cachedAt: number | null = null;
+	let latestFetch = 0;
+
+	// Updated by every fetch, cached or not, so a tab left open overnight moves on to the new day
+	let today = $state(formatDateISO(new Date()));
 
 	const pendingRequests = $derived(requests.filter((r) => r.status === 'pending'));
 	const approvedRequests = $derived(requests.filter((r) => r.status === 'approved'));
-	const rejectedRequests = $derived(requests.filter((r) => r.status === 'rejected'));
 
-	// Current year for filtering
-	const currentYear = new Date().getFullYear();
-
-	// Today's date for categorization (recalculated on each access)
-	const today = $derived(formatDateISO(new Date()));
-
-	// Days already used (past + ongoing approved vacations this year)
-	// A vacation is "used" if it has already started (startDate <= today)
+	// Approved vacations of this year that have started
 	const usedDays = $derived(
 		approvedRequests
-			.filter((r) => new Date(r.startDate).getFullYear() === currentYear && r.startDate <= today)
+			.filter((r) => r.startDate <= today && r.startDate.slice(0, 4) === today.slice(0, 4))
 			.reduce((sum, r) => sum + r.totalDays, 0)
 	);
 
-	// Days upcoming (future approved vacations this year)
+	// Approved vacations that have not started. Next year's count too: their days are already
+	// deducted from the balance.
 	const upcomingDays = $derived(
-		approvedRequests
-			.filter((r) => new Date(r.startDate).getFullYear() === currentYear && r.startDate > today)
-			.reduce((sum, r) => sum + r.totalDays, 0)
+		approvedRequests.filter((r) => r.startDate > today).reduce((sum, r) => sum + r.totalDays, 0)
 	);
 
-	// Total days used this year (used + upcoming) - kept for backwards compatibility
-	const totalDaysUsed = $derived(usedDays + upcomingDays);
-
-	// Upcoming: approved requests with future start dates
+	// Approved vacations that are not over, so an ongoing one comes first
 	const upcomingRequests = $derived(
 		approvedRequests
-			.filter((r) => r.startDate > today)
+			.filter((r) => r.endDate >= today)
 			.sort((a, b) => a.startDate.localeCompare(b.startDate))
 	);
 
-	// Past: completed approved requests + all rejected requests
+	// Completed vacations and all rejected requests
 	const pastRequests = $derived(
-		[
-			...approvedRequests.filter((r) => r.endDate < today),
-			...rejectedRequests
-		].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+		requests
+			.filter((r) => r.status === 'rejected' || (r.status === 'approved' && r.endDate < today))
+			.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 	);
 
-	function isCacheValid(): boolean {
-		if (!cachedAt) return false;
-		return Date.now() - cachedAt < CACHE_TTL;
-	}
+	async function fetchRequests(options?: { force?: boolean }): Promise<void> {
+		today = formatDateISO(new Date());
 
-	async function fetchRequests(
-		status?: VacationStatus,
-		year?: number,
-		options?: { force?: boolean }
-	): Promise<void> {
-		// Skip if cache is valid and not forcing refresh (only for unfiltered requests)
-		if (!options?.force && isCacheValid() && !status && !year) {
-			return;
-		}
+		if (!options?.force && cachedAt !== null && Date.now() - cachedAt < CACHE_TTL) return;
 
-		isLoading = true;
+		// Every change below starts a new fetch, so an older one that answers late is outdated
+		const thisFetch = ++latestFetch;
+
+		// Later fetches refresh in the background: the current list stays visible
+		isLoading = cachedAt === null;
 		error = null;
 
 		try {
-			const response = await vacationApi.list({ status, year });
+			const [response, user] = await Promise.all([vacationApi.list(), authApi.me()]);
+			if (thisFetch !== latestFetch) return;
 			requests = response.requests;
-			// Only update cache timestamp for unfiltered requests
-			if (!status && !year) {
-				cachedAt = Date.now();
-			}
+			auth.updateUser({ vacationBalance: user.vacationBalance });
+			cachedAt = Date.now();
 		} catch (e) {
+			if (thisFetch !== latestFetch) return;
 			error = e instanceof Error ? e.message : 'Failed to fetch requests';
 		} finally {
-			isLoading = false;
+			if (thisFetch === latestFetch) isLoading = false;
 		}
 	}
 
-	async function createRequest(data: {
-		startDate: string;
-		endDate: string;
-		reason?: string;
-	}): Promise<VacationRequest> {
-		const newRequest = await vacationApi.create(data);
-		requests = [newRequest, ...requests];
-		return newRequest;
+	async function createRequest(data: CreateVacationForm): Promise<VacationRequest> {
+		try {
+			const created = await vacationApi.create(data);
+			requests = [created, ...requests];
+			fetchRequests({ force: true });
+			// Requests from admins are approved immediately
+			if (created.status === 'approved') calendar.refresh();
+			return created;
+		} catch (e) {
+			if (isStateConflict(e)) fetchRequests({ force: true });
+			throw e;
+		}
 	}
 
 	async function cancelRequest(id: string): Promise<void> {
-		await vacationApi.cancel(id);
-		requests = requests.filter((r) => r.id !== id);
-	}
-
-	function updateRequest(id: string, updates: Partial<VacationRequest>): void {
-		requests = requests.map((r) => (r.id === id ? { ...r, ...updates } : r));
-	}
-
-	function invalidateCache(): void {
-		cachedAt = null;
+		try {
+			await vacationApi.cancel(id);
+			requests = requests.filter((r) => r.id !== id);
+			fetchRequests({ force: true });
+		} catch (e) {
+			// Probably reviewed in the meantime: show the decision
+			if (isStateConflict(e)) await fetchRequests({ force: true });
+			throw e;
+		}
 	}
 
 	return {
@@ -114,12 +110,6 @@ function createVacationStore() {
 		},
 		get pendingRequests() {
 			return pendingRequests;
-		},
-		get approvedRequests() {
-			return approvedRequests;
-		},
-		get rejectedRequests() {
-			return rejectedRequests;
 		},
 		get upcomingRequests() {
 			return upcomingRequests;
@@ -133,9 +123,6 @@ function createVacationStore() {
 		get error() {
 			return error;
 		},
-		get totalDaysUsed() {
-			return totalDaysUsed;
-		},
 		get usedDays() {
 			return usedDays;
 		},
@@ -144,9 +131,7 @@ function createVacationStore() {
 		},
 		fetchRequests,
 		createRequest,
-		cancelRequest,
-		updateRequest,
-		invalidateCache
+		cancelRequest
 	};
 }
 

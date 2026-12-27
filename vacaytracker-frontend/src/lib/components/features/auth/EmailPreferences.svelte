@@ -7,19 +7,12 @@
 	import Checkbox from '#lib/components/ui/Checkbox.svelte';
 	import { Mail } from 'lucide-svelte';
 
+	// Only the initial values come from the store: `auth.user` also changes when the balance is
+	// refreshed, which must not undo an unsaved choice
 	let vacationUpdates = $state(auth.user?.emailPreferences?.vacationUpdates ?? true);
 	let weeklyDigest = $state(auth.user?.emailPreferences?.weeklyDigest ?? true);
 	let teamNotifications = $state(auth.user?.emailPreferences?.teamNotifications ?? true);
 	let isSubmitting = $state(false);
-
-	// Sync with auth store changes
-	$effect(() => {
-		if (auth.user?.emailPreferences) {
-			vacationUpdates = auth.user.emailPreferences.vacationUpdates;
-			weeklyDigest = auth.user.emailPreferences.weeklyDigest;
-			teamNotifications = auth.user.emailPreferences.teamNotifications;
-		}
-	});
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
@@ -81,9 +74,7 @@
 			<Checkbox bind:checked={teamNotifications} />
 			<div>
 				<p class="font-medium text-ocean-800">Team Notifications</p>
-				<p class="text-sm text-ocean-500">
-					Be notified when teammates have upcoming vacations
-				</p>
+				<p class="text-sm text-ocean-500">Be notified when teammates have upcoming vacations</p>
 			</div>
 		</label>
 

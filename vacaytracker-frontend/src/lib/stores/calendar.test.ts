@@ -273,20 +273,43 @@ describe('calendar store', () => {
 			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1);
 		});
 
-		it('clearCache causes next ensureDataForCurrentView to hit API again', async () => {
+		it('refresh reloads the current month and other months when they are viewed again', async () => {
+			const july = { vacations: [mockVacation({ id: 'july' })], month: 7, year: 2025 };
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [], month: 6, year: 2025 });
+			await calendar.ensureDataForCurrentView();
+			calendar.goToNext();
+			vi.mocked(calendarApi.getMonth).mockResolvedValue(july);
+			await calendar.ensureDataForCurrentView();
+			vi.mocked(calendarApi.getMonth).mockClear();
+
 			vi.mocked(calendarApi.getMonth).mockResolvedValue({
 				vacations: [mockVacation()],
 				month: 6,
 				year: 2025
 			});
+			await calendar.refresh();
+
+			expect(vi.mocked(calendarApi.getMonth).mock.calls).toEqual([[6, 2025]]);
+			expect(calendar.currentMonthVacations).toHaveLength(1);
+			expect(calendar.filteredVacations).toEqual(july.vacations); // still visible while stale
 
 			await calendar.ensureDataForCurrentView();
-			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1);
+			expect(calendarApi.getMonth).toHaveBeenLastCalledWith(7, 2025);
+		});
 
-			calendar.clearCache();
+		it('refresh keeps the current data when the server cannot be reached', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({
+				vacations: [mockVacation()],
+				month: 6,
+				year: 2025
+			});
+			await calendar.fetchCurrentMonth();
+			vi.mocked(calendarApi.getMonth).mockRejectedValue(new Error('offline'));
 
-			await calendar.ensureDataForCurrentView();
-			expect(calendarApi.getMonth).toHaveBeenCalledTimes(2);
+			await expect(calendar.refresh()).resolves.toBeUndefined();
+
+			expect(calendar.currentMonthVacations).toHaveLength(1);
 		});
 
 		it('ensureDataForCurrentView sets error on failure', async () => {

@@ -1,0 +1,62 @@
+import { render, screen, waitFor } from '@testing-library/svelte';
+import { userEvent } from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { User } from '#lib/types/index.js';
+
+vi.mock('#lib/stores/admin.svelte.js', () => ({
+	admin: { updateBalance: vi.fn() }
+}));
+
+import { admin } from '#lib/stores/admin.svelte.js';
+import { toast } from '#lib/stores/toast.svelte.js';
+import BalanceEditor from '../BalanceEditor.svelte';
+
+const alice: User = {
+	id: 'u1',
+	email: 'alice@example.com',
+	name: 'Alice Smith',
+	role: 'employee',
+	vacationBalance: 20,
+	emailPreferences: { vacationUpdates: true, weeklyDigest: false, teamNotifications: true }
+};
+
+async function enter(value: string) {
+	const user = userEvent.setup();
+	render(BalanceEditor, { props: { user: alice } });
+	await user.click(screen.getByRole('button', { name: 'Edit balance for Alice Smith' }));
+	const input = screen.getByRole('spinbutton', { name: 'Vacation balance for Alice Smith' });
+	await user.clear(input);
+	if (value) await user.type(input, value);
+	await user.click(screen.getByRole('button', { name: 'Save balance for Alice Smith' }));
+}
+
+describe('BalanceEditor', () => {
+	beforeEach(() => {
+		toast.dismissAll();
+		vi.mocked(admin.updateBalance).mockReset().mockResolvedValue(alice);
+	});
+
+	it('saves a new balance, including zero', async () => {
+		await enter('0');
+
+		expect(admin.updateBalance).toHaveBeenCalledWith('u1', 0);
+		await waitFor(() => expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument());
+	});
+
+	it.each(['', '-1', '366', '1.5'])('refuses "%s" without calling the API', async (value) => {
+		await enter(value);
+
+		expect(admin.updateBalance).not.toHaveBeenCalled();
+		expect(toast.toasts[0].description).toBe('Enter a whole number between 0 and 365');
+		expect(screen.getByRole('spinbutton')).toHaveAttribute('aria-invalid', 'true');
+	});
+
+	it('shows why saving failed and keeps the number', async () => {
+		vi.mocked(admin.updateBalance).mockRejectedValue(new Error('User not found'));
+
+		await enter('7');
+
+		await waitFor(() => expect(toast.toasts[0]?.description).toBe('User not found'));
+		expect(screen.getByRole('spinbutton')).toHaveValue(7);
+	});
+});

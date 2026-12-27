@@ -4,10 +4,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { VacationRequest } from '#lib/types/index.js';
 
 vi.mock('#lib/api/admin.js', () => ({
-	adminApi: { reviewRequest: vi.fn() }
+	adminApi: { pendingRequests: vi.fn(), reviewRequest: vi.fn() }
+}));
+vi.mock('#lib/api/calendar.js', () => ({
+	calendarApi: { getMonth: vi.fn().mockResolvedValue({ vacations: [] }) }
 }));
 
 import { adminApi } from '#lib/api/admin.js';
+import { ApiException } from '#lib/api/client.js';
+import { admin } from '#lib/stores/admin.svelte.js';
+import { toast } from '#lib/stores/toast.svelte.js';
 import PendingRequests from '../PendingRequests.svelte';
 
 function makeRequest(id: string, userName: string): VacationRequest {
@@ -24,21 +30,36 @@ function makeRequest(id: string, userName: string): VacationRequest {
 	};
 }
 
-const requests = [makeRequest('r1', 'Alice Smith'), makeRequest('r2', 'Bob Jones')];
+const alice = makeRequest('r1', 'Alice Smith');
+const bob = makeRequest('r2', 'Bob Jones');
+
+function servePending(...requests: VacationRequest[]) {
+	vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests, total: requests.length });
+}
+
+/** Makes the next review succeed on the server */
+function acceptReview(request: VacationRequest, status: 'approved' | 'rejected') {
+	vi.mocked(adminApi.reviewRequest).mockImplementationOnce(async () => {
+		servePending(...[alice, bob].filter((r) => r.id !== request.id));
+		return { ...request, status };
+	});
+}
 
 function reasonField() {
 	return screen.findByLabelText<HTMLTextAreaElement>('Reason (optional)');
 }
 
 describe('PendingRequests', () => {
-	beforeEach(() => {
-		vi.mocked(adminApi.reviewRequest).mockResolvedValue(undefined as never);
+	beforeEach(async () => {
+		toast.dismissAll();
+		servePending(alice, bob);
+		await admin.fetchPendingRequests({ force: true });
 	});
 
 	it("does not carry one rejection reason into the next employee's rejection", async () => {
+		acceptReview(alice, 'rejected');
 		const user = userEvent.setup();
-		const onUpdate = vi.fn();
-		render(PendingRequests, { props: { requests, onUpdate } });
+		render(PendingRequests);
 
 		await user.click(screen.getAllByRole('button', { name: 'Reject' })[0]);
 		await user.type(await reasonField(), 'Team offsite');
@@ -46,15 +67,15 @@ describe('PendingRequests', () => {
 
 		expect(adminApi.reviewRequest).toHaveBeenCalledWith('r1', 'rejected', 'Team offsite');
 		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-		expect(onUpdate).toHaveBeenCalled();
 
-		await user.click(screen.getAllByRole('button', { name: 'Reject' })[1]);
+		// Only Bob's request is left
+		await user.click(screen.getByRole('button', { name: 'Reject' }));
 		expect((await reasonField()).value).toBe('');
 	});
 
 	it('clears a typed reason when the dialog is cancelled and reopened', async () => {
 		const user = userEvent.setup();
-		render(PendingRequests, { props: { requests, onUpdate: vi.fn() } });
+		render(PendingRequests);
 
 		await user.click(screen.getAllByRole('button', { name: 'Reject' })[0]);
 		await user.type(await reasonField(), 'Draft');
@@ -66,8 +87,9 @@ describe('PendingRequests', () => {
 	});
 
 	it('sends no reason when only whitespace was typed', async () => {
+		acceptReview(alice, 'rejected');
 		const user = userEvent.setup();
-		render(PendingRequests, { props: { requests, onUpdate: vi.fn() } });
+		render(PendingRequests);
 
 		await user.click(screen.getAllByRole('button', { name: 'Reject' })[0]);
 		await user.type(await reasonField(), '   ');
@@ -76,10 +98,10 @@ describe('PendingRequests', () => {
 		expect(adminApi.reviewRequest).toHaveBeenCalledWith('r1', 'rejected', undefined);
 	});
 
-	it('approves the selected request and closes the dialog', async () => {
+	it('approves the selected request, closes the dialog and removes it from the list', async () => {
+		acceptReview(bob, 'approved');
 		const user = userEvent.setup();
-		const onUpdate = vi.fn();
-		render(PendingRequests, { props: { requests, onUpdate } });
+		render(PendingRequests);
 
 		await user.click(screen.getAllByRole('button', { name: 'Approve' })[1]);
 		expect(await screen.findByRole('dialog', { name: 'Approve Request' })).toHaveTextContent(
@@ -87,21 +109,45 @@ describe('PendingRequests', () => {
 		);
 		await user.click(screen.getByRole('button', { name: 'Approve Request' }));
 
-		expect(adminApi.reviewRequest).toHaveBeenCalledWith('r2', 'approved');
+		expect(adminApi.reviewRequest).toHaveBeenCalledWith('r2', 'approved', undefined);
 		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-		expect(onUpdate).toHaveBeenCalled();
+		expect(screen.getByText('Alice Smith')).toBeInTheDocument();
+		expect(screen.queryByText('Bob Jones')).not.toBeInTheDocument();
 	});
 
-	it('keeps the dialog open when the review fails', async () => {
-		vi.mocked(adminApi.reviewRequest).mockRejectedValueOnce(new Error('boom'));
+	async function approveAlice() {
 		const user = userEvent.setup();
-		const onUpdate = vi.fn();
-		render(PendingRequests, { props: { requests, onUpdate } });
-
+		render(PendingRequests);
 		await user.click(screen.getAllByRole('button', { name: 'Approve' })[0]);
 		await user.click(await screen.findByRole('button', { name: 'Approve Request' }));
+		await waitFor(() => expect(toast.toasts).toHaveLength(1));
+	}
 
+	it('says why an approval was refused and keeps the dialog open for another try', async () => {
+		vi.mocked(adminApi.reviewRequest).mockRejectedValueOnce(
+			new ApiException('INSUFFICIENT_BALANCE', 'Only 1 day left', 422)
+		);
+
+		await approveAlice();
+
+		expect(toast.toasts[0]).toMatchObject({
+			type: 'error',
+			title: 'Failed to approve request',
+			description: 'Only 1 day left'
+		});
 		expect(screen.getByRole('dialog', { name: 'Approve Request' })).toBeInTheDocument();
-		expect(onUpdate).not.toHaveBeenCalled();
+	});
+
+	it('closes the dialog when the request was cancelled in the meantime', async () => {
+		vi.mocked(adminApi.reviewRequest).mockImplementationOnce(async () => {
+			servePending(bob);
+			throw new ApiException('REQUEST_NOT_FOUND', 'Request not found', 404);
+		});
+
+		await approveAlice();
+
+		expect(toast.toasts[0]).toMatchObject({ type: 'error', description: 'Request not found' });
+		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+		expect(screen.queryByText('Alice Smith')).not.toBeInTheDocument();
 	});
 });

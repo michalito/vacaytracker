@@ -212,12 +212,20 @@ export function getMonthsForWeek(date: Date): { month: number; year: number }[] 
 // ============================================
 
 /**
+ * A YYYY-MM-DD string is a calendar day and is read as local time: `new Date` would read it as
+ * UTC midnight, which is the previous day west of UTC. Timestamps are read as they are.
+ */
+function toDisplayDate(dateStr: string): Date {
+	return /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? parseISODate(dateStr) : new Date(dateStr);
+}
+
+/**
  * Format date string to short display format: "15 Jan"
  * @param dateStr - ISO date string (YYYY-MM-DD) or any valid date string
  * @param locale - Locale for formatting (default: 'en-GB')
  */
 export function formatDateShort(dateStr: string, locale = 'en-GB'): string {
-	return new Date(dateStr).toLocaleDateString(locale, {
+	return toDisplayDate(dateStr).toLocaleDateString(locale, {
 		day: 'numeric',
 		month: 'short'
 	});
@@ -229,7 +237,7 @@ export function formatDateShort(dateStr: string, locale = 'en-GB'): string {
  * @param locale - Locale for formatting (default: 'en-GB')
  */
 export function formatDateMedium(dateStr: string, locale = 'en-GB'): string {
-	return new Date(dateStr).toLocaleDateString(locale, {
+	return toDisplayDate(dateStr).toLocaleDateString(locale, {
 		day: 'numeric',
 		month: 'short',
 		year: 'numeric'
@@ -243,7 +251,7 @@ export function formatDateMedium(dateStr: string, locale = 'en-GB'): string {
  */
 export function formatDateLong(dateStr: string | undefined, locale = 'en-GB'): string {
 	if (!dateStr) return 'Not set';
-	return new Date(dateStr).toLocaleDateString(locale, {
+	return toDisplayDate(dateStr).toLocaleDateString(locale, {
 		day: 'numeric',
 		month: 'long',
 		year: 'numeric'

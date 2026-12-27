@@ -182,15 +182,23 @@ function createCalendarStore() {
 		selectedUserIds = new Set(userIds);
 	}
 
-	// Clear cache (useful for forcing refresh)
-	function clearCache(): void {
-		monthCache = new Map();
-	}
-
 	// Fetch current month (convenience method for dashboard)
 	async function fetchCurrentMonth(): Promise<void> {
 		const now = new Date();
 		await fetchMonth(now.getMonth() + 1, now.getFullYear());
+	}
+
+	// Call when the approved vacations changed. Refetches the dashboard's month now and every
+	// other cached month the next time it is viewed; the old data stays visible until then.
+	async function refresh(): Promise<void> {
+		monthCache = new Map(
+			[...monthCache].map(([key, cached]) => [key, { ...cached, fetchedAt: 0 }])
+		);
+		try {
+			await fetchCurrentMonth();
+		} catch (e) {
+			console.error('Failed to refresh the team calendar:', e);
+		}
 	}
 
 	return {
@@ -241,8 +249,8 @@ function createCalendarStore() {
 		selectNone,
 		setSelectedUsers,
 		ensureDataForCurrentView,
-		clearCache,
-		fetchCurrentMonth
+		fetchCurrentMonth,
+		refresh
 	};
 }
 

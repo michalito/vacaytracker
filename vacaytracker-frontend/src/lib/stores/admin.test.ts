@@ -22,6 +22,16 @@ vi.mock('#lib/api/admin.js', () => ({
 	}
 }));
 
+vi.mock('#lib/api/auth.js', () => ({
+	authApi: { login: vi.fn(), me: vi.fn() }
+}));
+vi.mock('#lib/api/calendar.js', () => ({
+	calendarApi: { getMonth: vi.fn() }
+}));
+vi.mock('#lib/api/vacation.js', () => ({
+	vacationApi: { list: vi.fn() }
+}));
+
 const mockUser = (overrides: Partial<User> = {}): User => ({
 	id: '1',
 	email: 'user@test.com',
@@ -60,7 +70,22 @@ const mockSettings: Settings = {
 
 describe('admin store', () => {
 	let admin: (typeof import('#lib/stores/admin.svelte.js'))['admin'];
+	let auth: (typeof import('#lib/stores/auth.svelte.js'))['auth'];
 	let adminApi: (typeof import('#lib/api/admin.js'))['adminApi'];
+	let authApi: (typeof import('#lib/api/auth.js'))['authApi'];
+	let calendarApi: (typeof import('#lib/api/calendar.js'))['calendarApi'];
+	let vacationApi: (typeof import('#lib/api/vacation.js'))['vacationApi'];
+	let ApiException: (typeof import('#lib/api/client.js'))['ApiException'];
+
+	async function signIn(user: User): Promise<void> {
+		vi.mocked(authApi.login).mockResolvedValue({ token: 'token', user });
+		await auth.login(user.email, 'password');
+	}
+
+	/** Lets fetches that were started in the background finish */
+	async function settle(): Promise<void> {
+		await vi.advanceTimersByTimeAsync(0);
+	}
 
 	beforeEach(async () => {
 		vi.useFakeTimers();
@@ -68,10 +93,15 @@ describe('admin store', () => {
 		vi.clearAllMocks();
 		vi.resetModules();
 
-		const storeModule = await import('#lib/stores/admin.svelte.js');
-		const apiModule = await import('#lib/api/admin.js');
-		admin = storeModule.admin;
-		adminApi = apiModule.adminApi;
+		({ admin } = await import('#lib/stores/admin.svelte.js'));
+		({ auth } = await import('#lib/stores/auth.svelte.js'));
+		({ adminApi } = await import('#lib/api/admin.js'));
+		({ authApi } = await import('#lib/api/auth.js'));
+		({ calendarApi } = await import('#lib/api/calendar.js'));
+		({ vacationApi } = await import('#lib/api/vacation.js'));
+		({ ApiException } = await import('#lib/api/client.js'));
+
+		vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [], month: 6, year: 2025 });
 	});
 
 	afterEach(() => {
@@ -212,15 +242,20 @@ describe('admin store', () => {
 			expect(adminApi.pendingRequests).toHaveBeenCalledTimes(1);
 		});
 
-		it('handles error and clears pendingRequests', async () => {
+		it('keeps the requests it has when a refresh fails', async () => {
+			vi.mocked(adminApi.pendingRequests).mockResolvedValueOnce({
+				requests: [mockVacationRequest()],
+				total: 1
+			});
+			await admin.fetchPendingRequests();
 			vi.mocked(adminApi.pendingRequests).mockRejectedValue(
 				new Error('Failed to fetch pending requests')
 			);
 
-			await admin.fetchPendingRequests();
+			await admin.fetchPendingRequests({ force: true });
 
 			expect(admin.error).toBe('Failed to fetch pending requests');
-			expect(admin.pendingRequests).toEqual([]);
+			expect(admin.pendingRequests).toHaveLength(1);
 		});
 	});
 
@@ -318,6 +353,18 @@ describe('admin store', () => {
 			expect(admin.users[0].id).toBe('2');
 		});
 
+		it('deleteUser refetches the pending requests, which were deleted with the user', async () => {
+			vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
+			vi.mocked(adminApi.deleteUser).mockResolvedValue(undefined);
+			await admin.fetchPendingRequests();
+
+			await admin.deleteUser('1');
+			await admin.fetchPendingRequests();
+
+			expect(adminApi.pendingRequests).toHaveBeenCalledTimes(2);
+			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1);
+		});
+
 		it('updateBalance calls API and updates user in list', async () => {
 			const user = mockUser({ id: '1', vacationBalance: 20 });
 			const updatedUser = mockUser({ id: '1', vacationBalance: 25 });
@@ -338,48 +385,136 @@ describe('admin store', () => {
 		});
 	});
 
-	describe('reviewRequest', () => {
-		it('calls API and removes request from pendingRequests', async () => {
-			const requests = [mockVacationRequest({ id: 'req1' }), mockVacationRequest({ id: 'req2' })];
+	describe('changes to the signed-in admin', () => {
+		it('updates the balance shown to an admin who edits their own', async () => {
+			await signIn(mockUser({ role: 'admin', vacationBalance: 20 }));
+			vi.mocked(adminApi.updateBalance).mockResolvedValue(
+				mockUser({ role: 'admin', vacationBalance: 7 })
+			);
 
-			vi.mocked(adminApi.pendingRequests).mockResolvedValue({
-				requests,
-				total: 2
-			});
-			await admin.fetchPendingRequests();
-			expect(admin.pendingRequests).toHaveLength(2);
+			await admin.updateBalance('1', 7);
 
-			const reviewed = mockVacationRequest({ id: 'req1', status: 'approved' });
-			vi.mocked(adminApi.reviewRequest).mockResolvedValue(reviewed);
-
-			const result = await admin.reviewRequest('req1', 'approved');
-
-			expect(adminApi.reviewRequest).toHaveBeenCalledWith('req1', 'approved', undefined);
-			expect(result).toEqual(reviewed);
-			expect(admin.pendingRequests).toHaveLength(1);
-			expect(admin.pendingRequests[0].id).toBe('req2');
+			expect(auth.user?.vacationBalance).toBe(7);
 		});
 
-		it('passes reason when rejecting a request', async () => {
-			const requests = [mockVacationRequest({ id: 'req1' })];
+		it('leaves the signed-in admin alone when another user is edited', async () => {
+			await signIn(mockUser({ role: 'admin', name: 'Captain' }));
+			vi.mocked(adminApi.updateUser).mockResolvedValue(mockUser({ id: '2', name: 'Renamed' }));
 
-			vi.mocked(adminApi.pendingRequests).mockResolvedValue({
-				requests,
-				total: 1
+			await admin.updateUser('2', { name: 'Renamed' });
+
+			expect(auth.user?.name).toBe('Captain');
+		});
+	});
+
+	describe('resetAllBalances', () => {
+		it('refetches the users the next time they are shown', async () => {
+			vi.mocked(adminApi.listUsers).mockResolvedValue({
+				users: [mockUser()],
+				pagination: { page: 1, limit: 10, total: 1, totalPages: 1 }
 			});
+			const result = { success: true, usersUpdated: 4, newBalance: 25, message: '' };
+			vi.mocked(adminApi.resetAllBalances).mockResolvedValue(result);
+			await admin.fetchUsers();
+
+			await expect(admin.resetAllBalances()).resolves.toEqual(result);
+			await admin.fetchUsers();
+
+			expect(adminApi.listUsers).toHaveBeenCalledTimes(2);
+		});
+	});
+
+	describe('reviewRequest', () => {
+		const first = mockVacationRequest({ id: 'req1' });
+		const second = mockVacationRequest({ id: 'req2' });
+
+		function servePending(...requests: VacationRequest[]) {
+			vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests, total: requests.length });
+		}
+
+		function pendingIds() {
+			return admin.pendingRequests.map((r) => r.id);
+		}
+
+		beforeEach(async () => {
+			servePending(first, second);
 			await admin.fetchPendingRequests();
+		});
 
-			const reviewed = mockVacationRequest({
-				id: 'req1',
-				status: 'rejected',
-				rejectionReason: 'Team capacity'
-			});
+		it('removes the reviewed request at once, then picks up new ones', async () => {
+			const reviewed = { ...first, status: 'rejected' as const, rejectionReason: 'Team capacity' };
 			vi.mocked(adminApi.reviewRequest).mockResolvedValue(reviewed);
+			servePending(second, mockVacationRequest({ id: 'req3' }));
 
 			const result = await admin.reviewRequest('req1', 'rejected', 'Team capacity');
 
 			expect(adminApi.reviewRequest).toHaveBeenCalledWith('req1', 'rejected', 'Team capacity');
-			expect(result.status).toBe('rejected');
+			expect(result).toEqual(reviewed);
+			expect(pendingIds()).toEqual(['req2']);
+			await settle();
+			expect(pendingIds()).toEqual(['req2', 'req3']);
+		});
+
+		it('refreshes balances and the team calendar after an approval', async () => {
+			vi.mocked(adminApi.listUsers).mockResolvedValue({
+				users: [mockUser()],
+				pagination: { page: 1, limit: 10, total: 1, totalPages: 1 }
+			});
+			await admin.fetchUsers();
+			vi.mocked(adminApi.reviewRequest).mockResolvedValue({ ...first, status: 'approved' });
+
+			await admin.reviewRequest('req1', 'approved');
+			await admin.fetchUsers();
+
+			expect(adminApi.listUsers).toHaveBeenCalledTimes(2);
+			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1);
+		});
+
+		it("refreshes the admin's own requests and balance when they review their own", async () => {
+			await signIn(mockUser({ id: '1', role: 'admin', vacationBalance: 20 }));
+			vi.mocked(adminApi.reviewRequest).mockResolvedValue({ ...first, status: 'approved' });
+			vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0 });
+			vi.mocked(authApi.me).mockResolvedValue(mockUser({ role: 'admin', vacationBalance: 15 }));
+
+			await admin.reviewRequest('req1', 'approved');
+			await settle();
+
+			expect(auth.user?.vacationBalance).toBe(15);
+		});
+
+		it('drops a request that was cancelled or reviewed in the meantime', async () => {
+			vi.mocked(adminApi.reviewRequest).mockRejectedValue(
+				new ApiException('REQUEST_ALREADY_PROCESSED', 'Already processed', 409)
+			);
+			servePending(second);
+
+			await expect(admin.reviewRequest('req1', 'approved')).rejects.toThrow('Already processed');
+
+			expect(pendingIds()).toEqual(['req2']);
+		});
+
+		it('keeps the request when the server cannot be reached', async () => {
+			vi.mocked(adminApi.reviewRequest).mockRejectedValue(new TypeError('Failed to fetch'));
+
+			await expect(admin.reviewRequest('req1', 'approved')).rejects.toThrow('Failed to fetch');
+
+			expect(pendingIds()).toEqual(['req1', 'req2']);
+			expect(adminApi.pendingRequests).toHaveBeenCalledTimes(1);
+		});
+
+		it('is not undone by an older list that arrives late', async () => {
+			let answerOld!: (value: { requests: VacationRequest[]; total: number }) => void;
+			vi.mocked(adminApi.pendingRequests).mockReturnValueOnce(new Promise((r) => (answerOld = r)));
+			const old = admin.fetchPendingRequests({ force: true });
+			vi.mocked(adminApi.reviewRequest).mockResolvedValue({ ...first, status: 'approved' });
+			servePending(second);
+
+			await admin.reviewRequest('req1', 'approved');
+			await settle();
+			answerOld({ requests: [first, second], total: 2 });
+			await old;
+
+			expect(pendingIds()).toEqual(['req2']);
 		});
 	});
 
@@ -436,71 +571,6 @@ describe('admin store', () => {
 			expect(adminApi.getNewsletterPreview).toHaveBeenCalledTimes(1);
 			expect(result).toEqual(preview);
 			expect(admin.newsletterPreview).toEqual(preview);
-		});
-	});
-
-	describe('cache invalidation', () => {
-		it('invalidateCache without arguments invalidates all caches', async () => {
-			// Populate all caches
-			vi.mocked(adminApi.listUsers).mockResolvedValue({
-				users: [mockUser()],
-				pagination: { page: 1, limit: 10, total: 1, totalPages: 1 }
-			});
-			vi.mocked(adminApi.pendingRequests).mockResolvedValue({
-				requests: [mockVacationRequest()],
-				total: 1
-			});
-			vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
-
-			await admin.fetchUsers();
-			await admin.fetchPendingRequests();
-			await admin.fetchSettings();
-
-			expect(adminApi.listUsers).toHaveBeenCalledTimes(1);
-			expect(adminApi.pendingRequests).toHaveBeenCalledTimes(1);
-			expect(adminApi.getSettings).toHaveBeenCalledTimes(1);
-
-			// Invalidate all
-			admin.invalidateCache();
-
-			// All subsequent fetches should hit the API
-			await admin.fetchUsers();
-			await admin.fetchPendingRequests();
-			await admin.fetchSettings();
-
-			expect(adminApi.listUsers).toHaveBeenCalledTimes(2);
-			expect(adminApi.pendingRequests).toHaveBeenCalledTimes(2);
-			expect(adminApi.getSettings).toHaveBeenCalledTimes(2);
-		});
-
-		it('invalidateCache with specific keys only invalidates those caches', async () => {
-			// Populate all caches
-			vi.mocked(adminApi.listUsers).mockResolvedValue({
-				users: [mockUser()],
-				pagination: { page: 1, limit: 10, total: 1, totalPages: 1 }
-			});
-			vi.mocked(adminApi.pendingRequests).mockResolvedValue({
-				requests: [mockVacationRequest()],
-				total: 1
-			});
-			vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
-
-			await admin.fetchUsers();
-			await admin.fetchPendingRequests();
-			await admin.fetchSettings();
-
-			// Invalidate only usersAt
-			admin.invalidateCache(['usersAt']);
-
-			await admin.fetchUsers();
-			await admin.fetchPendingRequests();
-			await admin.fetchSettings();
-
-			// Users should have been re-fetched (2 calls total)
-			expect(adminApi.listUsers).toHaveBeenCalledTimes(2);
-			// Pending requests and settings should still be cached (1 call total)
-			expect(adminApi.pendingRequests).toHaveBeenCalledTimes(1);
-			expect(adminApi.getSettings).toHaveBeenCalledTimes(1);
 		});
 	});
 });

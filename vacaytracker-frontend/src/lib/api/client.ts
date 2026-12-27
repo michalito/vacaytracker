@@ -14,6 +14,11 @@ export class ApiException extends Error {
 	}
 }
 
+/** The server refused because of its current state, so the data shown here is probably out of date */
+export function isStateConflict(error: unknown): boolean {
+	return error instanceof ApiException && [404, 409, 422].includes(error.status);
+}
+
 function getAuthToken(): string | null {
 	if (typeof window === 'undefined') return null;
 	return localStorage.getItem('auth_token');

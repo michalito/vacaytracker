@@ -1,5 +1,9 @@
 import { untrack } from 'svelte';
 import { adminApi } from '#lib/api/admin.js';
+import { isStateConflict } from '#lib/api/client.js';
+import { auth } from '#lib/stores/auth.svelte.js';
+import { calendar } from '#lib/stores/calendar.svelte.js';
+import { vacation } from '#lib/stores/vacation.svelte.js';
 import type {
 	User,
 	Settings,
@@ -87,20 +91,27 @@ function createAdminStore() {
 		}
 	}
 
+	let latestPendingFetch = 0;
+
 	async function fetchPendingRequests(options?: { force?: boolean }) {
 		if (!options?.force && isCacheValid('pendingRequestsAt')) {
 			return;
 		}
 
+		// Every review starts a new fetch, so an older one that answers late is outdated: it
+		// would bring back a request that has just been reviewed
+		const thisFetch = ++latestPendingFetch;
+
 		error = null;
 		try {
 			const response = await adminApi.pendingRequests();
+			if (thisFetch !== latestPendingFetch) return;
 			pendingRequests = response.requests;
 			cacheInfo = { ...cacheInfo, pendingRequestsAt: Date.now() };
 		} catch (e) {
+			if (thisFetch !== latestPendingFetch) return;
 			console.error('Failed to fetch pending requests:', e);
 			error = e instanceof Error ? e.message : 'Failed to fetch pending requests';
-			pendingRequests = [];
 		}
 	}
 
@@ -125,22 +136,28 @@ function createAdminStore() {
 		status: 'approved' | 'rejected',
 		reason?: string
 	): Promise<VacationRequest> {
-		const reviewed = await adminApi.reviewRequest(id, status, reason);
-		// Optimistic update - remove from pending requests
-		pendingRequests = pendingRequests.filter((r) => r.id !== id);
-		return reviewed;
+		try {
+			const reviewed = await adminApi.reviewRequest(id, status, reason);
+			pendingRequests = pendingRequests.filter((r) => r.id !== id);
+			fetchPendingRequests({ force: true });
+
+			if (status === 'approved') {
+				cacheInfo = { ...cacheInfo, usersAt: null }; // the employee's balance
+				calendar.refresh();
+			}
+			if (reviewed.userId === auth.user?.id) vacation.fetchRequests({ force: true });
+			return reviewed;
+		} catch (e) {
+			// Probably cancelled or already reviewed: drop it from the list
+			if (isStateConflict(e)) await fetchPendingRequests({ force: true });
+			throw e;
+		}
 	}
 
-	function invalidateCache(keys?: (keyof CacheInfo)[]) {
-		if (keys) {
-			const updates = keys.reduce(
-				(acc, key) => ({ ...acc, [key]: null }),
-				{} as Partial<CacheInfo>
-			);
-			cacheInfo = { ...cacheInfo, ...updates };
-		} else {
-			cacheInfo = { pendingRequestsAt: null, usersAt: null, settingsAt: null };
-		}
+	function replaceUser(user: User) {
+		users = users.map((u) => (u.id === user.id ? user : u));
+		// Admins can edit themselves
+		if (user.id === auth.user?.id) auth.updateUser(user);
 	}
 
 	async function createUser(data: Parameters<typeof adminApi.createUser>[0]) {
@@ -151,19 +168,28 @@ function createAdminStore() {
 
 	async function updateUser(id: string, data: Parameters<typeof adminApi.updateUser>[1]) {
 		const user = await adminApi.updateUser(id, data);
-		users = users.map((u) => (u.id === id ? user : u));
+		replaceUser(user);
 		return user;
 	}
 
 	async function deleteUser(id: string) {
 		await adminApi.deleteUser(id);
 		users = users.filter((u) => u.id !== id);
+		// The user's requests are deleted with them
+		cacheInfo = { ...cacheInfo, pendingRequestsAt: null };
+		calendar.refresh();
 	}
 
 	async function updateBalance(id: string, balance: number) {
 		const user = await adminApi.updateBalance(id, balance);
-		users = users.map((u) => (u.id === id ? user : u));
+		replaceUser(user);
 		return user;
+	}
+
+	async function resetAllBalances() {
+		const result = await adminApi.resetAllBalances();
+		cacheInfo = { ...cacheInfo, usersAt: null };
+		return result;
 	}
 
 	async function updateSettings(data: Parameters<typeof adminApi.updateSettings>[0]) {
@@ -226,11 +252,11 @@ function createAdminStore() {
 		updateUser,
 		deleteUser,
 		updateBalance,
+		resetAllBalances,
 		updateSettings,
 		fetchNewsletterPreview,
 		sendNewsletter,
-		reviewRequest,
-		invalidateCache
+		reviewRequest
 	};
 }
 

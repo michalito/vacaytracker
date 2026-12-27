@@ -14,6 +14,7 @@
 		isExcludedDay,
 		DEFAULT_EXCLUDED_DAYS
 	} from '#lib/utils/date.js';
+	import { MAX_REASON_LENGTH } from '#lib/utils/limits.js';
 	import Modal from '#lib/components/ui/Modal.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { Palmtree, CalendarDays, ChevronLeft, ChevronRight } from 'lucide-svelte';
@@ -78,12 +79,14 @@
 
 		isSubmitting = true;
 		try {
-			await vacation.createRequest({
+			const created = await vacation.createRequest({
 				startDate: dateValueToApiFormat(dateRange.start),
 				endDate: dateValueToApiFormat(dateRange.end),
 				reason: reason.trim() || undefined
 			});
-			toast.success('Vacation request submitted!');
+			toast.success(
+				created.status === 'approved' ? 'Vacation booked!' : 'Vacation request submitted!'
+			);
 			open = false;
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : 'Failed to submit request');
@@ -248,6 +251,7 @@
 				id="vacation-reason"
 				bind:value={reason}
 				rows="3"
+				maxlength={MAX_REASON_LENGTH}
 				placeholder="Family vacation, personal time, etc."
 				class="w-full resize-none rounded-lg border-2 border-ocean-500/40 bg-white px-4 py-2.5 text-ocean-900
 					placeholder-ocean-500/50 transition-all duration-200 hover:border-ocean-500

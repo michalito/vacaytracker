@@ -529,6 +529,28 @@ describe('formatDateLong', () => {
 	});
 });
 
+describe('formatting west of UTC', () => {
+	beforeEach(() => {
+		vi.stubEnv('TZ', 'America/New_York');
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	// `new Date('2025-06-15')` is still June 14 there
+	it('shows a calendar day as that day', () => {
+		expect(new Date('2025-06-15').getDate()).toBe(14);
+		expect(formatDateShort('2025-06-15')).toBe('15 Jun');
+		expect(formatDateMedium('2025-06-15')).toBe('15 Jun 2025');
+		expect(formatDateLong('2025-06-15')).toBe('15 June 2025');
+	});
+
+	it('shows a timestamp in local time', () => {
+		expect(formatDateMedium('2025-06-15T01:00:00Z')).toBe('14 Jun 2025');
+	});
+});
+
 describe('formatDateRangeShort', () => {
 	it('formats a date range correctly', () => {
 		const result = formatDateRangeShort('2025-06-10', '2025-06-20');

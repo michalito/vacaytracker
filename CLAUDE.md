@@ -119,7 +119,11 @@ export const someStore = createSomeStore();
 
 **API client** (`src/lib/api/client.ts`) provides a generic `request<T>()` function with automatic JWT Bearer token injection. Errors throw `ApiException` with `code`, `message`, `status`, and optional `details`. Each domain has its own API module (auth.ts, vacation.ts, admin.ts, calendar.ts, settings.ts).
 
-**Vacation store** uses a 5-minute cache TTL and distinguishes `usedDays` (started/past approved) from `upcomingDays` (future approved) for balance visualization.
+**Vacation data in the stores** (5-minute cache TTL):
+- `auth.user.vacationBalance` is the number of days left. Never derive it from the requests or a yearly allowance. `vacation.fetchRequests()` updates it together with the requests.
+- `vacation.usedDays` (approved, started this year) and `vacation.upcomingDays` (approved, not started) only split up what was already deducted.
+- Change requests, balances and users through the stores, not the API modules: each change refreshes what depends on it (requests, balance, pending list, team calendar). When the server refuses because the data was out of date (`isStateConflict`), the store reloads it and rethrows, so show the server's message.
+- Stores outlive navigation, so signing out does a full page load.
 
 ### Backend
 
