@@ -149,8 +149,8 @@ func TestCalculateBusinessDays(t *testing.T) {
 		},
 		{
 			name:  "Friday to Monday excluding weekends",
-			start: date(2025, 12, 5),  // Friday
-			end:   date(2025, 12, 8),  // Monday
+			start: date(2025, 12, 5), // Friday
+			end:   date(2025, 12, 8), // Monday
 			policy: domain.WeekendPolicy{
 				ExcludeWeekends: true,
 				ExcludedDays:    []int{0, 6},

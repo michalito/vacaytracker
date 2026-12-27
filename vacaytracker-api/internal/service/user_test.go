@@ -256,17 +256,16 @@ func TestUserUpdateBalance(t *testing.T) {
 
 func TestUserResetAllBalances(t *testing.T) {
 	f := newUserFixture(t)
+	_, err := f.db.Exec("UPDATE settings SET default_vacation_days = 28")
+	require.NoError(t, err)
 
-	count, err := f.ResetAllBalances(context.Background(), 25)
+	employees, balance, err := f.ResetAllBalances(context.Background())
 
 	require.NoError(t, err)
-	assert.Equal(t, 1, count)
-	assert.Equal(t, 25, f.stored(t, "emp").VacationBalance)
+	assert.Equal(t, 1, employees)
+	assert.Equal(t, 28, balance)
+	assert.Equal(t, 28, f.stored(t, "emp").VacationBalance)
 	assert.Equal(t, 10, f.stored(t, "admin").VacationBalance, "admins are not reset")
-
-	_, err = f.ResetAllBalances(context.Background(), -1)
-	requireAppError(t, err, dto.ErrValidation)
-	assert.Equal(t, 25, f.stored(t, "emp").VacationBalance)
 }
 
 // ============================================
@@ -340,7 +339,7 @@ func TestUserService_UnexpectedErrorsAreNotAppErrors(t *testing.T) {
 		"GetByID":          func() error { _, err := f.GetByID(ctx, "emp"); return err },
 		"List":             func() error { _, _, err := f.List(ctx, nil, "", 1, 20); return err },
 		"UpdateBalance":    func() error { _, err := f.UpdateBalance(ctx, "emp", 5); return err },
-		"ResetAllBalances": func() error { _, err := f.ResetAllBalances(ctx, 25); return err },
+		"ResetAllBalances": func() error { _, _, err := f.ResetAllBalances(ctx); return err },
 	}
 
 	for name, call := range calls {
@@ -351,4 +350,17 @@ func TestUserService_UnexpectedErrorsAreNotAppErrors(t *testing.T) {
 			assert.NotErrorAs(t, err, &appErr)
 		})
 	}
+}
+
+func TestUserUpdate_SavesNothingWhenTheLastWriteFails(t *testing.T) {
+	f := newUserFixture(t)
+	testutil.FailWrites(t, f.db, "UPDATE OF vacation_balance ON users")
+	before := f.stored(t, "emp")
+
+	_, err := f.Update(context.Background(), "emp", dto.UpdateUserRequest{Name: "Renamed", VacationBalance: intPtr(5)}, "admin")
+
+	require.ErrorContains(t, err, testutil.WriteFailure)
+	var appErr *dto.AppError
+	assert.NotErrorAs(t, err, &appErr)
+	assert.Equal(t, before, f.stored(t, "emp"))
 }

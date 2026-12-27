@@ -23,7 +23,9 @@ type JWTClaims struct {
 	jwt.RegisteredClaims
 }
 
-// AuthService handles authentication operations
+// AuthService handles authentication operations.
+//
+// Business rule violations are returned as *dto.AppError. Any other error is unexpected.
 type AuthService struct {
 	userRepo  repository.UserRepository
 	jwtSecret []byte
@@ -41,12 +43,12 @@ func NewAuthService(userRepo repository.UserRepository, jwtSecret string) *AuthS
 
 // HashPassword hashes a password using bcrypt
 func (s *AuthService) HashPassword(password string) (string, error) {
-	// Validate password length (bcrypt silently truncates at 72 bytes)
+	// bcrypt only takes 72 bytes, which is fewer than 72 characters if some are not ASCII
 	if len(password) < 6 {
-		return "", fmt.Errorf("password must be at least 6 characters")
+		return "", dto.ErrValidationError("password must be at least 6 characters")
 	}
 	if len(password) > 72 {
-		return "", fmt.Errorf("password cannot exceed 72 characters")
+		return "", dto.ErrValidationError("password cannot exceed 72 bytes")
 	}
 
 	// Cost of 10 is a good balance between security and performance
@@ -120,7 +122,10 @@ func (s *AuthService) ValidateToken(tokenString string) (*JWTClaims, error) {
 func (s *AuthService) Login(ctx context.Context, email, password string) (string, *domain.User, error) {
 	// Find user by email
 	user, err := s.userRepo.GetByEmail(ctx, email)
-	if err != nil || user == nil {
+	if err != nil {
+		return "", nil, err
+	}
+	if user == nil {
 		return "", nil, dto.ErrInvalidCredentialsError()
 	}
 
@@ -132,7 +137,7 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 	// Generate token
 	token, err := s.GenerateToken(user)
 	if err != nil {
-		return "", nil, dto.ErrInternalError()
+		return "", nil, err
 	}
 
 	return token, user, nil
@@ -140,19 +145,15 @@ func (s *AuthService) Login(ctx context.Context, email, password string) (string
 
 // GetUserByID retrieves a user by their ID
 func (s *AuthService) GetUserByID(ctx context.Context, id string) (*domain.User, error) {
-	user, err := s.userRepo.GetByID(ctx, id)
-	if err != nil || user == nil {
-		return nil, dto.ErrUserNotFoundError()
-	}
-	return user, nil
+	return requireUser(ctx, s.userRepo, id)
 }
 
 // ChangePassword changes a user's password
 func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) error {
 	// Get user
-	user, err := s.userRepo.GetByID(ctx, userID)
-	if err != nil || user == nil {
-		return dto.ErrUserNotFoundError()
+	user, err := requireUser(ctx, s.userRepo, userID)
+	if err != nil {
+		return err
 	}
 
 	// Verify current password
@@ -163,23 +164,18 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPasswor
 	// Hash new password
 	newHash, err := s.HashPassword(newPassword)
 	if err != nil {
-		return dto.ErrInternalError()
+		return err
 	}
 
-	// Update password
-	if err := s.userRepo.UpdatePassword(ctx, userID, newHash); err != nil {
-		return dto.ErrInternalError()
-	}
-
-	return nil
+	return s.userRepo.UpdatePassword(ctx, userID, newHash)
 }
 
 // UpdateEmailPreferences updates a user's email notification preferences
 func (s *AuthService) UpdateEmailPreferences(ctx context.Context, userID string, updates *dto.UpdateEmailPreferencesRequest) (*domain.User, error) {
 	// Get current user
-	user, err := s.userRepo.GetByID(ctx, userID)
-	if err != nil || user == nil {
-		return nil, dto.ErrUserNotFoundError()
+	user, err := requireUser(ctx, s.userRepo, userID)
+	if err != nil {
+		return nil, err
 	}
 
 	// Apply updates (only update fields that are provided)
@@ -195,11 +191,11 @@ func (s *AuthService) UpdateEmailPreferences(ctx context.Context, userID string,
 
 	// Save preferences
 	if err := s.userRepo.UpdateEmailPreferences(ctx, userID, user.EmailPreferences); err != nil {
-		return nil, dto.ErrInternalError()
+		return nil, err
 	}
 
 	// Get updated user
-	return s.userRepo.GetByID(ctx, userID)
+	return requireUser(ctx, s.userRepo, userID)
 }
 
 // CreateInitialAdmin creates the initial admin user if it doesn't exist

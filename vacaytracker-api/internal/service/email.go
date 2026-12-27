@@ -24,18 +24,18 @@ type EmailService struct {
 	client *resend.Client
 
 	// Pre-compiled templates for performance
-	welcomeHTMLTmpl        *template.Template
-	welcomeTextTmpl        *template.Template
-	requestSubmittedHTML   *template.Template
-	requestSubmittedText   *template.Template
-	requestApprovedHTML    *template.Template
-	requestApprovedText    *template.Template
-	requestRejectedHTML    *template.Template
-	requestRejectedText    *template.Template
-	adminNewRequestHTML    *template.Template
-	adminNewRequestText    *template.Template
-	newsletterHTMLTmpl     *template.Template
-	newsletterTextTmpl     *template.Template
+	welcomeHTMLTmpl      *template.Template
+	welcomeTextTmpl      *template.Template
+	requestSubmittedHTML *template.Template
+	requestSubmittedText *template.Template
+	requestApprovedHTML  *template.Template
+	requestApprovedText  *template.Template
+	requestRejectedHTML  *template.Template
+	requestRejectedText  *template.Template
+	adminNewRequestHTML  *template.Template
+	adminNewRequestText  *template.Template
+	newsletterHTMLTmpl   *template.Template
+	newsletterTextTmpl   *template.Template
 }
 
 // Retry configuration

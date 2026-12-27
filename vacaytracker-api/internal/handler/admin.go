@@ -303,15 +303,7 @@ func (h *AdminHandler) sendReviewEmail(ctx context.Context, vacation *domain.Vac
 // ResetBalances handles POST /api/admin/users/reset-balances
 // Resets all employee vacation balances to the default value from settings
 func (h *AdminHandler) ResetBalances(c *gin.Context) {
-	// Get settings to determine default vacation days
-	settings, err := h.settingsRepo.Get(c.Request.Context())
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-
-	// Reset all balances
-	count, err := h.userService.ResetAllBalances(c.Request.Context(), settings.DefaultVacationDays)
+	count, balance, err := h.userService.ResetAllBalances(c.Request.Context())
 	if err != nil {
 		respondError(c, err)
 		return
@@ -320,8 +312,8 @@ func (h *AdminHandler) ResetBalances(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ResetBalancesResponse{
 		Success:      true,
 		UsersUpdated: count,
-		NewBalance:   settings.DefaultVacationDays,
-		Message:      fmt.Sprintf("Reset vacation balance to %d days for %d employees", settings.DefaultVacationDays, count),
+		NewBalance:   balance,
+		Message:      fmt.Sprintf("Reset vacation balance to %d days for %d employees", balance, count),
 	})
 }
 

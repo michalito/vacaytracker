@@ -526,3 +526,35 @@ func TestVacationService_UnexpectedErrorsAreNotAppErrors(t *testing.T) {
 		})
 	}
 }
+
+// The first write of a transaction must not survive when the second one fails
+func TestVacationService_SavesNothingWhenTheLastWriteFails(t *testing.T) {
+	assertFailedWrite := func(t *testing.T, err error) {
+		t.Helper()
+		require.ErrorContains(t, err, testutil.WriteFailure)
+		var appErr *dto.AppError
+		assert.NotErrorAs(t, err, &appErr)
+	}
+
+	t.Run("approval without a deduction", func(t *testing.T) {
+		f := newVacationFixture(t)
+		f.addRequest(t, "req", 4, domain.StatusPending)
+		testutil.FailWrites(t, f.db, "UPDATE OF vacation_balance ON users")
+
+		assertFailedWrite(t, f.approval("req")())
+
+		assert.Equal(t, domain.StatusPending, f.request(t, "req").Status)
+		assert.Equal(t, 10, f.balance(t, "emp"))
+	})
+
+	t.Run("deduction without an admin's request", func(t *testing.T) {
+		f := newVacationFixture(t)
+		testutil.FailWrites(t, f.db, "INSERT ON vacation_requests")
+
+		_, err := f.Create(context.Background(), "admin", dto.CreateVacationRequest{StartDate: "21/06/2027", EndDate: "23/06/2027"})
+		assertFailedWrite(t, err)
+
+		assert.Empty(t, f.requestsOf(t, "admin"))
+		assert.Equal(t, 10, f.balance(t, "admin"))
+	})
+}
