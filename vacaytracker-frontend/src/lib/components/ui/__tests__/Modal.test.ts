@@ -76,6 +76,24 @@ describe('Modal', () => {
 		await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
 	});
 
+	// The rest of a double click must not repeat the action while the dialog fades out
+	it('is inert from the moment it starts closing', async () => {
+		const fade = Promise.withResolvers<void>();
+		const animation = { finished: fade.promise } as unknown as Animation;
+		const { rerender, onClosed } = setup();
+		const dialog = await screen.findByRole('dialog');
+		dialog.getAnimations = () => [animation];
+		// jsdom does not know `inert`, so Svelte writes its value as text
+		expect(dialog).toHaveAttribute('inert', 'false');
+
+		await rerender({ open: false });
+		expect(dialog).toHaveAttribute('inert', 'true');
+		expect(onClosed).not.toHaveBeenCalled();
+
+		fade.resolve();
+		await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+	});
+
 	it('reports onClosed after Escape', async () => {
 		const { user, onClosed } = setup();
 		await screen.findByRole('dialog');

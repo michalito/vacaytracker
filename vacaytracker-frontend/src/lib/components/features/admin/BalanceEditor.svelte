@@ -20,13 +20,18 @@
 
 	let isEditing = $state(false);
 	let editValue = $state<number | null | undefined>();
-	// The balance the correction is based on; the server refuses to replace another one
-	let baseBalance = $state(0);
 	let isSaving = $state(false);
 
+	// The balance the correction is based on; the server refuses to replace another one
+	let baseBalance = 0;
+
+	function load(balance: number) {
+		baseBalance = balance;
+		editValue = balance;
+	}
+
 	function startEdit() {
-		baseBalance = user.vacationBalance;
-		editValue = baseBalance;
+		load(user.vacationBalance);
 		isEditing = true;
 	}
 
@@ -51,8 +56,10 @@
 			toast.success(`Updated balance for ${user.name}`);
 			isEditing = false;
 		} catch (error) {
-			// Shown to the admin now, so saving again replaces it on purpose
-			baseBalance = getChangedBalance(error) ?? baseBalance;
+			// Start over from the current balance. Keeping the number would let a double click or a
+			// held Enter key replace a balance the admin has not seen yet.
+			const changedBalance = getChangedBalance(error);
+			if (changedBalance !== undefined) load(changedBalance);
 			toast.error('Failed to update balance', error instanceof Error ? error.message : undefined);
 		} finally {
 			isSaving = false;
@@ -81,7 +88,6 @@
 
 	<div class="ml-auto flex items-center gap-2">
 		{#if isEditing}
-			<span class="text-ocean-500 text-sm whitespace-nowrap">{baseBalance} days →</span>
 			<input
 				type="number"
 				bind:value={editValue}

@@ -53,7 +53,9 @@
 			class="presence-fade fixed inset-0 z-50 bg-ocean-900/50 backdrop-blur-sm"
 		/>
 
+		<!-- Inert once it starts closing, or a double click would repeat the action -->
 		<AlertDialog.Content
+			inert={!open}
 			escapeKeydownBehavior={isLoading ? 'ignore' : 'close'}
 			class="presence-pop fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2
 				w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto

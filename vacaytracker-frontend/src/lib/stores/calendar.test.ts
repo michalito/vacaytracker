@@ -310,6 +310,26 @@ describe('calendar store', () => {
 			await expect(calendar.refresh()).resolves.toBeUndefined();
 
 			expect(calendar.currentMonthVacations).toHaveLength(1);
+			expect(calendar.currentMonthError).toBe('offline');
+
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [], month: 6, year: 2025 });
+			await calendar.fetchCurrentMonth();
+			expect(calendar.currentMonthVacations).toEqual([]);
+			expect(calendar.currentMonthError).toBeNull();
+		});
+
+		it('does not report the failure of a fetch that a later one made up for', async () => {
+			const june = { month: 6, year: 2025 };
+			const old = Promise.withResolvers<Awaited<ReturnType<typeof calendarApi.getMonth>>>();
+			vi.mocked(calendarApi.getMonth).mockReturnValueOnce(old.promise);
+			const loading = calendar.fetchCurrentMonth();
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [mockVacation()], ...june });
+
+			await calendar.refresh();
+			old.reject(new Error('timeout'));
+			await loading;
+
+			expect(calendar.currentMonthError).toBeNull();
 		});
 
 		it('refresh is not undone by an older answer that arrives late', async () => {

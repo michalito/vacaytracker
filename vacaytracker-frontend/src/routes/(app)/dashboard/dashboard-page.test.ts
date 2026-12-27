@@ -1,11 +1,11 @@
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TeamVacation, User, VacationRequest } from '#lib/types/index.js';
 
 // Only the HTTP layer is mocked: the real stores and the real page run
 vi.mock('#lib/api/admin.js', () => ({
-	adminApi: { listUsers: vi.fn(), pendingRequests: vi.fn() }
+	adminApi: { listUsers: vi.fn(), pendingRequests: vi.fn(), reviewRequest: vi.fn() }
 }));
 vi.mock('#lib/api/auth.js', () => ({ authApi: { login: vi.fn(), me: vi.fn() } }));
 vi.mock('#lib/api/calendar.js', () => ({ calendarApi: { getMonth: vi.fn() } }));
@@ -19,7 +19,7 @@ import { settingsApi } from '#lib/api/settings.js';
 import { vacationApi } from '#lib/api/vacation.js';
 import TooltipHarness from '#lib/components/ui/__tests__/TooltipHarness.svelte';
 import { auth } from '#lib/stores/auth.svelte.js';
-import { toast } from '#lib/stores/toast.svelte.js';
+import { admin } from '#lib/stores/admin.svelte.js';
 import { vacation } from '#lib/stores/vacation.svelte.js';
 import DashboardPage from './+page.svelte';
 
@@ -44,9 +44,17 @@ const pending: VacationRequest = {
 	updatedAt: '2030-01-01T00:00:00Z'
 };
 
+async function retry(message: string) {
+	const alert = screen.getByText(message).closest<HTMLElement>('[role="alert"]')!;
+	await userEvent.setup().click(within(alert).getByRole('button', { name: 'Try again' }));
+}
+
+function figure(label: string) {
+	return screen.getByText(label).parentElement;
+}
+
 describe('dashboard page', () => {
 	beforeEach(async () => {
-		toast.dismissAll();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		vi.mocked(authApi.login).mockResolvedValue({ token: 'token', user: captain });
 		await auth.login(captain.email, 'password');
@@ -68,19 +76,32 @@ describe('dashboard page', () => {
 		render(TooltipHarness, { props: { component: DashboardPage } });
 
 		expect(await screen.findByText('Alice Smith')).toBeInTheDocument();
-		expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+		await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
 		// The balance did load, the requests did not
-		expect(screen.getByText('days left').parentElement).toHaveTextContent('12');
+		expect(figure('days left')).toHaveTextContent('12');
 		expect(screen.queryByRole('tab', { name: 'Pending' })).not.toBeInTheDocument();
-		expect(toast.toasts).toMatchObject([
-			{ title: 'Failed to load team vacations', description: 'Calendar is down' }
-		]);
+		// The size of the crew did load, the vacations did not: that is not the same as nobody
+		expect(figure('Total Crew')).toHaveTextContent('2');
+		expect(figure('On Leave Today')).toHaveTextContent('–');
+		expect(figure('Upcoming This Week')).toHaveTextContent('–');
+		expect(screen.queryByText('No one is currently on vacation')).not.toBeInTheDocument();
 
 		vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0 });
-		await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
-
+		await retry('Your balance and requests could not be loaded');
 		expect(await screen.findByRole('tab', { name: 'Pending' })).toBeInTheDocument();
-		expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+
+		vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [], month: 1, year: 2030 });
+		await retry('The team overview could not be loaded');
+		expect(await screen.findByText('No one is currently on vacation')).toBeInTheDocument();
+		expect(figure('On Leave Today')).toHaveTextContent('0');
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(adminApi.listUsers).toHaveBeenCalledTimes(1); // it had not failed
+
+		// The page is still open when an approval cannot be followed by the new calendar
+		vi.mocked(calendarApi.getMonth).mockRejectedValue(new Error('Calendar is down'));
+		vi.mocked(adminApi.reviewRequest).mockResolvedValue({ ...pending, status: 'approved' });
+		await admin.reviewRequest('r1', 'approved');
+		expect(await screen.findByText('The team overview could not be loaded')).toBeInTheDocument();
 	});
 
 	describe('left open overnight', () => {

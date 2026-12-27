@@ -196,10 +196,19 @@ function createAdminStore() {
 		]);
 	}
 
+	// Shows a change at once. The figures follow the rows, in case the refresh after it fails.
+	function replaceUser(id: string, user: User | null): void {
+		const previous = users.find((u) => u.id === id);
+		if (!previous) return;
+		users = user ? users.map((u) => (u.id === id ? user : u)) : users.filter((u) => u.id !== id);
+		totalBalance += (user?.vacationBalance ?? 0) - previous.vacationBalance;
+		if (!user) pagination = { ...pagination, total: pagination.total - 1 };
+	}
+
 	async function saveUser(id: string, saving: Promise<User>): Promise<User> {
 		try {
 			const user = await saving;
-			users = users.map((u) => (u.id === id ? user : u));
+			replaceUser(id, user);
 			if (id === auth.user?.id) auth.updateUser(user);
 			refreshAfterEdit(id);
 			return user;
@@ -232,7 +241,7 @@ function createAdminStore() {
 	async function deleteUser(id: string) {
 		try {
 			await adminApi.deleteUser(id);
-			users = users.filter((u) => u.id !== id);
+			replaceUser(id, null);
 			refreshAfterDelete();
 		} catch (e) {
 			// Probably deleted by someone else

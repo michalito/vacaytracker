@@ -142,8 +142,9 @@
 			const message = error instanceof Error ? error.message : 'Failed to save user';
 			const changedBalance = getChangedBalance(error);
 			if (changedBalance !== undefined) {
-				// Shown to the admin now, so saving again replaces it on purpose
-				baseBalance = changedBalance;
+				// Start over from the current balance. Keeping the number would let a double click or
+				// a held Enter key replace a balance the admin has not seen yet.
+				vacationBalance = baseBalance = changedBalance;
 				errors = { vacationBalance: message };
 			}
 			toast.error(message);

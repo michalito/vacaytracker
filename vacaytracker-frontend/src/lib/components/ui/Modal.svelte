@@ -59,7 +59,9 @@
 	<Dialog.Portal>
 		<Dialog.Overlay class="presence-fade fixed inset-0 z-50 bg-ocean-900/50 backdrop-blur-sm" />
 
+		<!-- Inert once it starts closing, or a double click would repeat the action -->
 		<Dialog.Content
+			inert={!open}
 			escapeKeydownBehavior={isSubmitting ? 'ignore' : 'close'}
 			interactOutsideBehavior={isSubmitting ? 'ignore' : 'close'}
 			class={clsx(

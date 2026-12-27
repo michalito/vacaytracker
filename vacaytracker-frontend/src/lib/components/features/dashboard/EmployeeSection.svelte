@@ -11,12 +11,13 @@
 	import type { TeamVacation } from '#lib/types/index.js';
 
 	interface Props {
-		teamVacations?: TeamVacation[];
+		/** Null if they have not been loaded. */
+		teamVacations?: TeamVacation[] | null;
 		isLoadingTeam?: boolean;
 		onRequestVacation?: () => void;
 	}
 
-	let { teamVacations = [], isLoadingTeam = false, onRequestVacation }: Props = $props();
+	let { teamVacations = null, isLoadingTeam = false, onRequestVacation }: Props = $props();
 </script>
 
 <div class="space-y-6">
@@ -36,16 +37,18 @@
 	/>
 
 	<!-- Team Vacations This Month -->
-	<Card>
-		{#snippet header()}
-			<div class="flex items-center justify-between">
-				<h2 class="text-lg font-semibold text-ocean-700">Team Vacations This Month</h2>
-				<Users class="w-5 h-5 text-ocean-400" />
-			</div>
-		{/snippet}
+	{#if teamVacations || isLoadingTeam}
+		<Card>
+			{#snippet header()}
+				<div class="flex items-center justify-between">
+					<h2 class="text-lg font-semibold text-ocean-700">Team Vacations This Month</h2>
+					<Users class="w-5 h-5 text-ocean-400" />
+				</div>
+			{/snippet}
 
-		<TeamVacationList vacations={teamVacations} isLoading={isLoadingTeam} />
-	</Card>
+			<TeamVacationList vacations={teamVacations ?? []} isLoading={isLoadingTeam} />
+		</Card>
+	{/if}
 
 	<!-- Your Requests (Tabbed) -->
 	{#if vacation.isLoading}

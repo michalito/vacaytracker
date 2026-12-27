@@ -160,7 +160,7 @@
 | **toast** | `src/lib/stores/toast.svelte.ts` | toasts | - | add, dismiss, dismissAll, success, error, warning, info |
 | **vacation** | `src/lib/stores/vacation.svelte.ts` | requests, hasLoaded, isLoading, error | pendingRequests, upcomingRequests, pastRequests, usedDays, upcomingDays | fetchRequests, createRequest, cancelRequest |
 | **admin** | `src/lib/stores/admin.svelte.ts` | users, pagination, totalBalance, pendingRequests, settings, newsletterPreview, isLoading (users), isSendingNewsletter, errors (users, pendingRequests, settings) | - | fetchUsers, refreshUsers, createUser, updateUser, deleteUser, updateBalance, resetAllBalances, fetchPendingRequests, reviewRequest, fetchSettings, updateSettings, fetchNewsletterPreview, sendNewsletter |
-| **calendar** | `src/lib/stores/calendar.svelte.ts` | currentDate, viewType, showAll, selectedUserIds, isLoading, error | currentMonth, currentYear, filteredVacations, currentMonthVacations, availableUsers | ensureDataForCurrentView, fetchCurrentMonth, refresh, goToToday, goToPrevious, goToNext, goToDate, setViewType, setShowAll, toggleUserFilter, clearFilters, selectNone, setSelectedUsers |
+| **calendar** | `src/lib/stores/calendar.svelte.ts` | currentDate, viewType, showAll, selectedUserIds, isLoading, error (viewed month), currentMonthError (dashboard) | currentMonth, currentYear, filteredVacations, currentMonthVacations, availableUsers | ensureDataForCurrentView, fetchCurrentMonth, refresh, goToToday, goToPrevious, goToNext, goToDate, setViewType, setShowAll, toggleUserFilter, clearFilters, selectNone, setSelectedUsers |
 
 ### API Modules
 

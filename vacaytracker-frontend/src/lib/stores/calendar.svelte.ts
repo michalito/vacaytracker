@@ -30,7 +30,9 @@ function createCalendarStore() {
 	let monthCache = $state<Map<string, CachedMonth>>(new Map());
 	let isLoading = $state(false);
 	let error = $state<string | null>(null);
+	let currentMonthError = $state<string | null>(null);
 	const viewSequence = createSequence();
+	const currentMonthSequence = createSequence();
 	// Numbers the fetches and refreshes in the order they started
 	let lastOrder = 0;
 	let refreshOrder = 0;
@@ -77,11 +79,11 @@ function createCalendarStore() {
 		return currentViewVacations.filter((v) => selectedUserIds.has(v.userId));
 	});
 
-	// Current month vacations (for dashboard)
+	// Current month vacations (for dashboard); null if they have not been loaded
 	const currentMonthVacations = $derived.by(() => {
 		const today = parseISODate(clock.today);
 		const key = getCacheKey(today.getMonth() + 1, today.getFullYear());
-		return monthCache.get(key)?.vacations ?? [];
+		return monthCache.get(key)?.vacations ?? null;
 	});
 
 	// Cache helpers
@@ -199,8 +201,16 @@ function createCalendarStore() {
 
 	// Fetch current month (convenience method for dashboard)
 	async function fetchCurrentMonth(): Promise<void> {
-		const now = new Date();
-		await fetchMonth(now.getMonth() + 1, now.getFullYear());
+		const isLatest = currentMonthSequence.next();
+		currentMonthError = null;
+		try {
+			const now = new Date();
+			await fetchMonth(now.getMonth() + 1, now.getFullYear());
+		} catch (e) {
+			if (!isLatest()) return;
+			console.error('Failed to fetch the team calendar:', e);
+			currentMonthError = e instanceof Error ? e.message : 'Failed to fetch the team calendar';
+		}
 	}
 
 	// Call when the approved vacations changed. Refetches the dashboard's month now and every
@@ -210,11 +220,7 @@ function createCalendarStore() {
 		monthCache = new Map(
 			[...monthCache].map(([key, cached]) => [key, { ...cached, fetchedAt: 0 }])
 		);
-		try {
-			await fetchCurrentMonth();
-		} catch (e) {
-			console.error('Failed to refresh the team calendar:', e);
-		}
+		await fetchCurrentMonth();
 	}
 
 	return {
@@ -251,6 +257,9 @@ function createCalendarStore() {
 		},
 		get currentMonthVacations() {
 			return currentMonthVacations;
+		},
+		get currentMonthError() {
+			return currentMonthError;
 		},
 
 		// Actions

@@ -73,7 +73,29 @@ describe('BalanceEditor', () => {
 		expect(screen.getByText('17')).toBeInTheDocument();
 	});
 
-	it('replaces a balance that changed during the edit only after showing it', async () => {
+	it.each(['a double click', 'a held Enter key'])(
+		'does not replace a balance that changed during the edit because of %s',
+		async (repeat) => {
+			vi.mocked(admin.updateBalance).mockRejectedValueOnce(
+				new ApiException('BALANCE_CHANGED', 'changed to 17', 409, { current: 17 })
+			);
+			const { user, input, save } = await startEdit();
+			await user.clear(input);
+			await user.type(input, '22');
+
+			if (repeat === 'a double click') {
+				await save();
+				await save();
+			} else {
+				await user.keyboard('{Enter>5/}');
+			}
+
+			expect(vi.mocked(admin.updateBalance).mock.calls).toEqual([['u1', 22, 20]]);
+			expect(toast.toasts).toMatchObject([{ type: 'error', description: 'changed to 17' }]);
+		}
+	);
+
+	it('replaces a balance that changed during the edit when it is entered again', async () => {
 		vi.mocked(admin.updateBalance).mockRejectedValueOnce(
 			new ApiException('BALANCE_CHANGED', 'changed to 17', 409, { current: 17 })
 		);
@@ -84,10 +106,11 @@ describe('BalanceEditor', () => {
 
 		await save();
 		expect(admin.updateBalance).toHaveBeenLastCalledWith('u1', 22, 20);
-		expect(await screen.findByText('17 days →')).toBeInTheDocument();
 		expect(toast.toasts[0].description).toBe('changed to 17');
-		expect(input).toHaveValue(22);
+		expect(input).toHaveValue(17);
 
+		await user.clear(input);
+		await user.type(input, '22');
 		await save();
 		expect(admin.updateBalance).toHaveBeenLastCalledWith('u1', 22, 17);
 		await waitFor(() => expect(input).not.toBeInTheDocument());

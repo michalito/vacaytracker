@@ -33,8 +33,12 @@ function balanceInput() {
 
 describe('UserModal', () => {
 	beforeEach(() => {
-		vi.mocked(admin.createUser).mockResolvedValue(undefined as never);
-		vi.mocked(admin.updateUser).mockResolvedValue(undefined as never);
+		vi.mocked(admin.createUser)
+			.mockReset()
+			.mockResolvedValue(undefined as never);
+		vi.mocked(admin.updateUser)
+			.mockReset()
+			.mockResolvedValue(undefined as never);
 	});
 
 	it('reports onClosed when cancelled', async () => {
@@ -149,7 +153,24 @@ describe('UserModal', () => {
 		expect(changes).not.toHaveProperty('expectedBalance');
 	});
 
-	it('replaces a balance that changed during the edit only after showing it', async () => {
+	it('does not replace a balance that changed during the edit because of a double click', async () => {
+		vi.mocked(admin.updateUser).mockRejectedValueOnce(
+			new ApiException('BALANCE_CHANGED', 'changed to 17', 409, { current: 17 })
+		);
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: alice } });
+		await user.clear(await balanceInput());
+		await user.type(await balanceInput(), '22');
+		await user.dblClick(screen.getByRole('button', { name: 'Save Changes' }));
+		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+		const [first, ...repeated] = vi.mocked(admin.updateUser).mock.calls;
+		expect(first[1]).toMatchObject({ vacationBalance: 22, expectedBalance: 20 });
+		expect(repeated).toHaveLength(1);
+		expect(repeated[0][1]).not.toHaveProperty('vacationBalance');
+	});
+
+	it('replaces a balance that changed during the edit only when it is entered again', async () => {
 		vi.mocked(admin.updateUser).mockRejectedValueOnce(
 			new ApiException('BALANCE_CHANGED', 'changed to 17', 409, { current: 17 })
 		);
@@ -165,8 +186,10 @@ describe('UserModal', () => {
 			expect.objectContaining({ vacationBalance: 22, expectedBalance: 20 })
 		);
 		expect(await screen.findByText('changed to 17')).toBeInTheDocument();
-		expect(await balanceInput()).toHaveValue(22);
+		expect(await balanceInput()).toHaveValue(17);
 
+		await user.clear(await balanceInput());
+		await user.type(await balanceInput(), '22');
 		await user.click(save);
 		expect(admin.updateUser).toHaveBeenLastCalledWith(
 			'u1',

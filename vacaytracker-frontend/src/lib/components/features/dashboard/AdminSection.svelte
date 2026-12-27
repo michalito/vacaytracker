@@ -12,18 +12,19 @@
 
 	interface Props {
 		isLoading?: boolean;
-		teamVacations?: TeamVacation[];
+		/** Null if they have not been loaded. */
+		teamVacations?: TeamVacation[] | null;
 	}
 
-	let { isLoading = false, teamVacations = [] }: Props = $props();
+	let { isLoading = false, teamVacations = null }: Props = $props();
 
 	const today = $derived(clock.today);
 
-	const onLeaveToday = $derived(teamVacations.filter((v) => isOngoing(v, today)).length);
+	const onLeaveToday = $derived(teamVacations?.filter((v) => isOngoing(v, today)).length);
 
 	const upcomingThisWeek = $derived.by(() => {
 		const weekFromNow = formatDateISO(addDays(parseISODate(today), 7));
-		return teamVacations.filter((v) => v.startDate > today && v.startDate <= weekFromNow).length;
+		return teamVacations?.filter((v) => v.startDate > today && v.startDate <= weekFromNow).length;
 	});
 </script>
 
@@ -41,10 +42,15 @@
 					icon={Users}
 					color="ocean"
 				/>
-				<StatsCard title="On Leave Today" value={onLeaveToday} icon={Umbrella} color="coral" />
+				<StatsCard
+					title="On Leave Today"
+					value={onLeaveToday ?? '–'}
+					icon={Umbrella}
+					color="coral"
+				/>
 				<StatsCard
 					title="Upcoming This Week"
-					value={upcomingThisWeek}
+					value={upcomingThisWeek ?? '–'}
 					icon={CalendarDays}
 					color="ocean"
 				/>
