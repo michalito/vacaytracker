@@ -9,6 +9,7 @@ import (
 
 	"vacaytracker-api/internal/domain"
 	"vacaytracker-api/internal/dto"
+	"vacaytracker-api/internal/repository"
 	"vacaytracker-api/internal/repository/sqlite"
 	"vacaytracker-api/internal/service"
 	"vacaytracker-api/internal/testutil"
@@ -305,20 +306,20 @@ func TestUserList_NormalizesPagination(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			role := domain.RoleAdmin
 			repo := &testutil.MockUserRepository{
-				GetAllFn: func(_ context.Context, gotRole *domain.Role, search string, limit, offset int) ([]*domain.User, int, error) {
+				GetAllFn: func(_ context.Context, gotRole *domain.Role, search string, limit, offset int) (*repository.UserPage, error) {
 					assert.Equal(t, &role, gotRole)
 					assert.Equal(t, "ali", search)
 					assert.Equal(t, tt.wantLimit, limit)
 					assert.Equal(t, tt.wantOffset, offset)
-					return []*domain.User{{ID: "user-1"}}, 7, nil
+					return &repository.UserPage{Users: []*domain.User{{ID: "user-1"}}, Total: 7}, nil
 				},
 			}
 
-			users, total, err := service.NewUserService(repo, nil, nil).List(context.Background(), &role, "ali", tt.page, tt.limit)
+			page, err := service.NewUserService(repo, nil, nil).List(context.Background(), &role, "ali", tt.page, tt.limit)
 
 			require.NoError(t, err)
-			assert.Len(t, users, 1)
-			assert.Equal(t, 7, total)
+			assert.Len(t, page.Users, 1)
+			assert.Equal(t, 7, page.Total)
 		})
 	}
 }
@@ -337,7 +338,7 @@ func TestUserService_UnexpectedErrorsAreNotAppErrors(t *testing.T) {
 		"Update":           func() error { _, err := f.Update(ctx, "emp", dto.UpdateUserRequest{Name: "X"}, "admin"); return err },
 		"Delete":           func() error { return f.Delete(ctx, "emp", "admin") },
 		"GetByID":          func() error { _, err := f.GetByID(ctx, "emp"); return err },
-		"List":             func() error { _, _, err := f.List(ctx, nil, "", 1, 20); return err },
+		"List":             func() error { _, err := f.List(ctx, nil, "", 1, 20); return err },
 		"UpdateBalance":    func() error { _, err := f.UpdateBalance(ctx, "emp", 5); return err },
 		"ResetAllBalances": func() error { _, _, err := f.ResetAllBalances(ctx); return err },
 	}

@@ -61,7 +61,8 @@ describe('dashboard page', () => {
 		vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [pending], total: 1 });
 		vi.mocked(adminApi.listUsers).mockResolvedValue({
 			users: [captain],
-			pagination: { page: 1, limit: 1, total: 2, totalPages: 2 }
+			pagination: { page: 1, limit: 1, total: 2, totalPages: 2 },
+			totalBalance: 0
 		});
 
 		render(TooltipHarness, { props: { component: DashboardPage } });
@@ -107,7 +108,8 @@ describe('dashboard page', () => {
 			vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
 			vi.mocked(adminApi.listUsers).mockResolvedValue({
 				users: [captain],
-				pagination: { page: 1, limit: 1, total: 2, totalPages: 2 }
+				pagination: { page: 1, limit: 1, total: 2, totalPages: 2 },
+				totalBalance: 0
 			});
 			await vacation.fetchRequests({ force: true });
 

@@ -1,13 +1,10 @@
 import { authApi } from '#lib/api/auth.js';
 import type { User } from '#lib/types/index.js';
-import { createSequence } from '#lib/utils/sequence.js';
 
 function createAuthStore() {
 	let user = $state<User | null>(null);
 	let isLoading = $state(true);
 	let error = $state<string | null>(null);
-
-	const balanceSequence = createSequence();
 
 	const isAuthenticated = $derived(user !== null);
 	const isAdmin = $derived(user?.role === 'admin');
@@ -53,19 +50,8 @@ function createAuthStore() {
 	}
 
 	function updateUser(updates: Partial<User>): void {
-		if (!user) return;
-		user = { ...user, ...updates };
-		if (updates.vacationBalance !== undefined) balanceSequence.next();
-	}
-
-	// The balance changes on the server when a request is reviewed; the rest of the user does not
-	async function refreshBalance(): Promise<void> {
-		const isLatest = balanceSequence.next();
-		try {
-			const { vacationBalance } = await authApi.me();
-			if (isLatest()) updateUser({ vacationBalance });
-		} catch (e) {
-			if (isLatest()) throw e;
+		if (user) {
+			user = { ...user, ...updates };
 		}
 	}
 
@@ -91,8 +77,7 @@ function createAuthStore() {
 		initialize,
 		login,
 		logout,
-		updateUser,
-		refreshBalance
+		updateUser
 	};
 }
 

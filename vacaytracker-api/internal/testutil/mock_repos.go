@@ -14,7 +14,7 @@ type MockUserRepository struct {
 	CreateFn                  func(ctx context.Context, user *domain.User) error
 	GetByIDFn                 func(ctx context.Context, id string) (*domain.User, error)
 	GetByEmailFn              func(ctx context.Context, email string) (*domain.User, error)
-	GetAllFn                  func(ctx context.Context, role *domain.Role, search string, limit, offset int) ([]*domain.User, int, error)
+	GetAllFn                  func(ctx context.Context, role *domain.Role, search string, limit, offset int) (*repository.UserPage, error)
 	GetByRoleFn               func(ctx context.Context, role domain.Role) ([]*domain.User, error)
 	CountByRoleFn             func(ctx context.Context, role domain.Role) (int, error)
 	UpdateProfileFn           func(ctx context.Context, user *domain.User) error
@@ -51,11 +51,11 @@ func (m *MockUserRepository) GetByEmail(ctx context.Context, email string) (*dom
 	return nil, nil
 }
 
-func (m *MockUserRepository) GetAll(ctx context.Context, role *domain.Role, search string, limit, offset int) ([]*domain.User, int, error) {
+func (m *MockUserRepository) GetAll(ctx context.Context, role *domain.Role, search string, limit, offset int) (*repository.UserPage, error) {
 	if m.GetAllFn != nil {
 		return m.GetAllFn(ctx, role, search, limit, offset)
 	}
-	return nil, 0, nil
+	return &repository.UserPage{}, nil
 }
 
 func (m *MockUserRepository) GetByRole(ctx context.Context, role domain.Role) ([]*domain.User, error) {

@@ -5,9 +5,9 @@
 	import { formatDateLong } from '#lib/utils/date.js';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
+	import LoadError from '#lib/components/ui/LoadError.svelte';
 	import PasswordChange from '#lib/components/features/auth/PasswordChange.svelte';
 	import EmailPreferences from '#lib/components/features/auth/EmailPreferences.svelte';
-	import VacationLoadError from '#lib/components/features/vacation/VacationLoadError.svelte';
 	import { User, Calendar, Briefcase } from 'lucide-svelte';
 
 	// Also updates the balance shown here, which may have changed since the user signed in
@@ -26,7 +26,12 @@
 		<p class="text-ocean-600">Manage your account and preferences</p>
 	</div>
 
-	<VacationLoadError />
+	{#if vacation.error}
+		<LoadError
+			message="Your balance could not be loaded"
+			onRetry={() => vacation.fetchRequests({ force: true })}
+		/>
+	{/if}
 
 	<!-- Profile Card -->
 	<Card>

@@ -134,8 +134,8 @@ func TestAdminListUsers_Success(t *testing.T) {
 		sampleUser("u2", "bob@test.com", "Bob", domain.RoleAdmin, 25),
 	}
 
-	deps.userRepo.GetAllFn = func(ctx context.Context, role *domain.Role, search string, limit, offset int) ([]*domain.User, int, error) {
-		return users, 2, nil
+	deps.userRepo.GetAllFn = func(ctx context.Context, role *domain.Role, search string, limit, offset int) (*repository.UserPage, error) {
+		return &repository.UserPage{Users: users, Total: 2, TotalBalance: 45}, nil
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
@@ -152,6 +152,7 @@ func TestAdminListUsers_Success(t *testing.T) {
 	assert.Equal(t, 20, resp.Pagination.Limit)
 	assert.Equal(t, 2, resp.Pagination.Total)
 	assert.Equal(t, 1, resp.Pagination.TotalPages)
+	assert.Equal(t, 45, resp.TotalBalance)
 	assert.Equal(t, "u1", resp.Users[0].ID)
 	assert.Equal(t, "u2", resp.Users[1].ID)
 }
@@ -160,9 +161,12 @@ func TestAdminListUsers_WithRoleFilter(t *testing.T) {
 	deps := setupAdminTest(t)
 
 	var capturedRole *domain.Role
-	deps.userRepo.GetAllFn = func(ctx context.Context, role *domain.Role, search string, limit, offset int) ([]*domain.User, int, error) {
+	deps.userRepo.GetAllFn = func(ctx context.Context, role *domain.Role, search string, limit, offset int) (*repository.UserPage, error) {
 		capturedRole = role
-		return []*domain.User{sampleUser("u1", "alice@test.com", "Alice", domain.RoleEmployee, 20)}, 1, nil
+		return &repository.UserPage{
+			Users: []*domain.User{sampleUser("u1", "alice@test.com", "Alice", domain.RoleEmployee, 20)},
+			Total: 1,
+		}, nil
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/users?role=employee", nil)
@@ -831,10 +835,13 @@ func TestAdminListUsers_WithPagination(t *testing.T) {
 	deps := setupAdminTest(t)
 
 	var capturedLimit, capturedOffset int
-	deps.userRepo.GetAllFn = func(ctx context.Context, role *domain.Role, search string, limit, offset int) ([]*domain.User, int, error) {
+	deps.userRepo.GetAllFn = func(ctx context.Context, role *domain.Role, search string, limit, offset int) (*repository.UserPage, error) {
 		capturedLimit = limit
 		capturedOffset = offset
-		return []*domain.User{sampleUser("u1", "a@test.com", "A", domain.RoleEmployee, 20)}, 50, nil
+		return &repository.UserPage{
+			Users: []*domain.User{sampleUser("u1", "a@test.com", "A", domain.RoleEmployee, 20)},
+			Total: 50,
+		}, nil
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/users?page=3&limit=10", nil)

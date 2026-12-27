@@ -711,9 +711,12 @@ Authorization: Bearer <token>
     "limit": 20,
     "total": 45,
     "totalPages": 3
-  }
+  },
+  "totalBalance": 812
 }
 ```
+
+`pagination.total` and `totalBalance` (the sum of `vacationBalance`) cover all matching users, not only this page. A `page` after the last one returns an empty list.
 
 **Implementation File:** `internal/handler/admin.go`
 

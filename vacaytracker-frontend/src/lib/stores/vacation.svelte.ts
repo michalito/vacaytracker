@@ -1,3 +1,4 @@
+import { authApi } from '#lib/api/auth.js';
 import { isStateConflict } from '#lib/api/client.js';
 import { vacationApi } from '#lib/api/vacation.js';
 import { auth } from '#lib/stores/auth.svelte.js';
@@ -63,14 +64,17 @@ function createVacationStore() {
 		isLoading = !hasLoaded;
 
 		// Each answer is used even if the other one fails
-		const [list, balance] = await Promise.allSettled([vacationApi.list(), auth.refreshBalance()]);
+		const [list, user] = await Promise.allSettled([vacationApi.list(), authApi.me()]);
 		if (!isLatest()) return;
 
 		if (list.status === 'fulfilled') {
 			requests = list.value.requests;
 			hasLoaded = true;
 		}
-		const failure = [list, balance].find((result) => result.status === 'rejected');
+		if (user.status === 'fulfilled') {
+			auth.updateUser({ vacationBalance: user.value.vacationBalance });
+		}
+		const failure = [list, user].find((result) => result.status === 'rejected');
 		if (failure) {
 			console.error('Failed to fetch requests and balance:', failure.reason);
 			error = failure.reason instanceof Error ? failure.reason.message : 'Failed to fetch requests';
@@ -80,16 +84,23 @@ function createVacationStore() {
 		isLoading = false;
 	}
 
+	// The server refused a change because this page was out of date, for example after a review
+	async function reloadAfterConflict(): Promise<void> {
+		calendar.refresh();
+		await fetchRequests({ force: true });
+	}
+
 	async function createRequest(data: CreateVacationForm): Promise<VacationRequest> {
 		try {
 			const created = await vacationApi.create(data);
-			requests = [created, ...requests];
+			// A fetch that ran at the same time may have brought it already
+			if (!requests.some((r) => r.id === created.id)) requests = [created, ...requests];
 			fetchRequests({ force: true });
 			// Requests from admins are approved immediately
 			if (created.status === 'approved') calendar.refresh();
 			return created;
 		} catch (e) {
-			if (isStateConflict(e)) fetchRequests({ force: true });
+			if (isStateConflict(e)) reloadAfterConflict();
 			throw e;
 		}
 	}
@@ -100,8 +111,7 @@ function createVacationStore() {
 			requests = requests.filter((r) => r.id !== id);
 			fetchRequests({ force: true });
 		} catch (e) {
-			// Probably reviewed in the meantime: show the decision
-			if (isStateConflict(e)) await fetchRequests({ force: true });
+			if (isStateConflict(e)) await reloadAfterConflict();
 			throw e;
 		}
 	}

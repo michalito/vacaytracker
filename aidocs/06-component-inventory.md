@@ -96,6 +96,7 @@
 | **Pagination** | `src/lib/components/ui/Pagination.svelte` | page, totalPages, class | - | onPageChange |
 | **Modal** | `src/lib/components/ui/Modal.svelte` | open (bindable), title, icon, iconClass, description (string or snippet), size (`md`/`xl`), closeLabel, isSubmitting (blocks dismissal), class, children, footer (snippet) | - | onClosed (after any close: button, Escape, overlay, or `open = false`) |
 | **ConfirmDialog** | `src/lib/components/ui/ConfirmDialog.svelte` | open (bindable), title, description (string or snippet), confirmText, cancelText, variant (`danger`/`warning`), isLoading (blocks dismissal) | - | onConfirm, onClosed |
+| **LoadError** | `src/lib/components/ui/LoadError.svelte` | message | - | onRetry |
 | **Select** | `src/lib/components/ui/Select.svelte` | value (bindable), options, placeholder, disabled, label (linked via `for`/`id`), aria-label, id | open | onchange (every change) |
 | **Tooltip** | `src/lib/components/ui/Tooltip.svelte` | content (string or snippet), placement, openDelay, disabled, child (snippet receiving `{ props }` to spread on one element) | - | - |
 
@@ -115,7 +116,6 @@
 |-----------|------|-------|-------|-------------|
 | **BalanceDisplay** | `src/lib/components/features/vacation/BalanceDisplay.svelte` | current, total, size | - | Shows vacation balance as progress ring |
 | **RequestModal** | `src/lib/components/features/vacation/RequestModal.svelte` | open (bindable), weekendPolicy | dateRange, reason, isSubmitting, dateError (reset on every open) | Request form on the shared `Modal`; previews business days with the public weekend policy |
-| **VacationLoadError** | `src/lib/components/features/vacation/VacationLoadError.svelte` | - | - | Warning with "Try again" while `vacation.error` is set; belongs on every page that shows the balance |
 | **RequestList** | `src/lib/components/features/vacation/RequestList.svelte` | requests | - | List of vacation request cards |
 | **RequestCard** | `src/lib/components/features/vacation/RequestCard.svelte` | request | isCancelling | Individual vacation request display |
 | **DateRangePicker** | `src/lib/components/features/vacation/DateRangePicker.svelte` | startDate, endDate, minDate | - | Date range selection with validation |
@@ -155,11 +155,11 @@
 
 | Store | File | State | Derived | Methods |
 |-------|------|-------|---------|---------|
-| **auth** | `src/lib/stores/auth.svelte.ts` | user, isLoading, error | isAuthenticated, isAdmin, isEmployee | initialize, login, logout, updateUser, refreshBalance |
+| **auth** | `src/lib/stores/auth.svelte.ts` | user, isLoading, error | isAuthenticated, isAdmin, isEmployee | initialize, login, logout, updateUser |
 | **clock** | `src/lib/stores/clock.svelte.ts` | - | today (`YYYY-MM-DD`, checked every minute while something renders it) | - |
 | **toast** | `src/lib/stores/toast.svelte.ts` | toasts | - | add, dismiss, dismissAll, success, error, warning, info |
 | **vacation** | `src/lib/stores/vacation.svelte.ts` | requests, hasLoaded, isLoading, error | pendingRequests, upcomingRequests, pastRequests, usedDays, upcomingDays | fetchRequests, createRequest, cancelRequest |
-| **admin** | `src/lib/stores/admin.svelte.ts` | users, pagination, pendingRequests, settings, newsletterPreview, isLoading, isSendingNewsletter, error | - | fetchUsers, createUser, updateUser, deleteUser, updateBalance, resetAllBalances, fetchPendingRequests, reviewRequest, fetchSettings, updateSettings, fetchNewsletterPreview, sendNewsletter |
+| **admin** | `src/lib/stores/admin.svelte.ts` | users, pagination, totalBalance, pendingRequests, settings, newsletterPreview, isLoading (users), isSendingNewsletter, errors (users, pendingRequests, settings) | - | fetchUsers, refreshUsers, createUser, updateUser, deleteUser, updateBalance, resetAllBalances, fetchPendingRequests, reviewRequest, fetchSettings, updateSettings, fetchNewsletterPreview, sendNewsletter |
 | **calendar** | `src/lib/stores/calendar.svelte.ts` | currentDate, viewType, showAll, selectedUserIds, isLoading, error | currentMonth, currentYear, filteredVacations, currentMonthVacations, availableUsers | ensureDataForCurrentView, fetchCurrentMonth, refresh, goToToday, goToPrevious, goToNext, goToDate, setViewType, setShowAll, toggleUserFilter, clearFilters, selectNone, setSelectedUsers |
 
 ### API Modules

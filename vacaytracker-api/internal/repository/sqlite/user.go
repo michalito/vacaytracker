@@ -87,7 +87,7 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*domain.
 }
 
 // GetAll retrieves all users with optional filtering and pagination
-func (r *UserRepository) GetAll(ctx context.Context, role *domain.Role, search string, limit, offset int) ([]*domain.User, int, error) {
+func (r *UserRepository) GetAll(ctx context.Context, role *domain.Role, search string, limit, offset int) (*repository.UserPage, error) {
 	// Build query with filters
 	baseQuery := "FROM users WHERE 1=1"
 	args := []any{}
@@ -103,11 +103,12 @@ func (r *UserRepository) GetAll(ctx context.Context, role *domain.Role, search s
 		args = append(args, searchPattern, searchPattern)
 	}
 
-	// Get total count
-	var total int
-	countQuery := "SELECT COUNT(*) " + baseQuery
-	if err := r.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("failed to count users: %w", err)
+	page := &repository.UserPage{}
+
+	// Get the figures over all matching users
+	totalsQuery := "SELECT COUNT(*), COALESCE(SUM(vacation_balance), 0) " + baseQuery
+	if err := r.db.QueryRowContext(ctx, totalsQuery, args...).Scan(&page.Total, &page.TotalBalance); err != nil {
+		return nil, fmt.Errorf("failed to count users: %w", err)
 	}
 
 	// Get users with pagination
@@ -118,16 +119,15 @@ func (r *UserRepository) GetAll(ctx context.Context, role *domain.Role, search s
 
 	rows, err := r.db.QueryContext(ctx, selectQuery, args...)
 	if err != nil {
-		return nil, 0, fmt.Errorf("failed to query users: %w", err)
+		return nil, fmt.Errorf("failed to query users: %w", err)
 	}
 	defer rows.Close()
 
-	users, err := scanUsers(rows)
-	if err != nil {
-		return nil, 0, err
+	if page.Users, err = scanUsers(rows); err != nil {
+		return nil, err
 	}
 
-	return users, total, nil
+	return page, nil
 }
 
 // GetByRole retrieves all users with a specific role

@@ -246,6 +246,24 @@ describe('vacation store', () => {
 			expect(ids(vacation.requests)).toEqual(['2', '1']);
 		});
 
+		it('shows it only once if a fetch already brought it', async () => {
+			const pending = mockRequest({ totalDays: 3 });
+			const answer = Promise.withResolvers<VacationRequest>();
+			vi.mocked(vacationApi.create).mockReturnValue(answer.promise);
+			const creating = vacation.createRequest(DATES);
+
+			// Reviewed before the answer to its creation arrives
+			serve([{ ...pending, startDate: '2025-06-02', status: 'approved' }]);
+			await vacation.fetchRequests({ force: true });
+			vi.mocked(vacationApi.list).mockRejectedValue(new Error('Network failure'));
+			answer.resolve(pending);
+			await creating;
+			await settle();
+
+			expect(vacation.requests).toMatchObject([{ id: '1', status: 'approved' }]);
+			expect(vacation.usedDays).toBe(3);
+		});
+
 		it('updates the balance and the team calendar when it is approved immediately', async () => {
 			await vacation.fetchRequests();
 			const created = mockRequest({ status: 'approved' });
@@ -314,6 +332,7 @@ describe('vacation store', () => {
 			expect(ids(vacation.pendingRequests)).toEqual(['2']);
 			expect(ids(vacation.upcomingRequests)).toEqual(['1']);
 			expect(auth.user?.vacationBalance).toBe(15);
+			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1); // the team sees it now
 		});
 
 		it('keeps the request when the server cannot be reached', async () => {

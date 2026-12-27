@@ -1,7 +1,7 @@
 /**
- * Puts overlapping work on the same data in order, so that a slow, outdated answer can be told
- * apart from the latest one. Call `next()` when a fetch starts or when the data changes; the
- * returned function says whether that is still the last thing that happened.
+ * Puts overlapping fetches of the same data in order, so that a slow, outdated answer can be told
+ * apart from the latest one. Call `next()` when a fetch starts; the returned function says whether
+ * it is still the last one that was started.
  */
 export function createSequence() {
 	let latest = 0;

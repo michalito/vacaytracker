@@ -34,12 +34,21 @@ type Transactor interface {
 	WithinTx(ctx context.Context, fn func(tx Repositories) error) error
 }
 
+// UserPage is one page of the users that match a query, with figures over all of them
+type UserPage struct {
+	Users []*domain.User
+	// Total is the number of matching users on all pages
+	Total int
+	// TotalBalance is the number of days left of the matching users on all pages
+	TotalBalance int
+}
+
 // UserRepository defines user data access operations
 type UserRepository interface {
 	Create(ctx context.Context, user *domain.User) error
 	GetByID(ctx context.Context, id string) (*domain.User, error)
 	GetByEmail(ctx context.Context, email string) (*domain.User, error)
-	GetAll(ctx context.Context, role *domain.Role, search string, limit, offset int) ([]*domain.User, int, error)
+	GetAll(ctx context.Context, role *domain.Role, search string, limit, offset int) (*UserPage, error)
 	GetByRole(ctx context.Context, role domain.Role) ([]*domain.User, error)
 	CountByRole(ctx context.Context, role domain.Role) (int, error)
 	// UpdateProfile saves the email, name, role and start date. The balance and the email

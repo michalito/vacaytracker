@@ -86,28 +86,29 @@ func (h *AdminHandler) ListUsers(c *gin.Context) {
 		}
 	}
 
-	users, total, err := h.userService.List(c.Request.Context(), role, search, page, limit)
+	result, err := h.userService.List(c.Request.Context(), role, search, page, limit)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
 
 	// Convert to response DTOs
-	responses := make([]*dto.UserResponse, len(users))
-	for i, user := range users {
+	responses := make([]*dto.UserResponse, len(result.Users))
+	for i, user := range result.Users {
 		responses[i] = dto.ToUserResponse(user)
 	}
 
-	totalPages := (total + limit - 1) / limit
+	totalPages := (result.Total + limit - 1) / limit
 
 	c.JSON(http.StatusOK, dto.UserListResponse{
 		Users: responses,
 		Pagination: &dto.PaginationInfo{
 			Page:       page,
 			Limit:      limit,
-			Total:      total,
+			Total:      result.Total,
 			TotalPages: totalPages,
 		},
+		TotalBalance: result.TotalBalance,
 	})
 }
 

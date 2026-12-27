@@ -50,6 +50,8 @@ func ToUserResponse(user *domain.User) *UserResponse {
 type UserListResponse struct {
 	Users      []*UserResponse `json:"users"`
 	Pagination *PaginationInfo `json:"pagination"`
+	// TotalBalance is the sum over all pages, like Pagination.Total
+	TotalBalance int `json:"totalBalance"`
 }
 
 // PaginationInfo represents pagination metadata

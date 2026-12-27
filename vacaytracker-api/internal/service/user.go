@@ -67,7 +67,7 @@ func (s *UserService) GetByID(ctx context.Context, id string) (*domain.User, err
 }
 
 // List lists all users with optional filtering and pagination
-func (s *UserService) List(ctx context.Context, role *domain.Role, search string, page, limit int) ([]*domain.User, int, error) {
+func (s *UserService) List(ctx context.Context, role *domain.Role, search string, page, limit int) (*repository.UserPage, error) {
 	if page < 1 {
 		page = 1
 	}

@@ -103,6 +103,8 @@ export interface TeamVacationResponse {
 export interface UserListResponse {
 	users: User[];
 	pagination: PaginationInfo;
+	/** Days left of all matching users, not only of this page. */
+	totalBalance: number;
 }
 
 // Form Types

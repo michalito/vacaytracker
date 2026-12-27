@@ -197,28 +197,29 @@ func TestUserGetAll_Pagination(t *testing.T) {
 	}
 
 	// Fetch first page (limit 2, offset 0)
-	users, total, err := repo.GetAll(ctx, nil, "", 2, 0)
+	page, err := repo.GetAll(ctx, nil, "", 2, 0)
 	require.NoError(t, err)
-	assert.Equal(t, 5, total)
-	assert.Len(t, users, 2)
+	assert.Equal(t, 5, page.Total)
+	assert.Len(t, page.Users, 2)
 
 	// Fetch second page
-	users, total, err = repo.GetAll(ctx, nil, "", 2, 2)
+	page, err = repo.GetAll(ctx, nil, "", 2, 2)
 	require.NoError(t, err)
-	assert.Equal(t, 5, total)
-	assert.Len(t, users, 2)
+	assert.Equal(t, 5, page.Total)
+	assert.Len(t, page.Users, 2)
 
 	// Fetch third page (only 1 remaining)
-	users, total, err = repo.GetAll(ctx, nil, "", 2, 4)
+	page, err = repo.GetAll(ctx, nil, "", 2, 4)
 	require.NoError(t, err)
-	assert.Equal(t, 5, total)
-	assert.Len(t, users, 1)
+	assert.Equal(t, 5, page.Total)
+	assert.Equal(t, 125, page.TotalBalance) // of all pages, not of this one
+	assert.Len(t, page.Users, 1)
 
 	// Beyond range
-	users, total, err = repo.GetAll(ctx, nil, "", 2, 10)
+	page, err = repo.GetAll(ctx, nil, "", 2, 10)
 	require.NoError(t, err)
-	assert.Equal(t, 5, total)
-	assert.Len(t, users, 0)
+	assert.Equal(t, 5, page.Total)
+	assert.Len(t, page.Users, 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -238,21 +239,22 @@ func TestUserGetAll_RoleFilter(t *testing.T) {
 
 	// Filter admins
 	adminRole := domain.RoleAdmin
-	users, total, err := repo.GetAll(ctx, &adminRole, "", 100, 0)
+	page, err := repo.GetAll(ctx, &adminRole, "", 100, 0)
 	require.NoError(t, err)
-	assert.Equal(t, 2, total)
-	assert.Len(t, users, 2)
-	for _, u := range users {
+	assert.Equal(t, 2, page.Total)
+	assert.Len(t, page.Users, 2)
+	for _, u := range page.Users {
 		assert.Equal(t, domain.RoleAdmin, u.Role)
 	}
 
 	// Filter employees
 	empRole := domain.RoleEmployee
-	users, total, err = repo.GetAll(ctx, &empRole, "", 100, 0)
+	page, err = repo.GetAll(ctx, &empRole, "", 100, 0)
 	require.NoError(t, err)
-	assert.Equal(t, 3, total)
-	assert.Len(t, users, 3)
-	for _, u := range users {
+	assert.Equal(t, 3, page.Total)
+	assert.Equal(t, 75, page.TotalBalance)
+	assert.Len(t, page.Users, 3)
+	for _, u := range page.Users {
 		assert.Equal(t, domain.RoleEmployee, u.Role)
 	}
 }
@@ -271,23 +273,24 @@ func TestUserGetAll_Search(t *testing.T) {
 	testutil.CreateTestUser(t, repo, "s-3", "echo@example.com", "Echo Chamber", domain.RoleEmployee, 25)
 
 	// Search by name substring — "Brown" only matches one user by name
-	users, total, err := repo.GetAll(ctx, nil, "Brown", 100, 0)
+	page, err := repo.GetAll(ctx, nil, "Brown", 100, 0)
 	require.NoError(t, err)
-	assert.Equal(t, 1, total)
-	assert.Len(t, users, 1)
-	assert.Equal(t, "Charlie Brown", users[0].Name)
+	assert.Equal(t, 1, page.Total)
+	assert.Len(t, page.Users, 1)
+	assert.Equal(t, "Charlie Brown", page.Users[0].Name)
 
 	// Search by email substring — "charlie" matches both by email (LIKE is case-insensitive in SQLite)
-	users, total, err = repo.GetAll(ctx, nil, "charlie", 100, 0)
+	page, err = repo.GetAll(ctx, nil, "charlie", 100, 0)
 	require.NoError(t, err)
-	assert.Equal(t, 2, total)
-	assert.Len(t, users, 2)
+	assert.Equal(t, 2, page.Total)
+	assert.Len(t, page.Users, 2)
 
 	// Search that matches no one
-	users, total, err = repo.GetAll(ctx, nil, "zzzzz", 100, 0)
+	page, err = repo.GetAll(ctx, nil, "zzzzz", 100, 0)
 	require.NoError(t, err)
-	assert.Equal(t, 0, total)
-	assert.Len(t, users, 0)
+	assert.Equal(t, 0, page.Total)
+	assert.Equal(t, 0, page.TotalBalance)
+	assert.Len(t, page.Users, 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -819,11 +822,11 @@ func TestUserGetAll_CombinedRoleAndSearch(t *testing.T) {
 
 	// Search for "Alice" among employees only
 	empRole := domain.RoleEmployee
-	users, total, err := repo.GetAll(ctx, &empRole, "Alice", 100, 0)
+	page, err := repo.GetAll(ctx, &empRole, "Alice", 100, 0)
 	require.NoError(t, err)
-	assert.Equal(t, 1, total)
-	require.Len(t, users, 1)
-	assert.Equal(t, "Alice Employee", users[0].Name)
+	assert.Equal(t, 1, page.Total)
+	require.Len(t, page.Users, 1)
+	assert.Equal(t, "Alice Employee", page.Users[0].Name)
 }
 
 func TestUserGetAll_OrderByCreatedAtDesc(t *testing.T) {
@@ -837,8 +840,8 @@ func TestUserGetAll_OrderByCreatedAtDesc(t *testing.T) {
 	testutil.CreateTestUser(t, repo, "ord-2", "ord2@example.com", "Second Created", domain.RoleEmployee, 25)
 	testutil.CreateTestUser(t, repo, "ord-3", "ord3@example.com", "Third Created", domain.RoleEmployee, 25)
 
-	users, total, err := repo.GetAll(ctx, nil, "", 100, 0)
+	page, err := repo.GetAll(ctx, nil, "", 100, 0)
 	require.NoError(t, err)
-	assert.Equal(t, 3, total)
-	assert.Len(t, users, 3)
+	assert.Equal(t, 3, page.Total)
+	assert.Len(t, page.Users, 3)
 }

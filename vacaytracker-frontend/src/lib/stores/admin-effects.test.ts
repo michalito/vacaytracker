@@ -14,7 +14,8 @@ describe('admin store commands inside an $effect', () => {
 	it('do not re-run the effect when a fetch refreshes the cache', async () => {
 		vi.mocked(adminApi.listUsers).mockResolvedValue({
 			users: [],
-			pagination: { page: 1, limit: 10, total: 0, totalPages: 0 }
+			pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+			totalBalance: 0
 		});
 		// Settings failing to load keeps the settings cache cold, as on a flaky network
 		vi.mocked(adminApi.getSettings).mockRejectedValue(new Error('offline'));

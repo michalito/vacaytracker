@@ -52,7 +52,8 @@
 	async function loadAdmin() {
 		await Promise.all([admin.fetchPendingRequests(), admin.fetchUsers({ limit: 1 })]);
 		isLoadingAdmin = false;
-		if (admin.error) toast.error('Failed to load the admin overview', admin.error);
+		const failure = admin.errors.pendingRequests ?? admin.errors.users;
+		if (failure) toast.error('Failed to load the admin overview', failure);
 	}
 </script>
 
