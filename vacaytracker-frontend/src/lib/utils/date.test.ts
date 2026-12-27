@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { CalendarDate } from '@internationalized/date';
 import {
 	parseISODate,
@@ -32,6 +32,20 @@ import {
 	isExcludedDay,
 	groupByDay
 } from '#lib/utils/date.js';
+
+const machineZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+// Runs the tests of a describe block in the given zone, whatever the zone of the machine or CI.
+// Deleting TZ afterwards would not help: Node keeps the last zone until TZ is set again.
+function useTimeZone(zone: string) {
+	beforeEach(() => {
+		process.env.TZ = zone;
+	});
+
+	afterEach(() => {
+		process.env.TZ = machineZone;
+	});
+}
 
 describe('parseISODate', () => {
 	it('parses a standard YYYY-MM-DD string correctly', () => {
@@ -528,13 +542,7 @@ describe('formatDateLong', () => {
 });
 
 describe('formatting west of UTC', () => {
-	beforeEach(() => {
-		vi.stubEnv('TZ', 'America/New_York');
-	});
-
-	afterEach(() => {
-		vi.unstubAllEnvs();
-	});
+	useTimeZone('America/New_York');
 
 	// `new Date('2025-06-15')` is still June 14 there
 	it('shows a calendar day as that day', () => {
@@ -595,19 +603,8 @@ describe('isOngoing', () => {
 	});
 });
 
-// Node re-reads process.env.TZ, so these run in a zone with clock changes regardless of the
-// machine or CI timezone
 describe('daysBetween', () => {
-	const originalTZ = process.env.TZ;
-
-	beforeEach(() => {
-		process.env.TZ = 'Europe/Athens';
-	});
-
-	afterEach(() => {
-		if (originalTZ === undefined) delete process.env.TZ;
-		else process.env.TZ = originalTZ;
-	});
+	useTimeZone('Europe/Athens'); // has clock changes
 
 	it.each([
 		['the same day', '2026-06-15', '2026-06-15', 0],

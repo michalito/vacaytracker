@@ -129,6 +129,7 @@ export const someStore = createSomeStore();
 - A failed refresh keeps the old data visible. Pages say so with `ui/LoadError.svelte` (`vacation.error`, `admin.errors`, `calendar.currentMonthError`).
 - `admin.users` is one page of a filtered list. Figures about the whole team come from the API (`admin.pagination.total`, `admin.totalBalance`).
 - Stores outlive navigation, so signing out does a full page load.
+- Stores also outlive a test, but not a test file: reset them with `vi.resetModules()` or give the scenario its own file. `npx vitest run --sequence.shuffle.tests` finds tests that depend on their order.
 
 ### Backend
 

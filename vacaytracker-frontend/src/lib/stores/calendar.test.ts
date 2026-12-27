@@ -301,7 +301,7 @@ describe('calendar store', () => {
 			vi.spyOn(console, 'error').mockImplementation(() => {});
 			const bobs = mockVacation({ id: 'v2', userId: 'u2', userName: 'Bob' });
 			vi.mocked(calendarApi.getMonth).mockImplementation(async (month, year) => ({
-				vacations: month === 7 ? [mockVacation(), bobs] : [bobs],
+				vacations: [mockVacation(), bobs],
 				month,
 				year
 			}));
@@ -315,7 +315,8 @@ describe('calendar store', () => {
 
 			expect(calendar.availableUsers).toEqual([{ id: 'u2', name: 'Bob' }]);
 			expect([...calendar.selectedUserIds]).toEqual(['u2']);
-			expect(calendar.filteredVacations).toEqual([bobs]);
+			expect(calendar.filteredVacations).toEqual([bobs]); // July
+			expect(calendar.currentMonthVacations).toEqual([bobs]); // June
 			expect(calendar.currentMonthError).toBe('offline'); // it was refreshed as well
 		});
 

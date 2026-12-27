@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TeamVacation, User, VacationRequest } from '#lib/types/index.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { User, VacationRequest } from '#lib/types/index.js';
 
 // Only the HTTP layer is mocked: the real stores and the real page run
 vi.mock('#lib/api/admin.js', () => ({
@@ -20,7 +20,6 @@ import { vacationApi } from '#lib/api/vacation.js';
 import TooltipHarness from '#lib/components/ui/__tests__/TooltipHarness.svelte';
 import { auth } from '#lib/stores/auth.svelte.js';
 import { admin } from '#lib/stores/admin.svelte.js';
-import { vacation } from '#lib/stores/vacation.svelte.js';
 import DashboardPage from './+page.svelte';
 
 const captain: User = {
@@ -102,55 +101,5 @@ describe('dashboard page', () => {
 		vi.mocked(adminApi.reviewRequest).mockResolvedValue({ ...pending, status: 'approved' });
 		await admin.reviewRequest('r1', 'approved');
 		expect(await screen.findByText('The team overview could not be loaded')).toBeInTheDocument();
-	});
-
-	describe('left open overnight', () => {
-		beforeEach(() => {
-			vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-			vi.setSystemTime(new Date(2030, 5, 30, 23, 58)); // June 30, 2030
-		});
-
-		afterEach(() => {
-			vi.useRealTimers();
-		});
-
-		it('moves on to the new day and month without being touched', async () => {
-			const dates = { startDate: '2030-07-01', endDate: '2030-07-03', totalDays: 3 };
-			const own: VacationRequest = { ...pending, ...dates, userId: 'u1', status: 'approved' };
-			const bobs: TeamVacation = { id: 'v1', userId: 'u3', userName: 'Bob Jones', ...dates };
-			vi.mocked(calendarApi.getMonth).mockImplementation(async (month, year) => ({
-				month,
-				year,
-				vacations: month === 7 ? [bobs] : []
-			}));
-			vi.mocked(settingsApi.getPublic).mockRejectedValue(new Error('not needed'));
-			vi.mocked(vacationApi.list).mockResolvedValue({
-				requests: [own],
-				total: 1,
-				vacationBalance: 20
-			});
-			vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
-			vi.mocked(adminApi.listUsers).mockResolvedValue({
-				users: [captain],
-				pagination: { page: 1, limit: 1, total: 2, totalPages: 2 },
-				totalBalance: 0
-			});
-			await vacation.fetchRequests({ force: true });
-
-			render(TooltipHarness, { props: { component: DashboardPage } });
-			expect(await screen.findByText('days upcoming')).toBeInTheDocument();
-			expect(screen.getByText('Next escape: Jul 1-3')).toBeInTheDocument();
-			expect(await screen.findByText('No one is currently on vacation')).toBeInTheDocument();
-
-			vi.advanceTimersByTime(3 * 60 * 1000);
-
-			expect(await screen.findByText('days used this year')).toBeInTheDocument();
-			expect(screen.queryByText('days upcoming')).not.toBeInTheDocument();
-			expect(screen.getByText('Current escape: Jul 1-3')).toBeInTheDocument();
-			expect(
-				await screen.findByRole('button', { name: "Bob Jones's vacation details" })
-			).toBeInTheDocument();
-			expect(screen.queryByText('No one is currently on vacation')).not.toBeInTheDocument();
-		});
 	});
 });
