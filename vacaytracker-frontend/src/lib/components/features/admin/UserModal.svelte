@@ -146,6 +146,7 @@
 	title={isEditing ? 'Edit User' : 'Create User'}
 	icon={isEditing ? Edit : UserPlus}
 	closeLabel="Close user form"
+	{isSubmitting}
 	{onClosed}
 >
 	<form onsubmit={handleSubmit} class="space-y-4 p-4" novalidate>
@@ -205,7 +206,13 @@
 		</div>
 
 		<div class="flex gap-3 pt-2">
-			<Button type="button" variant="outline" class="flex-1" onclick={() => (open = false)}>
+			<Button
+				type="button"
+				variant="outline"
+				class="flex-1"
+				onclick={() => (open = false)}
+				disabled={isSubmitting}
+			>
 				Cancel
 			</Button>
 			<Button type="submit" variant="primary" class="flex-1" loading={isSubmitting}>

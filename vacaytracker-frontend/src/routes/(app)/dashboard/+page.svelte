@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { vacation } from '#lib/stores/vacation.svelte.js';
 	import { calendar } from '#lib/stores/calendar.svelte.js';
+	import { clock } from '#lib/stores/clock.svelte.js';
 	import { settingsApi, type PublicSettings } from '#lib/api/settings.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import AdminSection from '#lib/components/features/dashboard/AdminSection.svelte';
@@ -20,8 +21,13 @@
 	onMount(() => {
 		vacation.fetchRequests();
 		loadSettings();
-		loadTeam();
 		if (auth.isAdmin) loadAdmin();
+	});
+
+	// The team overview shows the current month, which can change while the page is open
+	const currentMonth = $derived(clock.today.slice(0, 7));
+	$effect(() => {
+		if (currentMonth) untrack(loadTeam);
 	});
 
 	// The request form previews business days with the company's weekend policy

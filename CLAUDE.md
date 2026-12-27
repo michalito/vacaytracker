@@ -93,6 +93,7 @@ The `(app)/+layout.svelte` enforces authentication (redirects to `/` if not auth
 - Bits calls `onOpenChange` **only for its own closes** (Escape, overlay, close button), never when code sets `open = false`. Don't put cleanup there.
 - Initialise form state when the dialog **opens** (`$effect.pre(() => { if (open) untrack(reset) })`, or in the function that opens it).
 - Put post-close cleanup in `onClosed`, which wraps Bits `onOpenChangeComplete` and fires after **every** close.
+- While the dialog's action runs, pass `isSubmitting` (`Modal`) or `isLoading` (`ConfirmDialog`) and disable the Cancel button, so the dialog cannot be dismissed before the outcome is known.
 
 **Other Bits UI conventions:**
 - `ui/Tooltip.svelte` takes a `child` snippet: spread its `props` onto a single element instead of nesting a button inside Bits' trigger button.
@@ -120,9 +121,10 @@ export const someStore = createSomeStore();
 **API client** (`src/lib/api/client.ts`) provides a generic `request<T>()` function with automatic JWT Bearer token injection. Errors throw `ApiException` with `code`, `message`, `status`, and optional `details`. Each domain has its own API module (auth.ts, vacation.ts, admin.ts, calendar.ts, settings.ts).
 
 **Vacation data in the stores** (5-minute cache TTL):
-- `auth.user.vacationBalance` is the number of days left. Never derive it from the requests or a yearly allowance. `vacation.fetchRequests()` updates it together with the requests.
+- `auth.user.vacationBalance` is the number of days left. Never derive it from the requests or a yearly allowance. `vacation.fetchRequests()` updates it together with the requests. If either fails, `vacation.error` is set and the next fetch skips the cache; pages that show the balance render `VacationLoadError`.
 - `vacation.usedDays` (approved, started this year) and `vacation.upcomingDays` (approved, not started) only split up what was already deducted.
 - Change requests, balances and users through the stores, not the API modules: each change refreshes what depends on it (requests, balance, pending list, team calendar). When the server refuses because the data was out of date (`isStateConflict`), the store reloads it and rethrows, so show the server's message.
+- Fetches overlap with each other and with changes. Use `createSequence()` (`#lib/utils/sequence.js`) to drop an answer that something newer has outdated.
 - Stores outlive navigation, so signing out does a full page load.
 
 ### Backend
@@ -212,7 +214,8 @@ Custom animations are defined in `app.css` (fadeIn, slideUp, scaleIn, wave, floa
 - **HTML date inputs**: YYYY-MM-DD (ISO) — converted via `toEUFormat()` before API calls
 - **Storage/display format**: YYYY-MM-DD (ISO) in database and frontend state
 - Business days calculation respects the weekend policy (`excludeWeekends` + `excludedDays`). The frontend preview (`calculateBusinessDays`) mirrors the API and gets the policy from `GET /api/settings/public`, which employees can read (`/api/admin/settings` is admin-only).
-- Parse `YYYY-MM-DD` strings with `parseISODate()` (local) or compare them as strings. `new Date('YYYY-MM-DD')` is UTC midnight and shifts the day in non-UTC timezones.
+- Parse `YYYY-MM-DD` strings with `parseISODate()` (local), compare them as strings, or count days with `daysBetween()`. `new Date('YYYY-MM-DD')` is UTC midnight and shifts the day in non-UTC timezones.
+- Vacation views take the current day from `clock.today` (`#lib/stores/clock.svelte.js`, `YYYY-MM-DD`), not from `new Date()`: it is reactive, so a page left open overnight moves on.
 - Bits UI date pickers use `@internationalized/date` `DateValue` — converted via `dateValueToApiFormat()`
 
 ## Environment Variables

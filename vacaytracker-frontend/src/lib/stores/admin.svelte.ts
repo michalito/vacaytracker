@@ -1,4 +1,3 @@
-import { untrack } from 'svelte';
 import { adminApi } from '#lib/api/admin.js';
 import { isStateConflict } from '#lib/api/client.js';
 import { auth } from '#lib/stores/auth.svelte.js';
@@ -11,13 +10,15 @@ import type {
 	PaginationInfo,
 	NewsletterPreview
 } from '#lib/types/index.js';
+import { createSequence } from '#lib/utils/sequence.js';
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
-interface CacheInfo {
-	pendingRequestsAt: number | null;
-	usersAt: number | null;
-	settingsAt: number | null;
+interface UsersQuery {
+	page?: number;
+	limit?: number;
+	role?: string;
+	search?: string;
 }
 
 function createAdminStore() {
@@ -29,30 +30,31 @@ function createAdminStore() {
 	let error = $state<string | null>(null);
 	let newsletterPreview = $state<NewsletterPreview | null>(null);
 	let isSendingNewsletter = $state(false);
-	let cacheInfo = $state<CacheInfo>({
-		pendingRequestsAt: null,
-		usersAt: null,
-		settingsAt: null
-	});
 
-	// Read untracked: fetch* functions are commands, and an $effect that calls one must not
-	// re-run just because the fetch refreshed the cache (that would refetch in a loop).
-	function isCacheValid(key: keyof CacheInfo): boolean {
-		const timestamp = untrack(() => cacheInfo[key]);
-		if (!timestamp) return false;
-		return Date.now() - timestamp < CACHE_TTL;
+	// When the data was loaded; null if it has to be loaded again. Not reactive on purpose: fetch*
+	// functions are commands, and an $effect that calls one must not re-run just because the fetch
+	// refreshed the cache (that would refetch in a loop).
+	const cachedAt: Record<'pendingRequests' | 'users' | 'settings', number | null> = {
+		pendingRequests: null,
+		users: null,
+		settings: null
+	};
+
+	function isCacheValid(key: keyof typeof cachedAt): boolean {
+		const timestamp = cachedAt[key];
+		return timestamp !== null && Date.now() - timestamp < CACHE_TTL;
 	}
 
-	// The query whose results are currently in `users`. The cache may only answer that exact
-	// query: after a filtered or differently-sized fetch, `users` no longer holds the default list.
-	let usersQuery: string | null = null;
+	const usersSequence = createSequence();
+	const pendingSequence = createSequence();
 
-	function usersQueryKey(params?: {
-		page?: number;
-		limit?: number;
-		role?: string;
-		search?: string;
-	}): string {
+	// The last query sent, and the key of the one whose results are currently in `users`. The cache
+	// may only answer that exact query: after a filtered or differently-sized fetch, `users` no
+	// longer holds the default list.
+	let lastUsersQuery: UsersQuery | undefined;
+	let usersKey: string | null = null;
+
+	function usersQueryKey(params?: UsersQuery): string {
 		return JSON.stringify([
 			params?.page ?? 1,
 			params?.limit ?? null,
@@ -61,69 +63,79 @@ function createAdminStore() {
 		]);
 	}
 
-	async function fetchUsers(
-		params?: { page?: number; limit?: number; role?: string; search?: string },
-		options?: { force?: boolean }
-	) {
+	async function fetchUsers(params?: UsersQuery, options?: { force?: boolean }) {
 		// Filtered queries always hit the API; unfiltered ones may be served from cache
 		const key = usersQueryKey(params);
 		const cacheable = !params?.search && !params?.role;
 
-		if (!options?.force && cacheable && key === usersQuery && isCacheValid('usersAt')) {
+		if (!options?.force && cacheable && key === usersKey && isCacheValid('users')) {
+			// An older query that is still on its way must not replace this answer
+			usersSequence.next();
+			isLoading = false;
 			return;
 		}
 
+		const isLatest = usersSequence.next();
+		lastUsersQuery = params;
 		isLoading = true;
 		error = null;
 		try {
 			const response = await adminApi.listUsers(params);
+			if (!isLatest()) return;
 			users = response.users;
 			pagination = response.pagination;
-			usersQuery = key;
-			cacheInfo = { ...cacheInfo, usersAt: Date.now() };
+			usersKey = key;
+			cachedAt.users = Date.now();
 		} catch (e) {
+			if (!isLatest()) return;
 			console.error('Failed to fetch users:', e);
 			error = e instanceof Error ? e.message : 'Failed to fetch users';
 			users = [];
-			usersQuery = null;
+			usersKey = null;
 		} finally {
-			isLoading = false;
+			if (isLatest()) isLoading = false;
 		}
 	}
 
-	let latestPendingFetch = 0;
+	// Call after every change to the users. A list that is still on its way may have been read
+	// before the change, so it is fetched again.
+	function invalidateUsers() {
+		cachedAt.users = null;
+		if (isLoading) fetchUsers(lastUsersQuery);
+	}
 
 	async function fetchPendingRequests(options?: { force?: boolean }) {
-		if (!options?.force && isCacheValid('pendingRequestsAt')) {
+		if (!options?.force && isCacheValid('pendingRequests')) {
 			return;
 		}
 
 		// Every review starts a new fetch, so an older one that answers late is outdated: it
 		// would bring back a request that has just been reviewed
-		const thisFetch = ++latestPendingFetch;
+		const isLatest = pendingSequence.next();
+		cachedAt.pendingRequests = null;
 
 		error = null;
 		try {
 			const response = await adminApi.pendingRequests();
-			if (thisFetch !== latestPendingFetch) return;
+			if (!isLatest()) return;
 			pendingRequests = response.requests;
-			cacheInfo = { ...cacheInfo, pendingRequestsAt: Date.now() };
+			cachedAt.pendingRequests = Date.now();
 		} catch (e) {
-			if (thisFetch !== latestPendingFetch) return;
+			if (!isLatest()) return;
 			console.error('Failed to fetch pending requests:', e);
 			error = e instanceof Error ? e.message : 'Failed to fetch pending requests';
 		}
 	}
 
 	async function fetchSettings(options?: { force?: boolean }) {
-		if (!options?.force && isCacheValid('settingsAt')) {
+		if (!options?.force && isCacheValid('settings')) {
 			return;
 		}
 
 		error = null;
 		try {
 			settings = await adminApi.getSettings();
-			cacheInfo = { ...cacheInfo, settingsAt: Date.now() };
+			cachedAt.settings = Date.now();
 		} catch (e) {
 			console.error('Failed to fetch settings:', e);
 			error = e instanceof Error ? e.message : 'Failed to fetch settings';
@@ -142,7 +154,7 @@ function createAdminStore() {
 			fetchPendingRequests({ force: true });
 
 			if (status === 'approved') {
-				cacheInfo = { ...cacheInfo, usersAt: null }; // the employee's balance
+				invalidateUsers(); // the employee's balance
 				calendar.refresh();
 			}
 			if (reviewed.userId === auth.user?.id) vacation.fetchRequests({ force: true });
@@ -156,6 +168,7 @@ function createAdminStore() {
 
 	function replaceUser(user: User) {
 		users = users.map((u) => (u.id === user.id ? user : u));
+		invalidateUsers();
 		// Admins can edit themselves
 		if (user.id === auth.user?.id) auth.updateUser(user);
 	}
@@ -163,6 +176,7 @@ function createAdminStore() {
 	async function createUser(data: Parameters<typeof adminApi.createUser>[0]) {
 		const user = await adminApi.createUser(data);
 		users = [user, ...users];
+		invalidateUsers();
 		return user;
 	}
 
@@ -175,8 +189,9 @@ function createAdminStore() {
 	async function deleteUser(id: string) {
 		await adminApi.deleteUser(id);
 		users = users.filter((u) => u.id !== id);
+		invalidateUsers();
 		// The user's requests are deleted with them
-		cacheInfo = { ...cacheInfo, pendingRequestsAt: null };
+		fetchPendingRequests({ force: true });
 		calendar.refresh();
 	}
 
@@ -188,7 +203,7 @@ function createAdminStore() {
 
 	async function resetAllBalances() {
 		const result = await adminApi.resetAllBalances();
-		cacheInfo = { ...cacheInfo, usersAt: null };
+		invalidateUsers();
 		return result;
 	}
 

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { VacationRequest } from '#lib/types/index.js';
-	import { formatDateMedium, getDaysUntilStart } from '#lib/utils/date.js';
+	import { clock } from '#lib/stores/clock.svelte.js';
+	import { daysBetween, formatDateMedium } from '#lib/utils/date.js';
 	import StatusBadge from '#lib/components/ui/StatusBadge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { Calendar, Trash2, AlertCircle, Hourglass } from 'lucide-svelte';
@@ -56,7 +57,7 @@
 	const countdown = $derived.by<string | null>(() => {
 		if (variant !== 'upcoming') return null;
 
-		const days = getDaysUntilStart(request.startDate);
+		const days = daysBetween(clock.today, request.startDate);
 		if (days < 0) return 'Happening now';
 		if (days === 0) return 'Starts today';
 		if (days === 1) return 'Starts tomorrow';

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { admin } from '#lib/stores/admin.svelte.js';
+	import { clock } from '#lib/stores/clock.svelte.js';
 	import Card from '#lib/components/ui/Card.svelte';
 	import StatsCard from '#lib/components/ui/StatsCard.svelte';
 	import StatsCardSkeleton from '#lib/components/ui/StatsCardSkeleton.svelte';
@@ -7,7 +8,7 @@
 	import PendingRequests from '#lib/components/features/admin/PendingRequests.svelte';
 	import { Users, Umbrella, CalendarDays } from 'lucide-svelte';
 	import type { TeamVacation } from '#lib/types/index.js';
-	import { addDays, formatDateISO, isCurrentlyOngoing } from '#lib/utils/date.js';
+	import { addDays, formatDateISO, isOngoing, parseISODate } from '#lib/utils/date.js';
 
 	interface Props {
 		isLoading?: boolean;
@@ -16,13 +17,12 @@
 
 	let { isLoading = false, teamVacations = [] }: Props = $props();
 
-	const onLeaveToday = $derived(
-		teamVacations.filter((v) => isCurrentlyOngoing(v.startDate, v.endDate)).length
-	);
+	const today = $derived(clock.today);
+
+	const onLeaveToday = $derived(teamVacations.filter((v) => isOngoing(v, today)).length);
 
 	const upcomingThisWeek = $derived.by(() => {
-		const today = formatDateISO(new Date());
-		const weekFromNow = formatDateISO(addDays(new Date(), 7));
+		const weekFromNow = formatDateISO(addDays(parseISODate(today), 7));
 		return teamVacations.filter((v) => v.startDate > today && v.startDate <= weekFromNow).length;
 	});
 </script>

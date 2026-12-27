@@ -115,6 +115,28 @@ describe('PendingRequests', () => {
 		expect(screen.queryByText('Bob Jones')).not.toBeInTheDocument();
 	});
 
+	it.each([
+		['Approve', 'Approve Request'],
+		['Reject', 'Reject Request']
+	])('keeps the "%s" dialog open until the server has answered', async (button, name) => {
+		const answer = Promise.withResolvers<VacationRequest>();
+		vi.mocked(adminApi.reviewRequest).mockReturnValueOnce(answer.promise);
+		const user = userEvent.setup();
+		render(PendingRequests);
+		await user.click(screen.getAllByRole('button', { name: button })[0]);
+		await user.click(await screen.findByRole('button', { name }));
+
+		await user.keyboard('{Escape}');
+
+		expect(screen.getByRole('dialog', { name })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+		expect(screen.getByRole('button', { name: /^Close/ })).toBeDisabled();
+
+		servePending(bob);
+		answer.resolve(alice);
+		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+	});
+
 	async function approveAlice() {
 		const user = userEvent.setup();
 		render(PendingRequests);

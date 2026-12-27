@@ -15,6 +15,8 @@
 	let rejectingRequest = $state<VacationRequest | null>(null);
 	let approvingRequest = $state<VacationRequest | null>(null);
 
+	const isSubmitting = $derived(processingId !== null);
+
 	let approveOpen = $state(false);
 	let rejectOpen = $state(false);
 
@@ -89,7 +91,7 @@
 						variant="outline"
 						size="sm"
 						onclick={() => openRejectModal(request)}
-						disabled={processingId !== null}
+						disabled={isSubmitting}
 					>
 						<X class="w-4 h-4 mr-1" />
 						Reject
@@ -98,7 +100,7 @@
 						variant="primary"
 						size="sm"
 						onclick={() => openApproveModal(request)}
-						disabled={processingId !== null}
+						disabled={isSubmitting}
 					>
 						<Check class="w-4 h-4 mr-1" />
 						Approve
@@ -116,6 +118,7 @@
 	icon={CheckCircle}
 	iconClass="text-green-600"
 	closeLabel="Close approval dialog"
+	{isSubmitting}
 	onClosed={() => (approvingRequest = null)}
 >
 	{#if approvingRequest}
@@ -163,15 +166,15 @@
 			</p>
 
 			<div class="flex gap-3 pt-2">
-				<Button variant="outline" class="flex-1" onclick={() => (approveOpen = false)}>
+				<Button
+					variant="outline"
+					class="flex-1"
+					onclick={() => (approveOpen = false)}
+					disabled={isSubmitting}
+				>
 					Cancel
 				</Button>
-				<Button
-					variant="success"
-					class="flex-1"
-					onclick={confirmApprove}
-					loading={processingId !== null}
-				>
+				<Button variant="success" class="flex-1" onclick={confirmApprove} loading={isSubmitting}>
 					<CheckCircle class="mr-1.5 h-4 w-4" aria-hidden="true" />
 					Approve Request
 				</Button>
@@ -187,6 +190,7 @@
 	icon={XCircle}
 	iconClass="text-error"
 	closeLabel="Close rejection dialog"
+	{isSubmitting}
 	onClosed={() => (rejectingRequest = null)}
 >
 	{#if rejectingRequest}
@@ -226,15 +230,15 @@
 			</div>
 
 			<div class="flex gap-3 pt-2">
-				<Button variant="outline" class="flex-1" onclick={() => (rejectOpen = false)}>
+				<Button
+					variant="outline"
+					class="flex-1"
+					onclick={() => (rejectOpen = false)}
+					disabled={isSubmitting}
+				>
 					Cancel
 				</Button>
-				<Button
-					variant="danger"
-					class="flex-1"
-					onclick={confirmReject}
-					loading={processingId !== null}
-				>
+				<Button variant="danger" class="flex-1" onclick={confirmReject} loading={isSubmitting}>
 					<XCircle class="mr-1.5 h-4 w-4" aria-hidden="true" />
 					Reject Request
 				</Button>

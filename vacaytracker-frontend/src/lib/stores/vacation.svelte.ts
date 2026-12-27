@@ -1,10 +1,10 @@
-import { authApi } from '#lib/api/auth.js';
 import { isStateConflict } from '#lib/api/client.js';
 import { vacationApi } from '#lib/api/vacation.js';
 import { auth } from '#lib/stores/auth.svelte.js';
 import { calendar } from '#lib/stores/calendar.svelte.js';
+import { clock } from '#lib/stores/clock.svelte.js';
 import type { CreateVacationForm, VacationRequest } from '#lib/types/index.js';
-import { formatDateISO } from '#lib/utils/date.js';
+import { createSequence } from '#lib/utils/sequence.js';
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
@@ -14,13 +14,13 @@ const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
  */
 function createVacationStore() {
 	let requests = $state<VacationRequest[]>([]);
+	let hasLoaded = $state(false);
 	let isLoading = $state(false);
 	let error = $state<string | null>(null);
 	let cachedAt: number | null = null;
-	let latestFetch = 0;
+	const fetchSequence = createSequence();
 
-	// Updated by every fetch, cached or not, so a tab left open overnight moves on to the new day
-	let today = $state(formatDateISO(new Date()));
+	const today = $derived(clock.today);
 
 	const pendingRequests = $derived(requests.filter((r) => r.status === 'pending'));
 	const approvedRequests = $derived(requests.filter((r) => r.status === 'approved'));
@@ -53,29 +53,31 @@ function createVacationStore() {
 	);
 
 	async function fetchRequests(options?: { force?: boolean }): Promise<void> {
-		today = formatDateISO(new Date());
-
 		if (!options?.force && cachedAt !== null && Date.now() - cachedAt < CACHE_TTL) return;
 
 		// Every change below starts a new fetch, so an older one that answers late is outdated
-		const thisFetch = ++latestFetch;
-
-		// Later fetches refresh in the background: the current list stays visible
-		isLoading = cachedAt === null;
+		const isLatest = fetchSequence.next();
+		cachedAt = null;
 		error = null;
+		// Later fetches refresh in the background: the current list stays visible
+		isLoading = !hasLoaded;
 
-		try {
-			const [response, user] = await Promise.all([vacationApi.list(), authApi.me()]);
-			if (thisFetch !== latestFetch) return;
-			requests = response.requests;
-			auth.updateUser({ vacationBalance: user.vacationBalance });
-			cachedAt = Date.now();
-		} catch (e) {
-			if (thisFetch !== latestFetch) return;
-			error = e instanceof Error ? e.message : 'Failed to fetch requests';
-		} finally {
-			if (thisFetch === latestFetch) isLoading = false;
+		// Each answer is used even if the other one fails
+		const [list, balance] = await Promise.allSettled([vacationApi.list(), auth.refreshBalance()]);
+		if (!isLatest()) return;
+
+		if (list.status === 'fulfilled') {
+			requests = list.value.requests;
+			hasLoaded = true;
 		}
+		const failure = [list, balance].find((result) => result.status === 'rejected');
+		if (failure) {
+			console.error('Failed to fetch requests and balance:', failure.reason);
+			error = failure.reason instanceof Error ? failure.reason.message : 'Failed to fetch requests';
+		} else {
+			cachedAt = Date.now();
+		}
+		isLoading = false;
 	}
 
 	async function createRequest(data: CreateVacationForm): Promise<VacationRequest> {
@@ -116,6 +118,9 @@ function createVacationStore() {
 		},
 		get pastRequests() {
 			return pastRequests;
+		},
+		get hasLoaded() {
+			return hasLoaded;
 		},
 		get isLoading() {
 			return isLoading;

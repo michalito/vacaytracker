@@ -312,6 +312,52 @@ describe('calendar store', () => {
 			expect(calendar.currentMonthVacations).toHaveLength(1);
 		});
 
+		it('refresh is not undone by an older answer that arrives late', async () => {
+			const june = { month: 6, year: 2025 };
+			const old = Promise.withResolvers<Awaited<ReturnType<typeof calendarApi.getMonth>>>();
+			vi.mocked(calendarApi.getMonth).mockReturnValueOnce(old.promise);
+			const loading = calendar.fetchCurrentMonth();
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [mockVacation()], ...june });
+
+			await calendar.refresh();
+			old.resolve({ vacations: [], ...june });
+			await loading;
+
+			expect(calendar.currentMonthVacations).toHaveLength(1);
+			expect(calendarApi.getMonth).toHaveBeenCalledTimes(2);
+		});
+
+		it('asks again for a month that was read before a refresh', async () => {
+			const july = { month: 7, year: 2025 };
+			const old = Promise.withResolvers<Awaited<ReturnType<typeof calendarApi.getMonth>>>();
+			calendar.goToNext();
+			vi.mocked(calendarApi.getMonth).mockReturnValueOnce(old.promise);
+			const loading = calendar.ensureDataForCurrentView();
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [mockVacation()], ...july });
+
+			await calendar.refresh(); // loads June only
+			old.resolve({ vacations: [], ...july });
+			await loading;
+
+			expect(calendarApi.getMonth).toHaveBeenLastCalledWith(7, 2025);
+			expect(calendar.filteredVacations).toHaveLength(1);
+		});
+
+		it('does not blame the month being viewed for the failure of an earlier one', async () => {
+			const june = Promise.withResolvers<Awaited<ReturnType<typeof calendarApi.getMonth>>>();
+			vi.mocked(calendarApi.getMonth).mockReturnValueOnce(june.promise);
+			const loadingJune = calendar.ensureDataForCurrentView();
+			calendar.goToNext();
+			vi.mocked(calendarApi.getMonth).mockReturnValueOnce(new Promise(() => {}));
+			calendar.ensureDataForCurrentView();
+
+			june.reject(new Error('timeout'));
+			await loadingJune;
+
+			expect(calendar.error).toBeNull();
+			expect(calendar.isLoading).toBe(true);
+		});
+
 		it('ensureDataForCurrentView sets error on failure', async () => {
 			vi.mocked(calendarApi.getMonth).mockRejectedValue(new Error('Network error'));
 

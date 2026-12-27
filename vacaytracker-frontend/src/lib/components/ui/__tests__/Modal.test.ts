@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
-import { userEvent } from '@testing-library/user-event';
+import { userEvent, type UserEvent } from '@testing-library/user-event';
 import { createRawSnippet } from 'svelte';
 import { describe, it, expect, vi } from 'vitest';
 import Modal from '../Modal.svelte';
@@ -12,6 +12,17 @@ function setup(props: Record<string, unknown> = {}) {
 		props: { open: true, title: 'Edit User', children: body, onClosed, ...props }
 	});
 	return { ...utils, onClosed, user: userEvent.setup() };
+}
+
+async function clickOutside(user: UserEvent) {
+	// jsdom has no layout: the dialog is at 0,0 without a size, so any other point is outside
+	await user.pointer({
+		keys: '[MouseLeft]',
+		target: document.querySelector('[data-dialog-overlay]')!,
+		coords: { clientX: 10, clientY: 10 }
+	});
+	// Bits waits a moment before it treats a click as outside
+	await new Promise((resolve) => setTimeout(resolve, 50));
 }
 
 describe('Modal', () => {
@@ -46,6 +57,22 @@ describe('Modal', () => {
 		await screen.findByRole('dialog');
 		await rerender({ open: false });
 
+		await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+	});
+
+	it('cannot be dismissed while its action runs', async () => {
+		const { user, rerender, onClosed } = setup({ isSubmitting: true });
+		await screen.findByRole('dialog');
+
+		expect(screen.getByRole('button', { name: 'Close dialog' })).toBeDisabled();
+		await user.keyboard('{Escape}');
+		await clickOutside(user);
+		expect(screen.getByRole('dialog')).toBeInTheDocument();
+		expect(onClosed).not.toHaveBeenCalled();
+
+		// The same click closes it once the action is done
+		await rerender({ isSubmitting: false });
+		await clickOutside(user);
 		await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
 	});
 

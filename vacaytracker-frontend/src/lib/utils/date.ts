@@ -299,45 +299,28 @@ import { toCalendarDate } from '@internationalized/date';
 // Vacation Status Utilities
 // ============================================
 
+// These take "today" as an argument: components pass `clock.today`, which keeps them up to date.
+
 /**
- * Check if a vacation is currently ongoing (today is within the date range)
- * @param startDate - ISO date string (YYYY-MM-DD)
- * @param endDate - ISO date string (YYYY-MM-DD)
+ * Check if a vacation is ongoing on a day; the first and the last day count
+ * @param vacation - Vacation with ISO dates (YYYY-MM-DD)
+ * @param today - ISO date string (YYYY-MM-DD)
  */
-export function isCurrentlyOngoing(startDate: string, endDate: string): boolean {
-	const today = formatDateISO(new Date());
-	return startDate <= today && endDate >= today;
+export function isOngoing(
+	vacation: { startDate: string; endDate: string },
+	today: string
+): boolean {
+	return vacation.startDate <= today && vacation.endDate >= today;
 }
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
- * Whole calendar days from `from` to `to`, ignoring time of day.
- * Uses the UTC date parts so a DST change in between (a 23- or 25-hour day) cannot
- * turn the count into a fraction that rounds the wrong way.
+ * Whole calendar days from one ISO date (YYYY-MM-DD) to another, negative if `to` is earlier.
+ * Both are read as UTC, where every day has 24 hours, so clock changes in between don't matter.
  */
-export function calendarDaysBetween(from: Date, to: Date): number {
-	const start = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
-	const end = Date.UTC(to.getFullYear(), to.getMonth(), to.getDate());
-	return Math.round((end - start) / MS_PER_DAY);
-}
-
-/**
- * Get the number of days until a vacation ends
- * @param endDate - ISO date string (YYYY-MM-DD)
- * @returns Number of days (0 if ending today, negative if already ended)
- */
-export function getDaysUntilEnd(endDate: string): number {
-	return calendarDaysBetween(new Date(), parseISODate(endDate));
-}
-
-/**
- * Get the number of days until a vacation starts
- * @param startDate - ISO date string (YYYY-MM-DD)
- * @returns Number of days (0 if starting today, negative if already started)
- */
-export function getDaysUntilStart(startDate: string): number {
-	return calendarDaysBetween(new Date(), parseISODate(startDate));
+export function daysBetween(from: string, to: string): number {
+	return (Date.parse(to) - Date.parse(from)) / MS_PER_DAY;
 }
 
 /**

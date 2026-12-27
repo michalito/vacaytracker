@@ -193,6 +193,66 @@ describe('auth store', () => {
 		});
 	});
 
+	describe('refreshBalance', () => {
+		beforeEach(async () => {
+			vi.mocked(authApi.login).mockResolvedValue({ token: 'token', user: mockUser });
+			await auth.login('test@example.com', 'password123');
+		});
+
+		it('takes over the balance and nothing else', async () => {
+			vi.mocked(authApi.me).mockResolvedValue({ ...mockUser, name: 'Other', vacationBalance: 12 });
+
+			await auth.refreshBalance();
+
+			expect(auth.user).toEqual({ ...mockUser, vacationBalance: 12 });
+		});
+
+		it('rejects and keeps the balance when the server cannot be reached', async () => {
+			vi.mocked(authApi.me).mockRejectedValue(new Error('offline'));
+
+			await expect(auth.refreshBalance()).rejects.toThrow('offline');
+
+			expect(auth.user?.vacationBalance).toBe(20);
+		});
+
+		it('does not undo a balance that was changed while it was loading', async () => {
+			const old = Promise.withResolvers<User>();
+			vi.mocked(authApi.me).mockReturnValue(old.promise);
+			const refresh = auth.refreshBalance();
+
+			auth.updateUser({ vacationBalance: 7 });
+			old.resolve(mockUser);
+			await refresh;
+
+			expect(auth.user?.vacationBalance).toBe(7);
+		});
+
+		it('is not interrupted by other changes to the user', async () => {
+			const answer = Promise.withResolvers<User>();
+			vi.mocked(authApi.me).mockReturnValue(answer.promise);
+			const refresh = auth.refreshBalance();
+
+			auth.updateUser({ name: 'Renamed' });
+			answer.resolve({ ...mockUser, vacationBalance: 12 });
+			await refresh;
+
+			expect(auth.user).toMatchObject({ name: 'Renamed', vacationBalance: 12 });
+		});
+
+		it('ignores an outdated failure', async () => {
+			const old = Promise.withResolvers<User>();
+			vi.mocked(authApi.me).mockReturnValueOnce(old.promise);
+			const outdated = auth.refreshBalance();
+			vi.mocked(authApi.me).mockResolvedValue({ ...mockUser, vacationBalance: 12 });
+
+			await auth.refreshBalance();
+			old.reject(new Error('timeout'));
+
+			await expect(outdated).resolves.toBeUndefined();
+			expect(auth.user?.vacationBalance).toBe(12);
+		});
+	});
+
 	describe('derived properties', () => {
 		it('isAuthenticated is true when user is set, false when null', async () => {
 			expect(auth.isAuthenticated).toBe(false);

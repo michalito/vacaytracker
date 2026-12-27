@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { User, VacationRequest, Settings, NewsletterPreview } from '#lib/types/index.js';
+import type {
+	User,
+	VacationRequest,
+	Settings,
+	NewsletterPreview,
+	PaginationInfo
+} from '#lib/types/index.js';
 
 // Mock the admin API -- hoisted above resetModules
 vi.mock('#lib/api/admin.js', () => ({
@@ -67,6 +73,12 @@ const mockSettings: Settings = {
 	vacationResetMonth: 1,
 	updatedAt: '2025-01-01T00:00:00Z'
 };
+
+type UsersAnswer = { users: User[]; pagination: PaginationInfo };
+
+function usersAnswer(...users: User[]): UsersAnswer {
+	return { users, pagination: { page: 1, limit: 20, total: users.length, totalPages: 1 } };
+}
 
 describe('admin store', () => {
 	let admin: (typeof import('#lib/stores/admin.svelte.js'))['admin'];
@@ -199,6 +211,80 @@ describe('admin store', () => {
 			expect(adminApi.listUsers).toHaveBeenCalledTimes(2);
 		});
 
+		it('ignores an older query that answers after a newer one', async () => {
+			const alice = mockUser({ name: 'Alice' });
+			const old = Promise.withResolvers<UsersAnswer>();
+			vi.mocked(adminApi.listUsers).mockReturnValueOnce(old.promise);
+			const summary = admin.fetchUsers({ limit: 1 }); // dashboard
+
+			const everyone = usersAnswer(alice, mockUser({ id: '2', name: 'Bob' }));
+			vi.mocked(adminApi.listUsers).mockResolvedValueOnce(everyone);
+			await admin.fetchUsers({ limit: 20 }); // balances page
+			old.resolve({
+				...usersAnswer(alice),
+				pagination: { page: 1, limit: 1, total: 2, totalPages: 2 }
+			});
+			await summary;
+
+			expect(admin.users).toEqual(everyone.users);
+			expect(admin.pagination).toEqual(everyone.pagination);
+		});
+
+		it('keeps loading until the newest query is answered, whatever happens to older ones', async () => {
+			const old = Promise.withResolvers<UsersAnswer>();
+			const latest = Promise.withResolvers<UsersAnswer>();
+			vi.mocked(adminApi.listUsers)
+				.mockReturnValueOnce(old.promise)
+				.mockReturnValueOnce(latest.promise);
+			const first = admin.fetchUsers({ limit: 1 });
+			const second = admin.fetchUsers({ limit: 20 });
+
+			old.reject(new Error('timeout'));
+			await first;
+			expect(admin.isLoading).toBe(true);
+			expect(admin.error).toBeNull();
+
+			latest.resolve(usersAnswer(mockUser()));
+			await second;
+			expect(admin.isLoading).toBe(false);
+			expect(admin.users).toHaveLength(1);
+		});
+
+		it('does not let an older query replace a list answered from the cache', async () => {
+			const everyone = usersAnswer(mockUser(), mockUser({ id: '2' }));
+			vi.mocked(adminApi.listUsers).mockResolvedValueOnce(everyone);
+			await admin.fetchUsers({ limit: 20 });
+			const old = Promise.withResolvers<UsersAnswer>();
+			vi.mocked(adminApi.listUsers).mockReturnValueOnce(old.promise);
+			const summary = admin.fetchUsers({ limit: 1 });
+
+			await admin.fetchUsers({ limit: 20 }); // from the cache
+			expect(admin.isLoading).toBe(false);
+			old.resolve(usersAnswer(mockUser()));
+			await summary;
+
+			expect(adminApi.listUsers).toHaveBeenCalledTimes(2);
+			expect(admin.users).toEqual(everyone.users);
+		});
+
+		it('asks again when the users change while the list is loading', async () => {
+			const beforeEdit = Promise.withResolvers<UsersAnswer>();
+			vi.mocked(adminApi.listUsers).mockReturnValueOnce(beforeEdit.promise);
+			const loading = admin.fetchUsers({ page: 2, limit: 20 });
+			const edited = mockUser({ vacationBalance: 7 });
+			vi.mocked(adminApi.updateBalance).mockResolvedValue(edited);
+			vi.mocked(adminApi.listUsers).mockResolvedValueOnce(usersAnswer(edited));
+
+			await admin.updateBalance('1', 7);
+			beforeEdit.resolve(usersAnswer(mockUser({ vacationBalance: 20 })));
+			await loading;
+			await settle();
+
+			expect(adminApi.listUsers).toHaveBeenLastCalledWith({ page: 2, limit: 20 });
+			expect(admin.users).toEqual([edited]);
+			expect(admin.isLoading).toBe(false);
+		});
+
 		it('handles error and clears users', async () => {
 			vi.mocked(adminApi.listUsers).mockRejectedValue(new Error('Network failure'));
 
@@ -256,6 +342,11 @@ describe('admin store', () => {
 
 			expect(admin.error).toBe('Failed to fetch pending requests');
 			expect(admin.pendingRequests).toHaveLength(1);
+
+			// They may be outdated, so the next visit asks again
+			vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
+			await admin.fetchPendingRequests();
+			expect(admin.pendingRequests).toHaveLength(0);
 		});
 	});
 
@@ -353,15 +444,19 @@ describe('admin store', () => {
 			expect(admin.users[0].id).toBe('2');
 		});
 
-		it('deleteUser refetches the pending requests, which were deleted with the user', async () => {
+		it('deleteUser reloads the pending requests, which were deleted with the user', async () => {
+			vi.mocked(adminApi.pendingRequests).mockResolvedValueOnce({
+				requests: [mockVacationRequest()],
+				total: 1
+			});
+			await admin.fetchPendingRequests();
 			vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
 			vi.mocked(adminApi.deleteUser).mockResolvedValue(undefined);
-			await admin.fetchPendingRequests();
 
 			await admin.deleteUser('1');
-			await admin.fetchPendingRequests();
+			await settle();
 
-			expect(adminApi.pendingRequests).toHaveBeenCalledTimes(2);
+			expect(admin.pendingRequests).toEqual([]);
 			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1);
 		});
 
@@ -408,12 +503,28 @@ describe('admin store', () => {
 	});
 
 	describe('resetAllBalances', () => {
+		const result = { success: true, usersUpdated: 4, newBalance: 25, message: '' };
+
+		it('is not undone by a list that was read before it', async () => {
+			const beforeReset = Promise.withResolvers<UsersAnswer>();
+			vi.mocked(adminApi.listUsers).mockReturnValueOnce(beforeReset.promise);
+			const loading = admin.fetchUsers({ limit: 20 });
+			vi.mocked(adminApi.resetAllBalances).mockResolvedValue(result);
+			vi.mocked(adminApi.listUsers).mockResolvedValue(
+				usersAnswer(mockUser({ vacationBalance: 25 }))
+			);
+
+			await admin.resetAllBalances();
+			await settle();
+			beforeReset.resolve(usersAnswer(mockUser({ vacationBalance: 3 })));
+			await loading;
+			await admin.fetchUsers({ limit: 20 });
+
+			expect(admin.users[0].vacationBalance).toBe(25);
+		});
+
 		it('refetches the users the next time they are shown', async () => {
-			vi.mocked(adminApi.listUsers).mockResolvedValue({
-				users: [mockUser()],
-				pagination: { page: 1, limit: 10, total: 1, totalPages: 1 }
-			});
-			const result = { success: true, usersUpdated: 4, newBalance: 25, message: '' };
+			vi.mocked(adminApi.listUsers).mockResolvedValue(usersAnswer(mockUser()));
 			vi.mocked(adminApi.resetAllBalances).mockResolvedValue(result);
 			await admin.fetchUsers();
 

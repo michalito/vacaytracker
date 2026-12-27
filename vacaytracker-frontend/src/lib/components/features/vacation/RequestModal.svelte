@@ -113,7 +113,13 @@
 	</DateRangePicker.Input>
 {/snippet}
 
-<Modal bind:open title="Request Vacation" icon={Palmtree} closeLabel="Close request form">
+<Modal
+	bind:open
+	title="Request Vacation"
+	icon={Palmtree}
+	closeLabel="Close request form"
+	{isSubmitting}
+>
 	<form onsubmit={handleSubmit} class="space-y-4 p-4" novalidate>
 		<DateRangePicker.Root
 			bind:value={dateRange}
@@ -284,7 +290,13 @@
 		</div>
 
 		<div class="flex gap-3 pt-2">
-			<Button type="button" variant="outline" class="flex-1" onclick={() => (open = false)}>
+			<Button
+				type="button"
+				variant="outline"
+				class="flex-1"
+				onclick={() => (open = false)}
+				disabled={isSubmitting}
+			>
 				Cancel
 			</Button>
 			<Button type="submit" variant="primary" class="flex-1" loading={isSubmitting}>

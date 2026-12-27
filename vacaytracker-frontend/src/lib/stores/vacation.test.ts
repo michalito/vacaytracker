@@ -121,6 +121,41 @@ describe('vacation store', () => {
 			expect(ids(vacation.requests)).toEqual(['1']);
 		});
 
+		it('uses the balance when only the requests cannot be loaded', async () => {
+			serve([], 12);
+			vi.mocked(vacationApi.list).mockRejectedValue(new Error('Requests are down'));
+
+			await vacation.fetchRequests();
+
+			expect(auth.user?.vacationBalance).toBe(12);
+			expect(vacation.error).toBe('Requests are down');
+			expect(vacation.hasLoaded).toBe(false);
+		});
+
+		it('uses the requests when only the balance cannot be loaded', async () => {
+			serve([mockRequest()]);
+			vi.mocked(authApi.me).mockRejectedValue(new Error('Balance is down'));
+
+			await vacation.fetchRequests();
+
+			expect(ids(vacation.requests)).toEqual(['1']);
+			expect(vacation.error).toBe('Balance is down');
+			expect(vacation.hasLoaded).toBe(true);
+		});
+
+		it('does not call data fresh after a failed refresh', async () => {
+			serve([mockRequest()], 20);
+			await vacation.fetchRequests();
+			vi.mocked(authApi.me).mockRejectedValueOnce(new Error('Network failure'));
+			await vacation.fetchRequests({ force: true });
+
+			serve([mockRequest({ status: 'approved' })], 15);
+			await vacation.fetchRequests();
+
+			expect(auth.user?.vacationBalance).toBe(15);
+			expect(vacation.error).toBeNull();
+		});
+
 		it('is answered from the cache for 5 minutes unless forced', async () => {
 			await vacation.fetchRequests();
 			await vacation.fetchRequests();
@@ -195,19 +230,6 @@ describe('vacation store', () => {
 
 			expect(vacation.upcomingDays).toBe(10);
 		});
-
-		it('moves on to the next day in a tab that stays open, even if the cache answers', async () => {
-			vi.setSystemTime(new Date(2025, 5, 15, 23, 59));
-			serve([approved('tomorrow', '2025-06-16', '2025-06-17', 2)]);
-			await vacation.fetchRequests();
-			expect([vacation.usedDays, vacation.upcomingDays]).toEqual([0, 2]);
-
-			vi.setSystemTime(new Date(2025, 5, 16, 0, 1));
-			await vacation.fetchRequests();
-
-			expect(vacationApi.list).toHaveBeenCalledTimes(1);
-			expect([vacation.usedDays, vacation.upcomingDays]).toEqual([2, 0]);
-		});
 	});
 
 	describe('createRequest', () => {
@@ -266,13 +288,19 @@ describe('vacation store', () => {
 			await vacation.fetchRequests();
 		});
 
-		it('removes the request', async () => {
+		it('removes the request at once, then picks up other changes', async () => {
 			vi.mocked(vacationApi.cancel).mockResolvedValue(undefined);
+			serve([mockRequest({ id: '2', status: 'approved' })], 15);
 
 			await vacation.cancelRequest('1');
 
 			expect(vacationApi.cancel).toHaveBeenCalledWith('1');
+			expect(ids(vacation.pendingRequests)).toEqual(['2']);
+
+			await settle();
 			expect(ids(vacation.requests)).toEqual(['2']);
+			expect(ids(vacation.upcomingRequests)).toEqual(['2']);
+			expect(auth.user?.vacationBalance).toBe(15);
 		});
 
 		it('shows the decision when the request was reviewed in the meantime', async () => {

@@ -7,6 +7,7 @@
 	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import PasswordChange from '#lib/components/features/auth/PasswordChange.svelte';
 	import EmailPreferences from '#lib/components/features/auth/EmailPreferences.svelte';
+	import VacationLoadError from '#lib/components/features/vacation/VacationLoadError.svelte';
 	import { User, Calendar, Briefcase } from 'lucide-svelte';
 
 	// Also updates the balance shown here, which may have changed since the user signed in
@@ -24,6 +25,8 @@
 		<h1 class="text-2xl font-bold text-ocean-800">Settings</h1>
 		<p class="text-ocean-600">Manage your account and preferences</p>
 	</div>
+
+	<VacationLoadError />
 
 	<!-- Profile Card -->
 	<Card>

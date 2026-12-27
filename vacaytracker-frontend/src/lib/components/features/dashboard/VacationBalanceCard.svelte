@@ -2,7 +2,8 @@
 	import MultiSegmentRing from '#lib/components/ui/MultiSegmentRing.svelte';
 	import Tooltip from '#lib/components/ui/Tooltip.svelte';
 	import { Palmtree, CheckCircle, Plane, Info, Umbrella } from 'lucide-svelte';
-	import { getDaysUntilStart, parseISODate } from '#lib/utils/date.js';
+	import { clock } from '#lib/stores/clock.svelte.js';
+	import { daysBetween, parseISODate } from '#lib/utils/date.js';
 	import type { VacationRequest } from '#lib/types/index.js';
 
 	type Theme = 'healthy' | 'warning' | 'critical';
@@ -60,10 +61,8 @@
 		used: 'text-stone-400'
 	});
 
-	// Days until next vacation. Dates are parsed as local days: `new Date('YYYY-MM-DD')` is UTC
-	// midnight, which made the count one too high east of UTC.
 	const daysUntilVacation = $derived(
-		nextVacation ? getDaysUntilStart(nextVacation.startDate) : null
+		nextVacation ? daysBetween(clock.today, nextVacation.startDate) : null
 	);
 
 	// Format date range for display (e.g., "Dec 23-27")

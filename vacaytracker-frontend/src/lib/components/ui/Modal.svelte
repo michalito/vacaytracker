@@ -16,6 +16,8 @@
 		size?: 'md' | 'xl';
 		/** Accessible label for the icon-only close button. */
 		closeLabel?: string;
+		/** Blocks dismissal while the dialog's action runs, so its outcome is not missed. */
+		isSubmitting?: boolean;
 		/**
 		 * Runs once the modal has fully closed, however it was closed
 		 * (close button, Escape, overlay click, or `open = false` from code).
@@ -35,6 +37,7 @@
 		description,
 		size = 'md',
 		closeLabel = 'Close dialog',
+		isSubmitting = false,
 		onClosed,
 		class: className = '',
 		children,
@@ -57,6 +60,8 @@
 		<Dialog.Overlay class="presence-fade fixed inset-0 z-50 bg-ocean-900/50 backdrop-blur-sm" />
 
 		<Dialog.Content
+			escapeKeydownBehavior={isSubmitting ? 'ignore' : 'close'}
+			interactOutsideBehavior={isSubmitting ? 'ignore' : 'close'}
 			class={clsx(
 				'presence-pop fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2',
 				'flex w-[calc(100%-2rem)] max-h-[calc(100dvh-2rem)] flex-col overflow-hidden',
@@ -98,9 +103,11 @@
 			<!-- Close button is last in DOM order so initial focus lands on the first field -->
 			<Dialog.Close
 				aria-label={closeLabel}
+				disabled={isSubmitting}
 				class="absolute right-3 top-3 cursor-pointer rounded-lg p-1 text-ocean-400 transition-all duration-200
 					hover:bg-ocean-500/10 hover:text-ocean-600
-					focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ocean-500"
+					focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ocean-500
+					disabled:pointer-events-none disabled:opacity-50"
 			>
 				<X class="h-5 w-5" aria-hidden="true" />
 			</Dialog.Close>

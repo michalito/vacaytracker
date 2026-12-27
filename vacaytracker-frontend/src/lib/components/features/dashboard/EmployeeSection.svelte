@@ -3,12 +3,11 @@
 	import { vacation } from '#lib/stores/vacation.svelte.js';
 	import VacationBalanceCard from '#lib/components/features/dashboard/VacationBalanceCard.svelte';
 	import RequestTabs from '#lib/components/features/vacation/RequestTabs.svelte';
+	import VacationLoadError from '#lib/components/features/vacation/VacationLoadError.svelte';
 	import TeamVacationList from '#lib/components/features/vacation/TeamVacationList.svelte';
-	import Button from '#lib/components/ui/Button.svelte';
 	import Card from '#lib/components/ui/Card.svelte';
-	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import ListSkeleton from '#lib/components/ui/ListSkeleton.svelte';
-	import { CloudOff, Users } from 'lucide-svelte';
+	import { Users } from 'lucide-svelte';
 	import type { TeamVacation } from '#lib/types/index.js';
 
 	interface Props {
@@ -21,6 +20,8 @@
 </script>
 
 <div class="space-y-6">
+	<VacationLoadError />
+
 	<!-- Vacation Balance Card -->
 	<VacationBalanceCard
 		available={auth.user?.vacationBalance ?? 0}
@@ -51,18 +52,7 @@
 			{/snippet}
 			<ListSkeleton count={3} variant="simple" />
 		</Card>
-	{:else if vacation.error && vacation.requests.length === 0}
-		<Card>
-			{#snippet header()}
-				<h2 class="text-lg font-semibold text-ocean-700">Your Requests</h2>
-			{/snippet}
-			<EmptyState icon={CloudOff} message="Your requests could not be loaded" iconSize="lg">
-				<Button variant="outline" onclick={() => vacation.fetchRequests({ force: true })}>
-					Try again
-				</Button>
-			</EmptyState>
-		</Card>
-	{:else}
+	{:else if vacation.hasLoaded}
 		<RequestTabs
 			pendingRequests={vacation.pendingRequests}
 			upcomingRequests={vacation.upcomingRequests}
