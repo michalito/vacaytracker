@@ -24,7 +24,7 @@ Employee vacation tracking application with role-based access control, email not
 
 ### Prerequisites
 
-- [Docker](https://docs.docker.com/get-docker/) 24+
+- [Docker](https://docs.docker.com/get-docker/) 24+ (28+ in production)
 - [Docker Compose](https://docs.docker.com/compose/install/) 2.20+
 
 ### 1. Clone the Repository
@@ -119,7 +119,7 @@ docker compose ps
 | `ADMIN_PASSWORD` | Yes | - | Initial admin password |
 | `ADMIN_EMAIL` | No | `admin@company.com` | Admin email address |
 | `ADMIN_NAME` | No | `Captain Admin` | Admin display name |
-| `TRUSTED_PROXIES` | Behind a proxy | - | Addresses or CIDR ranges of the reverse proxies in front of the API, comma-separated |
+| `TRUSTED_PROXIES` | Behind a proxy | None; `docker-compose.prod.yml`: `172.30.0.1`, a proxy on the Docker host | Addresses or CIDR ranges of the reverse proxies in front of the API, comma-separated |
 | `RESEND_API_KEY` | No | - | Resend API key for emails |
 | `EMAIL_FROM_ADDRESS` | No | - | Sender email (verified in Resend) |
 | `EMAIL_FROM_NAME` | No | `VacayTracker` | Sender display name |
