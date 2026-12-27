@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
@@ -43,10 +44,10 @@ func NewAuthService(userRepo repository.UserRepository, jwtSecret string) *AuthS
 
 // HashPassword hashes a password using bcrypt
 func (s *AuthService) HashPassword(password string) (string, error) {
-	// bcrypt only takes 72 bytes, which is fewer than 72 characters if some are not ASCII
-	if len(password) < 6 {
+	if utf8.RuneCountInString(password) < 6 {
 		return "", dto.ErrValidationError("password must be at least 6 characters")
 	}
+	// bcrypt takes 72 bytes, which is fewer than 72 characters if some are not ASCII
 	if len(password) > 72 {
 		return "", dto.ErrValidationError("password cannot exceed 72 bytes")
 	}

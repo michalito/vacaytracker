@@ -116,6 +116,11 @@ func TestHashPassword(t *testing.T) {
 		assert.Contains(t, err.Error(), "cannot exceed 72 bytes")
 	})
 
+	t.Run("too short in characters, not in bytes", func(t *testing.T) {
+		_, err := svc.HashPassword("ééé")
+		assertAppError(t, err, dto.ErrValidation)
+	})
+
 	t.Run("too long in bytes, not in characters", func(t *testing.T) {
 		_, err := svc.HashPassword(strings.Repeat("é", 37))
 		assertAppError(t, err, dto.ErrValidation)

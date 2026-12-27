@@ -40,6 +40,7 @@
 | **AuthService** | `internal/service/auth.go` | UserRepository, Config | HashPassword, VerifyPassword, GenerateToken, ValidateToken, Login, ChangePassword, CreateInitialAdmin |
 | **UserService** | `internal/service/user.go` | UserRepository, Transactor, AuthService | Create, Update, Delete, GetByID, List, UpdateBalance, ResetAllBalances |
 | **VacationService** | `internal/service/vacation.go` | VacationRepository, Transactor | Create, Cancel, Approve, Reject, GetByID, ListByUser, ListPending, ListTeam |
+| **SettingsService** | `internal/service/settings.go` | SettingsRepository, Transactor | Get, Update |
 | **EmailService** | `internal/service/email.go` | Config | SendWelcome, SendRequestSubmitted, SendRequestApproved, SendRequestRejected, SendAdminNotification |
 
 ### Handlers
@@ -205,6 +206,9 @@ main.go
 ├── service.VacationService
 │   ├── sqlite.VacationRepository
 │   └── sqlite.DB (Transactor)
+├── service.SettingsService
+│   ├── sqlite.SettingsRepository
+│   └── sqlite.DB (Transactor)
 ├── handler.HealthHandler
 ├── handler.AuthHandler
 │   ├── service.AuthService
@@ -217,9 +221,9 @@ main.go
 │   ├── service.UserService
 │   ├── service.VacationService
 │   ├── service.EmailService
+│   ├── service.SettingsService
 │   ├── service.NewsletterService
-│   ├── sqlite.UserRepository
-│   └── sqlite.SettingsRepository
+│   └── sqlite.UserRepository
 └── middleware.AuthMiddleware
     └── service.AuthService
 ```

@@ -229,8 +229,7 @@ Content-Type: application/json
 
 | Code | Status | Condition |
 |------|--------|-----------|
-| `INVALID_CREDENTIALS` | 401 | Email/password mismatch |
-| `USER_NOT_FOUND` | 404 | Email not registered |
+| `INVALID_CREDENTIALS` | 401 | Unknown email or wrong password |
 | `VALIDATION_ERROR` | 400 | Missing/invalid fields |
 
 **Implementation File:** `internal/handler/auth.go`
@@ -276,7 +275,9 @@ Authorization: Bearer <token>
 | Code | Status | Condition |
 |------|--------|-----------|
 | `AUTH_TOKEN_MISSING` | 401 | No Authorization header |
-| `AUTH_TOKEN_INVALID` | 401 | Malformed/expired token |
+| `AUTH_TOKEN_INVALID` | 401 | Malformed token |
+| `AUTH_TOKEN_EXPIRED` | 401 | Token has expired |
+| `USER_NOT_FOUND` | 404 | The user has been deleted |
 
 **Implementation File:** `internal/handler/auth.go`
 
@@ -306,12 +307,12 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `currentPassword` | string | Yes | Must match current |
-| `newPassword` | string | Yes | Min 6, max 72 chars |
+| `newPassword` | string | Yes | Min 6 characters, max 72 bytes |
 
 **Response (200 OK):**
 ```json
 {
-  "message": "Password updated successfully"
+  "message": "Password changed successfully"
 }
 ```
 
@@ -746,7 +747,7 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `email` | string | Yes | Valid email, unique |
-| `password` | string | Yes | Min 6, max 72 chars |
+| `password` | string | Yes | Min 6 characters, max 72 bytes |
 | `name` | string | Yes | Min 1, max 100 chars |
 | `role` | string | Yes | `admin` or `employee` |
 | `vacationBalance` | number | No | Whole number, 0-365. Default: the `defaultVacationDays` setting |

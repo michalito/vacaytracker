@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -89,17 +90,15 @@ func (r *SettingsRepository) Update(ctx context.Context, settings *domain.Settin
 	return nil
 }
 
-// UpdateLastNewsletterSent updates only the newsletter lastSentAt timestamp
+// UpdateLastNewsletterSent updates only the newsletter's lastSentAt, so it cannot undo a
+// change an admin makes at the same time
 func (r *SettingsRepository) UpdateLastNewsletterSent(ctx context.Context, sentAt time.Time) error {
-	// Get current settings first
-	settings, err := r.Get(ctx)
+	result, err := r.db.ExecContext(ctx,
+		`UPDATE settings SET newsletter = json_set(newsletter, '$.lastSentAt', ?) WHERE id = 'settings'`,
+		sentAt.Format(time.RFC3339Nano),
+	)
 	if err != nil {
-		return fmt.Errorf("failed to get settings for newsletter update: %w", err)
+		return fmt.Errorf("failed to update the last newsletter date: %w", err)
 	}
-
-	// Update the lastSentAt field
-	settings.Newsletter.LastSentAt = &sentAt
-
-	// Save using the existing Update method
-	return r.Update(ctx, settings)
+	return requireRow(result, errors.New("the settings row is missing"))
 }

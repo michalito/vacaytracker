@@ -126,7 +126,7 @@ export const someStore = createSomeStore();
 **Dependency injection** wiring in `cmd/server/main.go`:
 ```
 DB → Repositories (user, vacation, settings)
-  → Services (auth, vacation, user, email, newsletter)
+  → Services (auth, vacation, user, settings, email, newsletter)
     → Handlers (health, auth, vacation, admin, settings)
 ```
 

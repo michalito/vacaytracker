@@ -51,6 +51,7 @@ func main() {
 	// Initialize services
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret)
 	vacationService := service.NewVacationService(vacationRepo, db)
+	settingsService := service.NewSettingsService(settingsRepo, db)
 	userService := service.NewUserService(userRepo, db, authService)
 	emailService := service.NewEmailService(cfg)
 	newsletterService := service.NewNewsletterService(cfg, userRepo, vacationRepo, settingsRepo, emailService)
@@ -74,7 +75,7 @@ func main() {
 	healthHandler := handler.NewHealthHandler()
 	authHandler := handler.NewAuthHandler(authService)
 	vacationHandler := handler.NewVacationHandler(vacationService, userRepo, emailService)
-	adminHandler := handler.NewAdminHandler(cfg, userService, userRepo, vacationService, settingsRepo, emailService, newsletterService)
+	adminHandler := handler.NewAdminHandler(cfg, userService, userRepo, vacationService, settingsService, emailService, newsletterService)
 	settingsHandler := handler.NewSettingsHandler(settingsRepo)
 
 	// Create Gin router

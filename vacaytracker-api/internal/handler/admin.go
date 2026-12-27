@@ -23,7 +23,7 @@ type AdminHandler struct {
 	userService       *service.UserService
 	userRepo          repository.UserRepository
 	vacationService   *service.VacationService
-	settingsRepo      repository.SettingsRepository
+	settingsService   *service.SettingsService
 	emailService      *service.EmailService
 	newsletterService *service.NewsletterService
 }
@@ -34,7 +34,7 @@ func NewAdminHandler(
 	userService *service.UserService,
 	userRepo repository.UserRepository,
 	vacationService *service.VacationService,
-	settingsRepo repository.SettingsRepository,
+	settingsService *service.SettingsService,
 	emailService *service.EmailService,
 	newsletterService *service.NewsletterService,
 ) *AdminHandler {
@@ -43,7 +43,7 @@ func NewAdminHandler(
 		userService:       userService,
 		userRepo:          userRepo,
 		vacationService:   vacationService,
-		settingsRepo:      settingsRepo,
+		settingsService:   settingsService,
 		emailService:      emailService,
 		newsletterService: newsletterService,
 	}
@@ -324,7 +324,7 @@ func (h *AdminHandler) ResetBalances(c *gin.Context) {
 // GetSettings handles GET /api/admin/settings
 // Gets application settings
 func (h *AdminHandler) GetSettings(c *gin.Context) {
-	settings, err := h.settingsRepo.Get(c.Request.Context())
+	settings, err := h.settingsService.Get(c.Request.Context())
 	if err != nil {
 		respondError(c, err)
 		return
@@ -342,51 +342,7 @@ func (h *AdminHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 
-	// Get current settings
-	settings, err := h.settingsRepo.Get(c.Request.Context())
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-
-	// Apply updates
-	if req.WeekendPolicy != nil {
-		if req.WeekendPolicy.ExcludeWeekends != nil {
-			settings.WeekendPolicy.ExcludeWeekends = *req.WeekendPolicy.ExcludeWeekends
-		}
-		if req.WeekendPolicy.ExcludedDays != nil {
-			settings.WeekendPolicy.ExcludedDays = *req.WeekendPolicy.ExcludedDays
-		}
-	}
-
-	if req.Newsletter != nil {
-		if req.Newsletter.Enabled != nil {
-			settings.Newsletter.Enabled = *req.Newsletter.Enabled
-		}
-		if req.Newsletter.Frequency != nil {
-			settings.Newsletter.Frequency = *req.Newsletter.Frequency
-		}
-		if req.Newsletter.DayOfMonth != nil {
-			settings.Newsletter.DayOfMonth = *req.Newsletter.DayOfMonth
-		}
-	}
-
-	if req.DefaultVacationDays != nil {
-		settings.DefaultVacationDays = *req.DefaultVacationDays
-	}
-
-	if req.VacationResetMonth != nil {
-		settings.VacationResetMonth = *req.VacationResetMonth
-	}
-
-	// Save settings
-	if err := h.settingsRepo.Update(c.Request.Context(), settings); err != nil {
-		respondError(c, err)
-		return
-	}
-
-	// Fetch updated settings
-	settings, err = h.settingsRepo.Get(c.Request.Context())
+	settings, err := h.settingsService.Update(c.Request.Context(), req)
 	if err != nil {
 		respondError(c, err)
 		return

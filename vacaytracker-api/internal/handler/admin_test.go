@@ -54,10 +54,11 @@ func setupAdminTest(t *testing.T) *adminTestDeps {
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret)
 	userService := service.NewUserService(userRepo, transactor, authService)
 	vacationService := service.NewVacationService(vacRepo, transactor)
+	settingsService := service.NewSettingsService(settingsRepo, transactor)
 	emailService := service.NewEmailService(cfg)
 	newsletterService := service.NewNewsletterService(cfg, userRepo, vacRepo, settingsRepo, emailService)
 
-	h := handler.NewAdminHandler(cfg, userService, userRepo, vacationService, settingsRepo, emailService, newsletterService)
+	h := handler.NewAdminHandler(cfg, userService, userRepo, vacationService, settingsService, emailService, newsletterService)
 
 	r := gin.New()
 	admin := r.Group("/api/admin")
