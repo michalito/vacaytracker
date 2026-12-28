@@ -15,6 +15,7 @@ vi.mock('#lib/api/admin.js', () => ({
 
 import { adminApi } from '#lib/api/admin.js';
 import { ApiException } from '#lib/api/client.js';
+import { admin } from '#lib/stores/admin.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import SettingsPage from './+page.svelte';
 
@@ -85,10 +86,8 @@ describe('admin settings page', () => {
 		await user.click(screen.getByRole('button', { name: 'Reset All Balances' }));
 		expect(await screen.findByRole('alertdialog')).toHaveTextContent('22 days');
 
-		// Another admin has changed several settings. The new default has to be confirmed first.
-		vi.mocked(adminApi.resetAllBalances).mockRejectedValue(
-			new ApiException('DEFAULT_CHANGED', 'The default has changed', 409, { current: 30 })
-		);
+		// Another admin has changed several settings, and the page loads them while the dialog is open.
+		// The number in the dialog must not change just before it is confirmed.
 		const others: Settings = {
 			...sent,
 			defaultVacationDays: 30,
@@ -97,12 +96,23 @@ describe('admin settings page', () => {
 			newsletter: { ...sent.newsletter, dayOfMonth: 2 }
 		};
 		vi.mocked(adminApi.getSettings).mockResolvedValue(others);
+		await admin.fetchSettings({ force: true });
+		expect(await screen.findByText(/saved default \(30 days\)/)).toBeInTheDocument();
+		expect(screen.getByRole('alertdialog')).toHaveTextContent('22 days');
+		vi.mocked(adminApi.resetAllBalances).mockRejectedValue(
+			new ApiException('DEFAULT_CHANGED', 'The default has changed', 409, { current: 30 })
+		);
 		await user.click(screen.getByRole('button', { name: 'Reset Balances' }));
 		expect(adminApi.resetAllBalances).toHaveBeenCalledWith(22);
 		expect(error).toHaveBeenCalledWith('Failed to reset balances', 'The default has changed');
-		expect(screen.getByRole('alertdialog')).toHaveTextContent('30 days');
+
+		// The new number needs a new confirmation
+		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+		await user.click(screen.getByRole('button', { name: 'Reset All Balances' }));
+		expect(await screen.findByRole('alertdialog')).toHaveTextContent('30 days');
 		await user.click(screen.getByRole('button', { name: 'Cancel' }));
 		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+		expect(adminApi.resetAllBalances).toHaveBeenCalledTimes(1);
 
 		// The form keeps the edit and shows the other changes
 		expect(daysInput()).toHaveValue(28);
@@ -130,15 +140,20 @@ describe('admin settings page', () => {
 			defaultVacationDays: 28,
 			newsletter: { ...others.newsletter, dayOfMonth: 28 }
 		};
-		vi.mocked(adminApi.updateSettings).mockResolvedValue(changed);
+		const answer = Promise.withResolvers<Settings>();
+		vi.mocked(adminApi.updateSettings).mockReturnValue(answer.promise);
 		vi.mocked(adminApi.getSettings).mockResolvedValue(changed);
 		await user.click(saveButton());
+		expect(daysInput()).toBeDisabled();
+		expect(screen.getByRole('checkbox', { name: 'Sunday' })).toBeDisabled();
+		answer.resolve(changed);
 		expect(adminApi.updateSettings).toHaveBeenCalledTimes(2);
 		expect(adminApi.updateSettings).toHaveBeenLastCalledWith({
 			defaultVacationDays: 28,
 			newsletter: { dayOfMonth: 28 }
 		});
 		expect(await screen.findByText(/saved default \(28 days\)/)).toBeInTheDocument();
+		await waitFor(() => expect(daysInput()).toBeEnabled());
 		expect(daysInput()).toHaveValue(28);
 		expect(saveButton()).toBeDisabled();
 	});

@@ -137,6 +137,30 @@ describe('UserModal', () => {
 		await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
 	});
 
+	it('does not mistake an incomplete date for a removed one', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: alice } });
+
+		// Browsers report an empty value while a part of the date is missing; jsdom has no such state
+		const date = await screen.findByLabelText<HTMLInputElement>('Start Date');
+		await user.clear(date);
+		Object.defineProperty(date, 'validity', { value: { badInput: true } });
+		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		expect(await screen.findByText('Enter a complete date or clear the field')).toBeInTheDocument();
+		expect(admin.updateUser).not.toHaveBeenCalled();
+	});
+
+	it('does not send a name with spaces around it that the admin left alone', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: { ...alice, name: ' Alice ' } } });
+
+		await user.clear(await screen.findByLabelText('Start Date'));
+		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		expect(admin.updateUser).toHaveBeenCalledWith('u1', { startDate: '' });
+	});
+
 	it('can remove the start date', async () => {
 		const user = userEvent.setup();
 		render(UserModal, { props: { open: true, user: alice } });

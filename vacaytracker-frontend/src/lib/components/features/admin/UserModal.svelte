@@ -80,11 +80,11 @@
 		balanceEdited = false;
 		baseBalance = vacationBalance;
 		startDate = current?.startDate ?? '';
-		loaded = { name, email, role, startDate };
+		loaded = { name: name.trim(), email: email.trim(), role, startDate };
 		errors = {};
 	}
 
-	function validate(): boolean {
+	function validate(form: HTMLFormElement): boolean {
 		const next: Record<string, string> = {};
 
 		if (!name.trim()) {
@@ -107,13 +107,18 @@
 			next.vacationBalance = INVALID_BALANCE_MESSAGE;
 		}
 
+		// An incomplete date looks like an empty one
+		if (form.querySelector<HTMLInputElement>('input[type="date"]')?.validity.badInput) {
+			next.startDate = 'Enter a complete date or clear the field';
+		}
+
 		errors = next;
 		return Object.keys(next).length === 0;
 	}
 
-	async function handleSubmit(e: SubmitEvent) {
+	async function handleSubmit(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
 		e.preventDefault();
-		if (!validate()) return;
+		if (!validate(e.currentTarget)) return;
 
 		const balance = vacationBalance ?? 0;
 		isSubmitting = true;
@@ -217,7 +222,7 @@
 					</p>
 				{/if}
 			</div>
-			<Input type="date" label="Start Date" bind:value={startDate} />
+			<Input type="date" label="Start Date" bind:value={startDate} error={errors.startDate} />
 		</div>
 
 		<div class="flex gap-3 pt-2">

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { isStateConflict } from '#lib/api/client.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { changesBetween, withChanges } from '#lib/utils/changes.js';
@@ -25,6 +26,9 @@
 	let isSaving = $state(false);
 	let isResetting = $state(false);
 	let resetDialogOpen = $state(false);
+	// The number of days that the reset dialog names. It stays the same while the dialog is open,
+	// even if the settings are loaded again, so the admin confirms what they have read.
+	let resetDays = $state(0);
 
 	function editable(settings: SavedSettings): SettingsForm {
 		const { enabled, frequency, dayOfMonth } = settings.newsletter;
@@ -63,14 +67,21 @@
 		}
 	}
 
-	async function resetAllBalances() {
+	function openResetDialog() {
 		if (!saved) return;
+		resetDays = saved.defaultVacationDays;
+		resetDialogOpen = true;
+	}
+
+	async function resetAllBalances() {
 		isResetting = true;
 		try {
-			const result = await admin.resetAllBalances(saved.defaultVacationDays);
+			const result = await admin.resetAllBalances(resetDays);
 			toast.success(`Reset ${result.usersUpdated} employee balances to ${result.newBalance} days`);
 			resetDialogOpen = false;
 		} catch (error) {
+			// Another admin has changed the default. The new one needs a new confirmation.
+			if (isStateConflict(error)) resetDialogOpen = false;
 			toast.error('Failed to reset balances', error instanceof Error ? error.message : undefined);
 		} finally {
 			isResetting = false;
@@ -118,58 +129,61 @@
 	{/if}
 
 	{#if draft && saved}
-		<form id="settings" class="space-y-6" onsubmit={saveSettings}>
-			<!-- General Settings -->
-			<Card>
-				{#snippet header()}
-					<div class="flex items-center gap-2">
-						<Settings class="w-5 h-5 text-ocean-500" />
-						<h2 class="text-lg font-semibold text-ocean-700">General Settings</h2>
+		<form id="settings" onsubmit={saveSettings}>
+			<!-- An edit made while saving could be lost when the answer arrives -->
+			<fieldset class="space-y-6" disabled={isSaving}>
+				<!-- General Settings -->
+				<Card>
+					{#snippet header()}
+						<div class="flex items-center gap-2">
+							<Settings class="w-5 h-5 text-ocean-500" />
+							<h2 class="text-lg font-semibold text-ocean-700">General Settings</h2>
+						</div>
+					{/snippet}
+
+					<div class="space-y-4">
+						<div>
+							<label
+								for="defaultVacationDays"
+								class="block text-sm font-semibold text-ocean-800 mb-1.5"
+							>
+								Default Vacation Days
+							</label>
+							<input
+								id="defaultVacationDays"
+								type="number"
+								bind:value={draft.defaultVacationDays}
+								required
+								min="0"
+								max="365"
+								class="w-full max-w-xs px-4 py-2.5 rounded-lg border-2 border-ocean-500/40 bg-white text-ocean-900 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-ocean-500/30 focus:border-ocean-500 hover:border-ocean-500"
+							/>
+							<p class="text-xs text-ocean-500 mt-1.5">
+								Number of vacation days new employees receive by default.
+							</p>
+						</div>
+
+						<div class="max-w-xs">
+							<Select
+								label="Vacation Reset Month"
+								bind:value={
+									() => String(draft?.vacationResetMonth),
+									(month) => draft && (draft.vacationResetMonth = Number(month))
+								}
+								options={months}
+							/>
+							<p class="text-xs text-ocean-500 mt-1.5">
+								A note of when to reset the balances. It does not happen by itself: use the button
+								below.
+							</p>
+						</div>
 					</div>
-				{/snippet}
+				</Card>
 
-				<div class="space-y-4">
-					<div>
-						<label
-							for="defaultVacationDays"
-							class="block text-sm font-semibold text-ocean-800 mb-1.5"
-						>
-							Default Vacation Days
-						</label>
-						<input
-							id="defaultVacationDays"
-							type="number"
-							bind:value={draft.defaultVacationDays}
-							required
-							min="0"
-							max="365"
-							class="w-full max-w-xs px-4 py-2.5 rounded-lg border-2 border-ocean-500/40 bg-white text-ocean-900 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-ocean-500/30 focus:border-ocean-500 hover:border-ocean-500"
-						/>
-						<p class="text-xs text-ocean-500 mt-1.5">
-							Number of vacation days new employees receive by default.
-						</p>
-					</div>
+				<WeekendPolicy bind:policy={draft.weekendPolicy} />
 
-					<div class="max-w-xs">
-						<Select
-							label="Vacation Reset Month"
-							bind:value={
-								() => String(draft?.vacationResetMonth),
-								(month) => draft && (draft.vacationResetMonth = Number(month))
-							}
-							options={months}
-						/>
-						<p class="text-xs text-ocean-500 mt-1.5">
-							A note of when to reset the balances. It does not happen by itself: use the button
-							below.
-						</p>
-					</div>
-				</div>
-			</Card>
-
-			<WeekendPolicy bind:policy={draft.weekendPolicy} />
-
-			<NewsletterSettings bind:config={draft.newsletter} />
+				<NewsletterSettings bind:config={draft.newsletter} />
+			</fieldset>
 		</form>
 
 		<!-- Year-End Reset -->
@@ -186,7 +200,7 @@
 					Reset all employee vacation balances to the saved default ({saved.defaultVacationDays} days).
 					This is typically done at the start of a new year.
 				</p>
-				<Button variant="outline" onclick={() => (resetDialogOpen = true)}>
+				<Button variant="outline" onclick={openResetDialog}>
 					<RotateCcw class="w-4 h-4 mr-2" />
 					Reset All Balances
 				</Button>
@@ -210,6 +224,6 @@
 >
 	{#snippet description()}
 		This will reset vacation balances for <strong>all employees</strong> to
-		<strong>{saved?.defaultVacationDays} days</strong>. This action cannot be undone.
+		<strong>{resetDays} days</strong>. This action cannot be undone.
 	{/snippet}
 </ConfirmDialog>
