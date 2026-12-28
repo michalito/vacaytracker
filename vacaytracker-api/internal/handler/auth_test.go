@@ -22,7 +22,6 @@ import (
 	"vacaytracker-api/internal/testutil"
 )
 
-// jwtSecret must be at least 32 chars for the AuthService constructor.
 const testJWTSecret = "test-secret-key-that-is-at-least-32-chars-long"
 
 // ---------------------------------------------------------------------------

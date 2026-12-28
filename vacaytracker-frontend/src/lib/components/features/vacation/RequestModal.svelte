@@ -121,8 +121,10 @@
 	{isSubmitting}
 >
 	<form onsubmit={handleSubmit} class="space-y-4 p-4" novalidate>
+		<!-- Its fields are no form fields, so the dialog does not lock them -->
 		<DateRangePicker.Root
 			bind:value={dateRange}
+			disabled={isSubmitting}
 			onValueChange={() => (dateError = null)}
 			locale="en-GB"
 			weekStartsOn={1}
