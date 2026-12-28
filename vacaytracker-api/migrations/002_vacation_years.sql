@@ -13,9 +13,10 @@ CREATE TABLE vacation_days (
     FOREIGN KEY (request_id) REFERENCES vacation_requests(id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
--- Existing requests keep their number of days. Which days they are is only known if the policy has not
--- changed since: the days that count under the current one come first. If it has changed, every week
--- probably had the same days off, and those at its end: all Mondays, then all Tuesdays and so on.
+-- Existing requests keep their number of days. Which days they are is only certain if the policy has not
+-- changed since: the days that count under the current one come first. If it has changed, this is a guess
+-- that keeps whole weeks together, because every week had the same days off: all Mondays, then all
+-- Tuesdays and so on. A better guess is not worth it, since the old policy is not known.
 WITH RECURSIVE dates (request_id, total_days, day, end_date) AS (
     SELECT id, total_days, start_date, end_date FROM vacation_requests
     UNION ALL

@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"context"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -145,7 +146,28 @@ func TestMigrateToVacationYears_AnotherWeekendPolicyBefore(t *testing.T) {
 	}
 }
 
-// The number of days of a request does not change, even if the weekend policy has
+// Which days an old request took is a guess if the weekend policy has changed. How many is not.
+func TestMigrateToVacationYears_KeepsTheNumberOfDays(t *testing.T) {
+	db := newDatabaseVersion1(t)
+	_, err := db.Exec("INSERT INTO users (id, email, password_hash, name) VALUES ('anna', 'anna@test.com', '', 'Anna')")
+	require.NoError(t, err)
+	const allDays = 15 // from 25 December to 8 January
+	for total := 1; total <= allDays; total++ {
+		_, err := db.Exec(`
+			INSERT INTO vacation_requests (id, user_id, start_date, end_date, total_days)
+			VALUES (?, 'anna', '2027-12-25', '2028-01-08', ?)`, strconv.Itoa(total), total)
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, db.RunMigrations(time.Now()))
+
+	for total := 1; total <= allDays; total++ {
+		request, err := sqlite.NewVacationRepository(db).GetByID(context.Background(), strconv.Itoa(total))
+		require.NoError(t, err)
+		assert.Len(t, request.Days, total)
+	}
+}
+
 func TestMigrateToVacationYears_FindsTheDaysOfARequest(t *testing.T) {
 	for name, tt := range map[string]struct {
 		policy string

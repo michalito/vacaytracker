@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ManagedUser } from '#lib/types/index.js';
+import type { ManagedUser, Settings } from '#lib/types/index.js';
 
 // Only the HTTP layer is mocked: the real admin store (and its cache) and the real page run
 vi.mock('#lib/api/admin.js', () => ({
@@ -92,18 +92,34 @@ describe('admin users page', () => {
 		).not.toBeInTheDocument();
 	});
 
-	it('asks for the same list again when a new day begins', async () => {
+	it('asks for the same list and the default days again when a new day begins', async () => {
 		vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
 		vi.setSystemTime(new Date(2030, 11, 31, 23, 58));
+		const serveDefault = (defaultVacationDays: number) =>
+			vi.mocked(adminApi.getSettings).mockResolvedValue({ defaultVacationDays } as Settings);
+		serveDefault(25);
 		render(UsersPage);
 		await chooseRole('Admin');
 		await waitFor(() => expect(screen.queryByText('Alice Smith')).not.toBeInTheDocument());
 		const callsBefore = vi.mocked(adminApi.listUsers).mock.calls.length;
 
+		const user = userEvent.setup();
+		await user.click(screen.getByRole('button', { name: 'Add User' }));
+		const yearlyDays = await screen.findByLabelText('Vacation Days per Year');
+		expect(yearlyDays).toHaveAttribute('placeholder', 'Company default (25)');
+
+		serveDefault(20);
 		vi.advanceTimersByTime(5 * 60 * 1000);
 
 		await waitFor(() => expect(adminApi.listUsers).toHaveBeenCalledTimes(callsBefore + 1));
 		expect(adminApi.listUsers).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'admin' }));
+		await waitFor(() => expect(yearlyDays).toHaveAttribute('placeholder', 'Company default (20)'));
+
+		// An old number would be wrong if it has changed
+		vi.mocked(adminApi.getSettings).mockRejectedValue(new Error('offline'));
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.advanceTimersByTime(15 * 60 * 1000);
+		await waitFor(() => expect(yearlyDays).toHaveAttribute('placeholder', 'Company default'));
 	});
 
 	it('does not refetch on every keystroke in the search box', async () => {

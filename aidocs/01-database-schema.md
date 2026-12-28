@@ -82,7 +82,9 @@ The API opens the database with one connection, WAL mode, foreign keys, and tran
 
 The days that a request takes, one row each: those that counted under the weekend policy at the time of the request. Later changes of the policy do not change them. Weekends and the like have no row.
 
-Requests from before this table only had a number of days. The migration keeps that number, but if the policy had changed since the request, it can only guess which days they were. That matters for a vacation in two vacation years.
+Requests from before this table only had a number of days:
+- The migration always keeps this number.
+- Which days they are is certain if the weekend policy has not changed since the request, and otherwise a guess. A vacation in two vacation years can then have a day in the wrong one. An admin can make up for it by correcting the balance.
 
 ### balance_corrections
 

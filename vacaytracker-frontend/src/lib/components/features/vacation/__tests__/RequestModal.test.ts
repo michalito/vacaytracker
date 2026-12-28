@@ -2,9 +2,22 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-vi.mock('#lib/stores/vacation.svelte.js', () => ({
-	vacation: { createRequest: vi.fn(), balances: [] }
-}));
+vi.mock('#lib/stores/vacation.svelte.js', async () => {
+	// Reactive like the real store, which can reload the balances while the form is open
+	const { SvelteMap } = await import('svelte/reactivity');
+	const state = new SvelteMap<string, Balance[]>();
+	return {
+		vacation: {
+			createRequest: vi.fn(),
+			get balances() {
+				return state.get('balances') ?? [];
+			},
+			set balances(balances: Balance[]) {
+				state.set('balances', balances);
+			}
+		}
+	};
+});
 
 import { mockBalance } from '#lib/__mocks__/balance.js';
 import { vacation } from '#lib/stores/vacation.svelte.js';
@@ -178,18 +191,17 @@ describe('RequestModal', () => {
 			expect(vacation.createRequest).not.toHaveBeenCalled();
 		});
 
-		// The balances and the policy can be reloaded while the form is open
-		it('takes the error back when it no longer applies', async () => {
+		it('takes the error back when there are enough days by now', async () => {
 			serve(mockBalance({ total: 4 }));
 			const user = userEvent.setup();
-			const { rerender } = render(RequestModal, { props: { open: true } });
+			render(RequestModal, { props: { open: true } });
 			await pickRange('2026-06-08', '2026-06-12');
 			await user.click(screen.getByRole('button', { name: 'Submit Request' }));
 			expect(await screen.findByRole('alert')).toHaveTextContent('5 requested, 4 available');
 
-			await rerender({ weekendPolicy: { excludeWeekends: true, excludedDays: [0, 5, 6] } });
+			serve(mockBalance({ total: 7 }));
 
-			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+			await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
 		});
 
 		// For example when the balance is reloaded after the request was created
@@ -197,14 +209,14 @@ describe('RequestModal', () => {
 			serve(mockBalance({ total: 5 }));
 			vi.mocked(vacation.createRequest).mockRejectedValue(new Error('offline'));
 			const user = userEvent.setup();
-			const { rerender } = render(RequestModal, { props: { open: true } });
-			await pickRange('2026-06-08', '2026-06-13');
+			render(RequestModal, { props: { open: true } });
+			await pickRange('2026-06-08', '2026-06-12');
 			await user.click(screen.getByRole('button', { name: 'Submit Request' }));
 			expect(vacation.createRequest).toHaveBeenCalledOnce();
 
-			await rerender({ weekendPolicy: { excludeWeekends: false, excludedDays: [] } });
+			serve(mockBalance({ total: 5, pending: 5 }));
 
-			expect(requestedDays()).toBe('Days Requested: 6 days');
+			await waitFor(() => expect(summary()).toContain('Available: 0 days'));
 			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 		});
 
@@ -293,6 +305,26 @@ describe('RequestModal', () => {
 			const day = (date: string) => document.querySelector(`.calendar-day[data-value="${date}"]`);
 			await waitFor(() => expect(day('2026-06-02')).not.toHaveAttribute('data-disabled'));
 			expect(day('2026-06-01')).toHaveAttribute('data-disabled');
+		});
+
+		it('follows the server into a new vacation year that begins later here', async () => {
+			vi.setSystemTime(new Date(2026, 5, 30, 22));
+			const thisYear = mockBalance({ from: '2025-07-01', to: '2026-06-30' });
+			const nextYear = mockBalance({ from: '2026-07-01', to: '2027-06-30' });
+			serve(thisYear, nextYear);
+			const user = userEvent.setup();
+			render(RequestModal, { props: { open: true } });
+			await pickRange('2026-06-30', '2026-07-01', { nextMonth: true });
+
+			serve(nextYear);
+			await user.click(screen.getByRole('button', { name: 'Submit Request' }));
+
+			expect(await screen.findByRole('alert')).toHaveTextContent('cannot be in the past');
+			expect(vacation.createRequest).not.toHaveBeenCalled();
+			await user.click(screen.getByRole('button', { name: 'Open calendar' }));
+			const lastOfJune = await screen.findByLabelText('Tuesday, 30 June 2026');
+			expect(lastOfJune).not.toHaveAttribute('data-outside-month');
+			expect(lastOfJune).toHaveAttribute('data-disabled');
 		});
 
 		it('leaves the check to the server if the balances could not be loaded', async () => {

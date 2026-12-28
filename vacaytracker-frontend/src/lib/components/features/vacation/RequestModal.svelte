@@ -66,6 +66,10 @@
 		estimatedDays > 0 ? years.filter((year) => year.requested > 0) : years.slice(0, 1)
 	);
 	const lastDay = $derived(years.at(-1)?.to);
+	// Today, unless a new vacation year has already begun where the server is
+	const firstDay = $derived(
+		[clock.today, vacation.balances.at(0)?.from ?? ''].reduce((a, b) => (a > b ? a : b))
+	);
 
 	/** The business days that are selected, also within a part of the time */
 	function businessDays(from = dateRange.start, to = dateRange.end): number {
@@ -88,7 +92,7 @@
 		);
 		if (!dateRange.start || !dateRange.end) {
 			return 'Please select a date range';
-		} else if (dateRange.start.compare(parseDate(clock.today)) < 0) {
+		} else if (dateRange.start.compare(parseDate(firstDay)) < 0) {
 			return 'Start date cannot be in the past';
 		} else if (estimatedDays === 0) {
 			return 'The selected dates contain no working days';
@@ -165,7 +169,7 @@
 			locale="en-GB"
 			weekStartsOn={1}
 			numberOfMonths={wideCalendar.current ? 2 : 1}
-			minValue={parseDate(clock.today)}
+			minValue={parseDate(firstDay)}
 			maxValue={lastDay ? parseDate(lastDay) : undefined}
 			weekdayFormat="short"
 			fixedWeeks

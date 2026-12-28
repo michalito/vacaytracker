@@ -38,7 +38,11 @@
 		admin.fetchSettings(); // the company's default days, which the user form names
 	});
 
-	everyQuarterHour(admin.refreshUsers); // a new vacation year may have begun
+	// A new vacation year may have begun
+	everyQuarterHour(() => {
+		admin.refreshUsers();
+		admin.fetchSettings();
+	});
 
 	function loadUsers(page = 1) {
 		admin.fetchUsers({
@@ -191,7 +195,7 @@
 <UserModal
 	bind:open={isUserModalOpen}
 	user={editingUser}
-	defaultVacationDays={admin.settings?.defaultVacationDays}
+	defaultVacationDays={admin.errors.settings ? undefined : admin.settings?.defaultVacationDays}
 	vacationYear={admin.vacationYear}
 	onClosed={() => (editingUser = null)}
 />
