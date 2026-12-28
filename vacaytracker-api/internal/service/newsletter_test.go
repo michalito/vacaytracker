@@ -63,8 +63,8 @@ type newsletterFixture struct {
 	*NewsletterService
 	*vacationFixture
 	transactor *afterFirstTx
-	settings *sqlite.SettingsRepository
-	resend   *fakeResend
+	settings   *sqlite.SettingsRepository
+	resend     *fakeResend
 }
 
 // newNewsletterFixture sets up the users of a vacationFixture, two of whom subscribed
