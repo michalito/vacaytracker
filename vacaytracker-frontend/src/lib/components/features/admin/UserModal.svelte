@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import type { User, Role } from '#lib/types/index.js';
-	import { getChangedBalance } from '#lib/api/client.js';
+	import type { ManagedUser, Role } from '#lib/types/index.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import {
 		getPasswordError,
-		INVALID_BALANCE_MESSAGE,
-		isValidBalance,
-		MAX_VACATION_BALANCE
+		INVALID_DAYS_MESSAGE,
+		isValidDays,
+		MAX_DAYS
 	} from '#lib/utils/limits.js';
 	import { changesBetween } from '#lib/utils/changes.js';
 	import Modal from '#lib/components/ui/Modal.svelte';
@@ -25,8 +24,8 @@
 	interface Props {
 		open: boolean;
 		/** User to edit; `null` creates a new user. */
-		user?: User | null;
-		/** Balance pre-filled for new users (the company default), once it is known. */
+		user?: ManagedUser | null;
+		/** What users without yearly days of their own get, once it is known. */
 		defaultVacationDays?: number;
 		/** Runs once the modal has fully closed, however it was closed. */
 		onClosed?: () => void;
@@ -38,8 +37,12 @@
 	let email = $state('');
 	let password = $state('');
 	let role = $state<Role>('employee');
-	// Number inputs bind an empty field as null/undefined
-	let vacationBalance = $state<number | null | undefined>();
+	// Number inputs bind an empty field as null/undefined. Both may be empty: the user then gets the
+	// company's default, and all of the yearly days.
+	const days = $state<Record<'yearly' | 'left', number | null | undefined>>({
+		yearly: null,
+		left: null
+	});
 	let startDate = $state('');
 	let isSubmitting = $state(false);
 	let errors = $state<Record<string, string>>({});
@@ -47,11 +50,7 @@
 	const isEditing = $derived(!!user);
 
 	// The profile the form was loaded with (not reactive on purpose)
-	let loaded = { name: '', email: '', role: 'employee' as Role, startDate: '' };
-	// Whether the admin has typed a balance since the form was loaded (not reactive on purpose)
-	let balanceEdited = false;
-	// The balance an edit is based on; the server refuses to replace another one
-	let baseBalance = 0;
+	let loaded = profile();
 
 	// Load the form every time the modal opens, so a cancelled edit never leaks into the next one
 	$effect.pre(() => {
@@ -60,23 +59,25 @@
 		untrack(() => loadForm(current));
 	});
 
-	// Company settings load asynchronously: if the default arrives after the create form opened,
-	// adopt it unless the admin already entered a balance
-	$effect.pre(() => {
-		const companyDefault = defaultVacationDays;
-		if (open && !user && !balanceEdited) vacationBalance = companyDefault;
-	});
+	function profile() {
+		return {
+			name: name.trim(),
+			email: email.trim(),
+			role,
+			yearlyDays: days.yearly ?? null,
+			startDate
+		};
+	}
 
-	function loadForm(current: User | null) {
+	function loadForm(current: ManagedUser | null) {
 		name = current?.name ?? '';
 		email = current?.email ?? '';
 		password = '';
 		role = current?.role ?? 'employee';
-		vacationBalance = current?.vacationBalance ?? defaultVacationDays;
-		balanceEdited = false;
-		baseBalance = vacationBalance ?? 0;
+		days.yearly = current?.yearlyDays ?? null;
+		days.left = null;
 		startDate = current?.startDate ?? '';
-		loaded = { name: name.trim(), email: email.trim(), role, startDate };
+		loaded = profile();
 		errors = {};
 	}
 
@@ -100,14 +101,16 @@
 			if (passwordError) next.password = passwordError;
 		}
 
-		// Without a balance, the server gives a new user the company default
-		const usesDefault = !user && !balanceEdited && defaultVacationDays === undefined;
-		if (!usesDefault && !isValidBalance(vacationBalance)) {
-			next.vacationBalance = INVALID_BALANCE_MESSAGE;
+		// Something that is not a number, or an incomplete date, looks like an empty field
+		const isUnreadable = (selector: string) =>
+			form.querySelector<HTMLInputElement>(selector)?.validity.badInput;
+		for (const field of ['yearly', 'left'] as const) {
+			const isEmpty = (days[field] ?? null) === null;
+			if (isEmpty ? isUnreadable(`#user-days-${field}`) : !isValidDays(days[field])) {
+				next[field] = INVALID_DAYS_MESSAGE;
+			}
 		}
-
-		// An incomplete date looks like an empty one
-		if (form.querySelector<HTMLInputElement>('input[type="date"]')?.validity.badInput) {
+		if (isUnreadable('input[type="date"]')) {
 			next.startDate = 'Enter a complete date or clear the field';
 		}
 
@@ -122,15 +125,7 @@
 		isSubmitting = true;
 		try {
 			if (user) {
-				const balance = vacationBalance ?? 0;
-				const profile = { name: name.trim(), email: email.trim(), role, startDate };
-				await admin.updateUser(user.id, {
-					...changesBetween(loaded, profile),
-					...(balance !== baseBalance && {
-						vacationBalance: balance,
-						expectedBalance: baseBalance
-					})
-				});
+				await admin.updateUser(user.id, changesBetween(loaded, profile()));
 				toast.success('User updated');
 			} else {
 				await admin.createUser({
@@ -138,27 +133,45 @@
 					email: email.trim(),
 					password,
 					role,
-					vacationBalance: vacationBalance ?? undefined,
+					yearlyDays: days.yearly ?? undefined,
+					daysLeft: days.left ?? undefined,
 					startDate: startDate || undefined
 				});
 				toast.success('User created');
 			}
 			open = false;
 		} catch (error) {
-			const message = error instanceof Error ? error.message : 'Failed to save user';
-			const changedBalance = getChangedBalance(error);
-			if (changedBalance !== undefined) {
-				// Start over from the current balance. Keeping the number would let a double click or
-				// a held Enter key replace a balance the admin has not seen yet.
-				vacationBalance = baseBalance = changedBalance;
-				errors = { vacationBalance: message };
-			}
-			toast.error(message);
+			toast.error(error instanceof Error ? error.message : 'Failed to save user');
 		} finally {
 			isSubmitting = false;
 		}
 	}
 </script>
+
+{#snippet daysField(field: 'yearly' | 'left', label: string, placeholder: string)}
+	<div>
+		<label for="user-days-{field}" class="mb-1.5 block text-sm font-semibold text-ocean-800">
+			{label}
+		</label>
+		<input
+			id="user-days-{field}"
+			type="number"
+			bind:value={days[field]}
+			{placeholder}
+			min="0"
+			max={MAX_DAYS}
+			step="1"
+			aria-invalid={errors[field] ? 'true' : undefined}
+			aria-describedby={errors[field] ? `user-days-${field}-error` : undefined}
+			class="w-full rounded-lg border-2 bg-white px-4 py-2.5 text-ocean-900 transition-all duration-200
+				hover:border-ocean-500 focus:border-ocean-500 focus:outline-none focus:ring-2 focus:ring-ocean-500/30
+				{errors[field] ? 'border-error' : 'border-ocean-500/40'}"
+		/>
+		{#if errors[field]}
+			<p id="user-days-{field}-error" class="mt-1.5 text-sm text-error">{errors[field]}</p>
+		{/if}
+	</div>
+{/snippet}
 
 <Modal
 	bind:open
@@ -196,34 +209,16 @@
 		<Select label="Role" bind:value={role} options={roleOptions} />
 
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-			<div>
-				<label
-					for="user-vacation-balance"
-					class="mb-1.5 block text-sm font-semibold text-ocean-800"
-				>
-					Vacation Balance
-				</label>
-				<input
-					id="user-vacation-balance"
-					type="number"
-					bind:value={vacationBalance}
-					placeholder="Company default"
-					oninput={() => (balanceEdited = true)}
-					min="0"
-					max={MAX_VACATION_BALANCE}
-					step="1"
-					aria-invalid={errors.vacationBalance ? 'true' : undefined}
-					aria-describedby={errors.vacationBalance ? 'user-vacation-balance-error' : undefined}
-					class="w-full rounded-lg border-2 bg-white px-4 py-2.5 text-ocean-900 transition-all duration-200
-						hover:border-ocean-500 focus:border-ocean-500 focus:outline-none focus:ring-2 focus:ring-ocean-500/30
-						{errors.vacationBalance ? 'border-error' : 'border-ocean-500/40'}"
-				/>
-				{#if errors.vacationBalance}
-					<p id="user-vacation-balance-error" class="mt-1.5 text-sm text-error">
-						{errors.vacationBalance}
-					</p>
-				{/if}
-			</div>
+			{@render daysField(
+				'yearly',
+				'Vacation Days per Year',
+				defaultVacationDays === undefined
+					? 'Company default'
+					: `Company default (${defaultVacationDays})`
+			)}
+			{#if !isEditing}
+				{@render daysField('left', 'Days Left This Year', 'All of them')}
+			{/if}
 			<Input type="date" label="Start Date" bind:value={startDate} error={errors.startDate} />
 		</div>
 

@@ -1,27 +1,29 @@
 import { render, screen } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { User } from '#lib/types/index.js';
+import type { ManagedUser } from '#lib/types/index.js';
 
 // Only the HTTP layer is mocked: the real admin store and the real page run
-vi.mock('#lib/api/admin.js', () => ({ adminApi: { listUsers: vi.fn(), updateBalance: vi.fn() } }));
+vi.mock('#lib/api/admin.js', () => ({ adminApi: { listUsers: vi.fn(), setDaysLeft: vi.fn() } }));
 
+import { mockBalance } from '#lib/__mocks__/balance.js';
 import { adminApi } from '#lib/api/admin.js';
 import BalancesPage from './+page.svelte';
 
-const alice: User = {
+const alice: ManagedUser = {
 	id: 'u1',
 	email: 'alice@example.com',
 	name: 'Alice Smith',
 	role: 'employee',
-	vacationBalance: 20,
+	yearlyDays: null,
+	balance: mockBalance({ used: 5 }),
 	emailPreferences: { vacationUpdates: true, weeklyDigest: false, teamNotifications: true }
 };
 
 /** Alice on the first page of a team that has more pages */
-function serve(vacationBalance: number, totalBalance: number) {
+function serve(user: ManagedUser, totalBalance: number) {
 	vi.mocked(adminApi.listUsers).mockResolvedValue({
-		users: [{ ...alice, vacationBalance }],
+		users: [user],
 		pagination: { page: 1, limit: 20, total: 41, totalPages: 3 },
 		totalBalance
 	});
@@ -43,24 +45,27 @@ describe('admin balances page', () => {
 		expect(await screen.findByRole('alert')).toHaveTextContent('The balances could not be loaded');
 		expect(screen.queryByText('No users found')).not.toBeInTheDocument();
 		expect(figure('Total Users')).toHaveTextContent('–');
-		expect(figure('Total Days Available')).toHaveTextContent('–');
-		expect(figure('Average Balance')).toHaveTextContent('–');
+		expect(figure('Total Days Left')).toHaveTextContent('–');
+		expect(figure('Average Days Left')).toHaveTextContent('–');
 
-		serve(20, 820);
+		serve(alice, 820);
 		await user.click(screen.getByRole('button', { name: 'Try again' }));
 		expect(await screen.findByText('Alice Smith')).toBeInTheDocument();
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		expect(screen.getByText('Vacation year 1 Jan 2026 – 31 Dec 2026')).toBeInTheDocument();
 		expect(figure('Total Users')).toHaveTextContent('41');
-		expect(figure('Total Days Available')).toHaveTextContent('820');
-		expect(figure('Average Balance')).toHaveTextContent('20');
+		expect(figure('Total Days Left')).toHaveTextContent('820');
+		expect(figure('Average Days Left')).toHaveTextContent('20');
 
-		vi.mocked(adminApi.updateBalance).mockResolvedValue({ ...alice, vacationBalance: 30 });
-		serve(30, 830);
+		const corrected = { ...alice, balance: mockBalance({ total: 35, used: 5 }) };
+		vi.mocked(adminApi.setDaysLeft).mockResolvedValue(corrected);
+		serve(corrected, 830);
 		await user.click(screen.getByRole('button', { name: 'Edit balance for Alice Smith' }));
 		const input = screen.getByRole('spinbutton');
 		await user.clear(input);
 		await user.type(input, '30{Enter}');
 
 		expect(await screen.findByText('830')).toBeInTheDocument();
+		expect(adminApi.setDaysLeft).toHaveBeenCalledExactlyOnceWith('u1', 30, 20);
 	});
 });

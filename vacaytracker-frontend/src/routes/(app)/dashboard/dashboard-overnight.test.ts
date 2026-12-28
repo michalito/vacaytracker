@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TeamVacation, User, VacationRequest } from '#lib/types/index.js';
+import type { Balance, TeamVacation, User, VacationRequest } from '#lib/types/index.js';
 
 // Only the HTTP layer is mocked: the real stores and the real page run. The stores live as long
 // as the test file, so this scenario has a file of its own.
@@ -12,6 +12,7 @@ vi.mock('#lib/api/calendar.js', () => ({ calendarApi: { getMonth: vi.fn() } }));
 vi.mock('#lib/api/settings.js', () => ({ settingsApi: { getPublic: vi.fn() } }));
 vi.mock('#lib/api/vacation.js', () => ({ vacationApi: { list: vi.fn() } }));
 
+import { mockBalance } from '#lib/__mocks__/balance.js';
 import { adminApi } from '#lib/api/admin.js';
 import { authApi } from '#lib/api/auth.js';
 import { calendarApi } from '#lib/api/calendar.js';
@@ -26,7 +27,6 @@ const captain: User = {
 	email: 'captain@example.com',
 	name: 'Captain Hook',
 	role: 'admin',
-	vacationBalance: 20,
 	emailPreferences: { vacationUpdates: true, weeklyDigest: false, teamNotifications: true }
 };
 
@@ -68,14 +68,15 @@ describe('dashboard page left open overnight', () => {
 			vacations: month === 7 ? july : []
 		}));
 		vi.mocked(settingsApi.getPublic).mockRejectedValue(new Error('not needed'));
-		vi.mocked(vacationApi.list).mockResolvedValue({
+		let balances: Balance[] = [mockBalance({ upcoming: 3 })];
+		vi.mocked(vacationApi.list).mockImplementation(async () => ({
 			requests: [own],
 			total: 1,
-			vacationBalance: 20
-		});
+			balances
+		}));
 		vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
 		vi.mocked(adminApi.listUsers).mockResolvedValue({
-			users: [captain],
+			users: [{ ...captain, yearlyDays: null, balance: mockBalance() }],
 			pagination: { page: 1, limit: 1, total: 2, totalPages: 2 },
 			totalBalance: 0
 		});
@@ -89,9 +90,10 @@ describe('dashboard page left open overnight', () => {
 		expect(figure('Upcoming This Week')).toHaveTextContent('1'); // it starts next month
 
 		july = [bobs, alices]; // approved while nobody looks at the page
+		balances = [mockBalance({ used: 3 })];
 		vi.advanceTimersByTime(8 * 60 * 60 * 1000);
 
-		expect(await screen.findByText('days used this year')).toBeInTheDocument();
+		expect(await screen.findByText('days used')).toBeInTheDocument();
 		expect(screen.queryByText('days upcoming')).not.toBeInTheDocument();
 		expect(screen.getByText('Current escape: Jul 1-3')).toBeInTheDocument();
 		expect(

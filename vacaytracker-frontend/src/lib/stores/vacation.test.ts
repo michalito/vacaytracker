@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { OwnVacationListResponse, User, VacationRequest } from '#lib/types/index.js';
+import { mockBalance } from '#lib/__mocks__/balance.js';
+import type {
+	ManagedUser,
+	OwnVacationListResponse,
+	User,
+	VacationRequest
+} from '#lib/types/index.js';
 
 vi.mock('#lib/api/vacation.js', () => ({
 	vacationApi: { list: vi.fn(), create: vi.fn(), cancel: vi.fn() }
@@ -34,16 +40,13 @@ function approved(id: string, startDate: string, endDate: string, totalDays: num
 	return mockRequest({ id, startDate, endDate, totalDays, status: 'approved' });
 }
 
-function mockUser(vacationBalance: number): User {
-	return {
-		id: 'user-1',
-		email: 'user@test.com',
-		name: 'Test User',
-		role: 'employee',
-		vacationBalance,
-		emailPreferences: { vacationUpdates: true, weeklyDigest: true, teamNotifications: true }
-	};
-}
+const mockUser: User = {
+	id: 'user-1',
+	email: 'user@test.com',
+	name: 'Test User',
+	role: 'employee',
+	emailPreferences: { vacationUpdates: true, weeklyDigest: true, teamNotifications: true }
+};
 
 function ids(requests: VacationRequest[]): string[] {
 	return requests.map((r) => r.id);
@@ -64,14 +67,20 @@ describe('vacation store', () => {
 	let calendarApi: (typeof import('#lib/api/calendar.js'))['calendarApi'];
 	let ApiException: (typeof import('#lib/api/client.js'))['ApiException'];
 
-	function answer(requests: VacationRequest[], vacationBalance: number): OwnVacationListResponse {
-		return { requests, total: requests.length, vacationBalance };
+	function answer(requests: VacationRequest[], daysLeft: number): OwnVacationListResponse {
+		return {
+			requests,
+			total: requests.length,
+			balances: [mockBalance({ total: daysLeft }), mockBalance({ from: '2027-01-01' })]
+		};
 	}
 
 	/** What the server answers from now on */
-	function serve(requests: VacationRequest[], balance = 20): void {
-		vi.mocked(vacationApi.list).mockResolvedValue(answer(requests, balance));
+	function serve(requests: VacationRequest[], daysLeft = 20): void {
+		vi.mocked(vacationApi.list).mockResolvedValue(answer(requests, daysLeft));
 	}
+
+	const daysLeft = () => vacation.balances.at(0)?.left;
 
 	async function signIn(user: User): Promise<void> {
 		vi.mocked(authApi.login).mockResolvedValue({ token: 'token', user });
@@ -94,7 +103,7 @@ describe('vacation store', () => {
 		({ ApiException } = await import('#lib/api/client.js'));
 
 		vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [], month: 6, year: 2025 });
-		await signIn(mockUser(20));
+		await signIn(mockUser);
 		serve([]);
 	});
 
@@ -103,13 +112,14 @@ describe('vacation store', () => {
 	});
 
 	describe('fetchRequests', () => {
-		it('loads the requests together with the balance', async () => {
+		it('loads the requests together with the balances', async () => {
 			serve([mockRequest()], 12);
+			expect(vacation.balances).toEqual([]);
 
 			await vacation.fetchRequests();
 
 			expect(vacation.requests).toEqual([mockRequest()]);
-			expect(auth.user?.vacationBalance).toBe(12);
+			expect(vacation.balances).toEqual(answer([], 12).balances);
 		});
 
 		it('only reports loading until there is something to show', async () => {
@@ -154,7 +164,7 @@ describe('vacation store', () => {
 			serve([mockRequest({ status: 'approved' })], 15);
 			await vacation.fetchRequests();
 
-			expect(auth.user?.vacationBalance).toBe(15);
+			expect(daysLeft()).toBe(15);
 			expect(vacation.error).toBeNull();
 		});
 
@@ -171,6 +181,24 @@ describe('vacation store', () => {
 			expect(vacationApi.list).toHaveBeenCalledTimes(3);
 		});
 
+		it.each([0, 2])(
+			'does not take the balances of yesterday from the cache (answered after %i minutes)',
+			async (minutes) => {
+				vi.setSystemTime(new Date(2025, 5, 15, 23, 59));
+				const yesterday = Promise.withResolvers<OwnVacationListResponse>();
+				vi.mocked(vacationApi.list).mockReturnValueOnce(yesterday.promise);
+				const loading = vacation.fetchRequests();
+				vi.advanceTimersByTime(minutes * 60 * 1000);
+				yesterday.resolve(answer([], 20));
+				await loading;
+
+				vi.setSystemTime(new Date(2025, 5, 16, 0, 2));
+				await vacation.fetchRequests();
+
+				expect(vacationApi.list).toHaveBeenCalledTimes(2);
+			}
+		);
+
 		it('ignores an older answer that arrives after a newer one', async () => {
 			const old = Promise.withResolvers<OwnVacationListResponse>();
 			vi.mocked(vacationApi.list).mockReturnValueOnce(old.promise);
@@ -182,7 +210,7 @@ describe('vacation store', () => {
 			await loading;
 
 			expect(vacation.requests[0].status).toBe('approved');
-			expect(auth.user?.vacationBalance).toBe(15);
+			expect(daysLeft()).toBe(15);
 			expect(vacation.isLoading).toBe(false);
 		});
 	});
@@ -204,32 +232,6 @@ describe('vacation store', () => {
 			expect(ids(vacation.pendingRequests)).toEqual(['pending']);
 			expect(ids(vacation.upcomingRequests)).toEqual(['ongoing', 'ends-today', 'sooner', 'later']);
 			expect(ids(vacation.pastRequests)).toEqual(['rejected', 'over']); // newest request first
-		});
-
-		it('counts a vacation as used from the day it starts, for this year only', async () => {
-			serve([
-				approved('over', '2025-06-02', '2025-06-04', 3),
-				approved('starts-today', '2025-06-15', '2025-06-20', 5),
-				approved('tomorrow', '2025-06-16', '2025-06-17', 2),
-				approved('last-year', '2024-06-03', '2024-06-14', 10),
-				mockRequest({ startDate: '2025-06-02', totalDays: 1 })
-			]);
-
-			await vacation.fetchRequests();
-
-			expect(vacation.usedDays).toBe(8);
-		});
-
-		it("counts next year's approved vacations as upcoming: the balance already excludes them", async () => {
-			serve([
-				approved('this-year', '2025-07-07', '2025-07-10', 4),
-				approved('next-year', '2026-01-05', '2026-01-10', 6),
-				mockRequest({ startDate: '2025-07-01', totalDays: 1 })
-			]);
-
-			await vacation.fetchRequests();
-
-			expect(vacation.upcomingDays).toBe(10);
 		});
 	});
 
@@ -262,7 +264,6 @@ describe('vacation store', () => {
 			await settle();
 
 			expect(vacation.requests).toMatchObject([{ id: '1', status: 'approved' }]);
-			expect(vacation.usedDays).toBe(3);
 		});
 
 		it('updates the balance and the team calendar when it is approved immediately', async () => {
@@ -274,17 +275,19 @@ describe('vacation store', () => {
 			await vacation.createRequest(DATES);
 			await settle();
 
-			expect(auth.user?.vacationBalance).toBe(15);
+			expect(daysLeft()).toBe(15);
 			expect(calendarApi.getMonth).toHaveBeenCalled();
 		});
 
 		it("updates an admin's list of balances, also if it was read before the approval", async () => {
-			const captain: User = { ...mockUser(20), role: 'admin' };
+			const captain: User = { ...mockUser, role: 'admin' };
 			await signIn(captain);
-			const list = (vacationBalance: number) => ({
-				users: [{ ...captain, vacationBalance }],
+			const list = (left: number) => ({
+				users: [
+					{ ...captain, yearlyDays: null, balance: mockBalance({ total: left }) } as ManagedUser
+				],
 				pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
-				totalBalance: vacationBalance
+				totalBalance: left
 			});
 			const before = Promise.withResolvers<ReturnType<typeof list>>();
 			vi.mocked(adminApi.listUsers).mockReturnValueOnce(before.promise);
@@ -299,7 +302,7 @@ describe('vacation store', () => {
 			before.resolve(list(20));
 			await loading;
 
-			expect(admin.users[0].vacationBalance).toBe(15);
+			expect(admin.users[0].balance.left).toBe(15);
 			expect(admin.totalBalance).toBe(15);
 		});
 
@@ -322,7 +325,7 @@ describe('vacation store', () => {
 			await expect(vacation.createRequest(DATES)).rejects.toThrow('Not enough days');
 			await settle();
 
-			expect(auth.user?.vacationBalance).toBe(3);
+			expect(daysLeft()).toBe(3);
 		});
 	});
 
@@ -345,7 +348,7 @@ describe('vacation store', () => {
 			await settle();
 			expect(ids(vacation.requests)).toEqual(['2']);
 			expect(ids(vacation.upcomingRequests)).toEqual(['2']);
-			expect(auth.user?.vacationBalance).toBe(15);
+			expect(daysLeft()).toBe(15);
 		});
 
 		it('shows the decision when the request was reviewed in the meantime', async () => {
@@ -358,14 +361,14 @@ describe('vacation store', () => {
 
 			expect(ids(vacation.pendingRequests)).toEqual(['2']);
 			expect(ids(vacation.upcomingRequests)).toEqual(['1']);
-			expect(auth.user?.vacationBalance).toBe(15);
+			expect(daysLeft()).toBe(15);
 			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1); // the team sees it now
 		});
 
 		// Requested before the user became an admin; admins' own requests are never pending
 		describe('for an admin', () => {
 			beforeEach(async () => {
-				await signIn({ ...mockUser(20), role: 'admin' });
+				await signIn({ ...mockUser, role: 'admin' });
 				vi.mocked(adminApi.pendingRequests).mockResolvedValueOnce({
 					requests: [mockRequest()],
 					total: 1

@@ -3,7 +3,7 @@ import { isStateConflict } from '#lib/api/client.js';
 import { auth } from '#lib/stores/auth.svelte.js';
 import { calendar } from '#lib/stores/calendar.svelte.js';
 import { vacation } from '#lib/stores/vacation.svelte.js';
-import type { User, Settings, VacationRequest, PaginationInfo } from '#lib/types/index.js';
+import type { ManagedUser, Settings, VacationRequest, PaginationInfo } from '#lib/types/index.js';
 import { createSequence } from '#lib/utils/sequence.js';
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
@@ -20,7 +20,7 @@ interface UsersQuery {
 }
 
 function createAdminStore() {
-	let users = $state<User[]>([]);
+	let users = $state<ManagedUser[]>([]);
 	let pendingRequests = $state<VacationRequest[]>([]);
 	let settings = $state<Settings | null>(null);
 	let pagination = $state<PaginationInfo>(NO_PAGES);
@@ -194,18 +194,18 @@ function createAdminStore() {
 	}
 
 	// Shows a change at once. The figures follow the rows, in case the refresh after it fails.
-	function replaceUser(id: string, user: User | null): void {
+	function replaceUser(id: string, user: ManagedUser | null): void {
 		const previous = users.find((u) => u.id === id);
 		if (!previous) return;
 		users = user ? users.map((u) => (u.id === id ? user : u)) : users.filter((u) => u.id !== id);
-		totalBalance += (user?.vacationBalance ?? 0) - previous.vacationBalance;
+		totalBalance += (user?.balance.left ?? 0) - previous.balance.left;
 		if (!user) {
 			const total = pagination.total - 1;
 			pagination = { ...pagination, total, totalPages: Math.ceil(total / pagination.limit) };
 		}
 	}
 
-	async function saveUser(id: string, saving: Promise<User>): Promise<User> {
+	async function saveUser(id: string, saving: Promise<ManagedUser>): Promise<ManagedUser> {
 		try {
 			const user = await saving;
 			replaceUser(id, user);
@@ -229,8 +229,8 @@ function createAdminStore() {
 		return saveUser(id, adminApi.updateUser(id, data));
 	}
 
-	function updateBalance(id: string, balance: number, expectedBalance: number) {
-		return saveUser(id, adminApi.updateBalance(id, balance, expectedBalance));
+	function setDaysLeft(id: string, daysLeft: number, expected: number) {
+		return saveUser(id, adminApi.setDaysLeft(id, daysLeft, expected));
 	}
 
 	async function setPassword(id: string, password: string): Promise<void> {
@@ -264,23 +264,16 @@ function createAdminStore() {
 		}
 	}
 
-	async function resetAllBalances(expectedDefault: number) {
-		try {
-			const result = await adminApi.resetAllBalances(expectedDefault);
-			refreshUsers();
-			return result;
-		} catch (e) {
-			// Another admin has changed the default
-			if (isStateConflict(e)) await fetchSettings({ force: true });
-			throw e;
-		}
-	}
-
 	async function updateSettings(data: Parameters<typeof adminApi.updateSettings>[0]) {
 		const updated = await adminApi.updateSettings(data);
 		settings = updated;
 		// Something else, like sending the newsletter, may have changed them in the meantime
 		fetchSettings({ force: true });
+		// Everybody's balance is computed from these two
+		if (data.defaultVacationDays !== undefined || data.vacationResetMonth !== undefined) {
+			refreshUsers();
+			vacation.fetchRequests({ force: true });
+		}
 		return updated;
 	}
 
@@ -327,8 +320,7 @@ function createAdminStore() {
 		updateUser,
 		setPassword,
 		deleteUser,
-		updateBalance,
-		resetAllBalances,
+		setDaysLeft,
 		updateSettings,
 		sendNewsletter,
 		reviewRequest

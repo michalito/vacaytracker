@@ -1,16 +1,16 @@
 <script lang="ts">
 	import { DateRangePicker, Portal, type DateRange } from 'bits-ui';
-	import { today, getLocalTimeZone } from '@internationalized/date';
+	import { today, getLocalTimeZone, parseDate } from '@internationalized/date';
 	import { untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { clsx } from 'clsx';
 	import type { WeekendPolicy } from '#lib/types/index.js';
 	import { vacation } from '#lib/stores/vacation.svelte.js';
-	import { auth } from '#lib/stores/auth.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import {
 		dateValueToApiFormat,
 		calculateBusinessDays,
+		formatDateMedium,
 		isExcludedDay,
 		DEFAULT_EXCLUDED_DAYS
 	} from '#lib/utils/date.js';
@@ -50,23 +50,44 @@
 		dateError = null;
 	}
 
-	const balance = $derived(auth.user?.vacationBalance ?? 0);
+	const estimatedDays = $derived(businessDays());
 
-	const estimatedDays = $derived(
-		dateRange.start && dateRange.end
-			? calculateBusinessDays(dateRange.start, dateRange.end, excludeWeekends, excludedDays)
-			: 0
+	// What the request takes from each vacation year: it can begin in one and end in the next. There
+	// are none if the balances could not be loaded. The server checks them in any case.
+	const years = $derived(
+		vacation.balances.map((balance) => ({
+			...balance,
+			requested: businessDays(parseDate(balance.from), parseDate(balance.to))
+		}))
 	);
+	const shownYears = $derived(
+		estimatedDays > 0 ? years.filter((year) => year.requested > 0) : years.slice(0, 1)
+	);
+	const lastDay = $derived(years.at(-1)?.to);
 
-	const remainingBalance = $derived(balance - estimatedDays);
+	/** The business days that are selected, also within a part of the time */
+	function businessDays(from = dateRange.start, to = dateRange.end): number {
+		const { start, end } = dateRange;
+		if (!start || !end || !from || !to) return 0;
+		return calculateBusinessDays(
+			start.compare(from) > 0 ? start : from,
+			end.compare(to) < 0 ? end : to,
+			excludeWeekends,
+			excludedDays
+		);
+	}
 
 	function validate(): boolean {
+		const exceeded = years.find((year) => year.requested > year.available);
 		if (!dateRange.start || !dateRange.end) {
 			dateError = 'Please select a date range';
 		} else if (estimatedDays === 0) {
 			dateError = 'The selected dates contain no working days';
-		} else if (estimatedDays > balance) {
-			dateError = `Request exceeds your available balance of ${balance} days`;
+		} else if (lastDay && dateRange.end.compare(parseDate(lastDay)) > 0) {
+			dateError = `Vacation can only be requested until ${formatDateMedium(lastDay)}`;
+		} else if (exceeded) {
+			const available = Math.max(0, exceeded.available);
+			dateError = `Request exceeds the ${available} days you have available until ${formatDateMedium(exceeded.to)}`;
 		} else {
 			dateError = null;
 		}
@@ -113,6 +134,13 @@
 	</DateRangePicker.Input>
 {/snippet}
 
+{#snippet summaryRow(label: string, days: number, isError = false)}
+	<div class="flex justify-between text-sm">
+		<span class="text-ocean-700">{label}</span>
+		<span class="font-medium {isError ? 'text-error' : 'text-ocean-900'}">{days} days</span>
+	</div>
+{/snippet}
+
 <Modal
 	bind:open
 	title="Request Vacation"
@@ -130,6 +158,7 @@
 			weekStartsOn={1}
 			numberOfMonths={wideCalendar.current ? 2 : 1}
 			minValue={today(getLocalTimeZone())}
+			maxValue={lastDay ? parseDate(lastDay) : undefined}
 			weekdayFormat="short"
 			fixedWeeks
 		>
@@ -267,26 +296,23 @@
 		</div>
 
 		<div class="space-y-2 rounded-xl bg-ocean-500/10 p-4">
-			<div class="flex justify-between text-sm">
-				<span class="text-ocean-700">Current Balance:</span>
-				<span class="font-medium text-ocean-900">{balance} days</span>
-			</div>
-			{#if estimatedDays > 0}
-				<div class="flex justify-between text-sm">
-					<span class="text-ocean-700">Days Requested:</span>
-					<span class="font-medium text-ocean-900">{estimatedDays} days</span>
-				</div>
-				<div class="flex justify-between text-sm">
-					<span class="text-ocean-700">Remaining After:</span>
-					<span class="font-medium {remainingBalance < 0 ? 'text-error' : 'text-ocean-900'}">
-						{remainingBalance} days
-					</span>
-				</div>
-				{#if excludeWeekends}
-					<p class="mt-1 text-xs text-ocean-500">
-						* Non-working days are excluded per company policy
-					</p>
+			{#each shownYears as year (year.from)}
+				{const remaining = $derived(year.available - year.requested)}
+				<p class="text-xs font-medium text-ocean-500">
+					{formatDateMedium(year.from)} – {formatDateMedium(year.to)}
+				</p>
+				{@render summaryRow('Available:', year.available)}
+				{#if year.requested > 0}
+					{@render summaryRow('Days Requested:', year.requested)}
+					{@render summaryRow('Remaining After:', remaining, remaining < 0)}
 				{/if}
+			{:else}
+				{@render summaryRow('Days Requested:', estimatedDays)}
+			{/each}
+			{#if estimatedDays > 0 && excludeWeekends}
+				<p class="mt-1 text-xs text-ocean-500">
+					* Non-working days are excluded per company policy
+				</p>
 			{/if}
 		</div>
 

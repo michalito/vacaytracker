@@ -1,8 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
-import { userEvent } from '@testing-library/user-event';
+import { userEvent, type UserEvent } from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ApiException } from '#lib/api/client.js';
-import type { User } from '#lib/types/index.js';
+import { mockBalance } from '#lib/__mocks__/balance.js';
+import type { ManagedUser } from '#lib/types/index.js';
 
 vi.mock('#lib/stores/admin.svelte.js', () => ({
 	admin: { createUser: vi.fn(), updateUser: vi.fn() }
@@ -12,23 +12,29 @@ import { admin } from '#lib/stores/admin.svelte.js';
 import UserModal from '../UserModal.svelte';
 import UserModalHarness from './UserModalHarness.svelte';
 
-const alice: User = {
+const alice: ManagedUser = {
 	id: 'u1',
 	email: 'alice@example.com',
 	name: 'Alice Smith',
 	role: 'employee',
-	vacationBalance: 20,
+	yearlyDays: 20,
+	balance: mockBalance({ total: 20 }),
 	startDate: '2024-03-01',
+	emailPreferences: { vacationUpdates: true, weeklyDigest: false, teamNotifications: true },
 	createdAt: '2024-03-01T00:00:00Z',
 	updatedAt: '2024-03-01T00:00:00Z'
-} as User;
+};
 
 function nameInput() {
 	return screen.findByPlaceholderText<HTMLInputElement>('John Doe');
 }
 
-function balanceInput() {
-	return screen.findByLabelText<HTMLInputElement>('Vacation Balance');
+function yearlyInput() {
+	return screen.findByLabelText<HTMLInputElement>('Vacation Days per Year');
+}
+
+function leftInput() {
+	return screen.findByLabelText<HTMLInputElement>('Days Left This Year');
 }
 
 describe('UserModal', () => {
@@ -68,12 +74,11 @@ describe('UserModal', () => {
 		expect((await nameInput()).value).toBe('Alice Smith');
 	});
 
-	it('opens an empty create form with the company default balance after an edit', async () => {
+	it('opens an empty create form after an edit', async () => {
 		const user = userEvent.setup();
-		const { rerender } = render(UserModalHarness, {
-			props: { open: true, user: alice, defaultVacationDays: 30 }
-		});
-		await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+		const { rerender } = render(UserModalHarness, { props: { open: true, user: alice } });
+		expect(await yearlyInput()).toHaveValue(20);
+		await user.click(screen.getByRole('button', { name: 'Cancel' }));
 		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
 		await rerender({ open: false });
@@ -81,72 +86,113 @@ describe('UserModal', () => {
 
 		expect(await screen.findByRole('dialog', { name: 'Create User' })).toBeInTheDocument();
 		expect((await nameInput()).value).toBe('');
-		expect((await balanceInput()).valueAsNumber).toBe(30);
+		expect(await yearlyInput()).toHaveValue(null);
+		expect(await leftInput()).toHaveValue(null);
 	});
 
-	it('adopts a company default that arrives after the create form opened', async () => {
-		// Settings not loaded yet: the page passes undefined
+	it('says what an empty number of days means, once that is known', async () => {
 		const { rerender } = render(UserModalHarness, {
 			props: { open: true, user: null, defaultVacationDays: undefined }
 		});
-		expect(await balanceInput()).toHaveValue(null);
+		expect(await yearlyInput()).toHaveAttribute('placeholder', 'Company default');
 
 		await rerender({ defaultVacationDays: 30 });
 
-		await waitFor(async () => expect((await balanceInput()).valueAsNumber).toBe(30));
+		await waitFor(async () =>
+			expect(await yearlyInput()).toHaveAttribute('placeholder', 'Company default (30)')
+		);
+		expect(await yearlyInput()).toHaveValue(null);
 	});
 
-	it('rejects an emptied balance while the company default is unknown', async () => {
-		const user = userEvent.setup();
-		render(UserModal, { props: { open: true, user: null } });
-		await user.type(await nameInput(), 'Bob');
-		await user.type(screen.getByLabelText(/Email/), 'bob@example.com');
-		await user.type(screen.getByLabelText(/^Password/), 'password123');
+	describe('creating a user', () => {
+		async function fillIn(user: UserEvent, yearlyDays: string, daysLeft: string) {
+			render(UserModal, { props: { open: true, user: null } });
+			await user.type(await nameInput(), 'Bob');
+			await user.type(screen.getByLabelText(/Email/), 'bob@example.com');
+			await user.type(screen.getByLabelText(/^Password/), 'password123');
+			if (yearlyDays) await user.type(await yearlyInput(), yearlyDays);
+			if (daysLeft) await user.type(await leftInput(), daysLeft);
+			await user.click(screen.getByRole('button', { name: 'Create User' }));
+		}
 
-		// An emptied field is still a mistake
-		await user.type(await balanceInput(), '1{Backspace}');
-		await user.click(screen.getByRole('button', { name: 'Create User' }));
-		expect(await screen.findByText('Enter a whole number between 0 and 365')).toBeInTheDocument();
-		expect(admin.createUser).not.toHaveBeenCalled();
-	});
+		it.each([
+			['', '', undefined, undefined],
+			['30', '', 30, undefined],
+			['', '12', undefined, 12],
+			['30', '0', 30, 0]
+		])('sends the days that were entered (%o, %o)', async (yearly, left, yearlyDays, daysLeft) => {
+			await fillIn(userEvent.setup(), yearly, left);
 
-	it('creates a user without a balance if the company default could not be loaded', async () => {
-		const user = userEvent.setup();
-		render(UserModal, { props: { open: true, user: null } });
-		await user.type(await nameInput(), 'Bob');
-		await user.type(screen.getByLabelText(/Email/), 'bob@example.com');
-		await user.type(screen.getByLabelText(/^Password/), 'password123');
-		await user.click(screen.getByRole('button', { name: 'Create User' }));
-
-		const [form] = vi.mocked(admin.createUser).mock.lastCall!;
-		expect(form.name).toBe('Bob');
-		expect(form.vacationBalance).toBeUndefined();
-	});
-
-	it('keeps a balance the admin typed when the company default arrives later', async () => {
-		const user = userEvent.setup();
-		const { rerender } = render(UserModalHarness, {
-			props: { open: true, user: null, defaultVacationDays: undefined }
+			expect(admin.createUser).toHaveBeenCalledExactlyOnceWith({
+				name: 'Bob',
+				email: 'bob@example.com',
+				password: 'password123',
+				role: 'employee',
+				yearlyDays,
+				daysLeft,
+				startDate: undefined
+			});
 		});
-		const balance = await balanceInput();
-		await user.clear(balance);
-		await user.type(balance, '12');
 
-		await rerender({ defaultVacationDays: 30 });
+		it.each([
+			['366', '', yearlyInput],
+			['1.5', '', yearlyInput],
+			['', '-1', leftInput]
+		])('refuses %o and %o', async (yearly, left, field) => {
+			await fillIn(userEvent.setup(), yearly, left);
 
-		expect((await balanceInput()).valueAsNumber).toBe(12);
+			expect(await field()).toHaveAccessibleDescription('Enter a whole number between 0 and 365');
+			expect(admin.createUser).not.toHaveBeenCalled();
+		});
 	});
 
-	it('rejects an empty or out-of-range balance without calling the API', async () => {
-		const user = userEvent.setup();
-		render(UserModal, { props: { open: true, user: alice } });
+	describe('editing the days per year', () => {
+		it('sends a new number', async () => {
+			const user = userEvent.setup();
+			render(UserModal, { props: { open: true, user: alice } });
+			expect(screen.queryByLabelText('Days Left This Year')).not.toBeInTheDocument();
 
-		const balance = await balanceInput();
-		await user.clear(balance);
-		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+			await user.clear(await yearlyInput());
+			await user.type(await yearlyInput(), '0');
+			await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
-		expect(await screen.findByText('Enter a whole number between 0 and 365')).toBeInTheDocument();
-		expect(admin.updateUser).not.toHaveBeenCalled();
+			expect(admin.updateUser).toHaveBeenCalledWith('u1', { yearlyDays: 0 });
+		});
+
+		it('returns to the company default when the field is emptied', async () => {
+			const user = userEvent.setup();
+			render(UserModal, { props: { open: true, user: alice } });
+
+			await user.clear(await yearlyInput());
+			await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+			expect(admin.updateUser).toHaveBeenCalledWith('u1', { yearlyDays: null });
+		});
+
+		it('does not send a default that the admin left alone', async () => {
+			const user = userEvent.setup();
+			render(UserModal, { props: { open: true, user: { ...alice, yearlyDays: null } } });
+
+			await user.type(await nameInput(), ' Jr');
+			await user.type(await yearlyInput(), '1{Backspace}');
+			await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+			expect(admin.updateUser).toHaveBeenCalledWith('u1', { name: 'Alice Smith Jr' });
+		});
+
+		it('does not mistake something unreadable for the default', async () => {
+			const user = userEvent.setup();
+			render(UserModal, { props: { open: true, user: alice } });
+
+			// Browsers report an empty value for "1e"; jsdom does not take the letter
+			const days = await yearlyInput();
+			await user.clear(days);
+			Object.defineProperty(days, 'validity', { value: { badInput: true } });
+			await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+			expect(days).toHaveAccessibleDescription('Enter a whole number between 0 and 365');
+			expect(admin.updateUser).not.toHaveBeenCalled();
+		});
 	});
 
 	// Sending the rest would take back what another admin has changed since the form was opened
@@ -196,77 +242,5 @@ describe('UserModal', () => {
 		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
 		expect(admin.updateUser).toHaveBeenCalledWith('u1', { startDate: '' });
-	});
-
-	// An approval may have deducted days since the form was opened
-	it('does not send a balance the admin left alone', async () => {
-		const user = userEvent.setup();
-		render(UserModal, { props: { open: true, user: alice } });
-
-		await user.type(await nameInput(), ' Jr');
-		await user.type(await balanceInput(), '1{Backspace}');
-		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
-
-		const [, changes] = vi.mocked(admin.updateUser).mock.lastCall!;
-		expect(changes).not.toHaveProperty('vacationBalance');
-		expect(changes).not.toHaveProperty('expectedBalance');
-	});
-
-	it('does not replace a balance that changed during the edit because of a double click', async () => {
-		vi.mocked(admin.updateUser).mockRejectedValueOnce(
-			new ApiException('BALANCE_CHANGED', 'changed to 17', 409, { current: 17 })
-		);
-		const user = userEvent.setup();
-		render(UserModal, { props: { open: true, user: alice } });
-		await user.clear(await balanceInput());
-		await user.type(await balanceInput(), '22');
-		await user.dblClick(screen.getByRole('button', { name: 'Save Changes' }));
-		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-
-		const [first, ...repeated] = vi.mocked(admin.updateUser).mock.calls;
-		expect(first[1]).toMatchObject({ vacationBalance: 22, expectedBalance: 20 });
-		expect(repeated).toHaveLength(1);
-		expect(repeated[0][1]).not.toHaveProperty('vacationBalance');
-	});
-
-	it('replaces a balance that changed during the edit only when it is entered again', async () => {
-		vi.mocked(admin.updateUser).mockRejectedValueOnce(
-			new ApiException('BALANCE_CHANGED', 'changed to 17', 409, { current: 17 })
-		);
-		const user = userEvent.setup();
-		render(UserModal, { props: { open: true, user: alice } });
-		await user.clear(await balanceInput());
-		await user.type(await balanceInput(), '22');
-		const save = screen.getByRole('button', { name: 'Save Changes' });
-
-		await user.click(save);
-		expect(admin.updateUser).toHaveBeenLastCalledWith(
-			'u1',
-			expect.objectContaining({ vacationBalance: 22, expectedBalance: 20 })
-		);
-		expect(await screen.findByText('changed to 17')).toBeInTheDocument();
-		expect(await balanceInput()).toHaveValue(17);
-
-		await user.clear(await balanceInput());
-		await user.type(await balanceInput(), '22');
-		await user.click(save);
-		expect(admin.updateUser).toHaveBeenLastCalledWith(
-			'u1',
-			expect.objectContaining({ vacationBalance: 22, expectedBalance: 17 })
-		);
-	});
-
-	it('sends a balance the admin changed', async () => {
-		const user = userEvent.setup();
-		render(UserModal, { props: { open: true, user: alice } });
-
-		await user.clear(await balanceInput());
-		await user.type(await balanceInput(), '0');
-		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
-
-		expect(admin.updateUser).toHaveBeenCalledWith(
-			'u1',
-			expect.objectContaining({ vacationBalance: 0, expectedBalance: 20 })
-		);
 	});
 });

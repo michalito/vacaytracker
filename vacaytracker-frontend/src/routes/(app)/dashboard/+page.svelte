@@ -18,14 +18,17 @@
 	let publicSettings = $state<PublicSettings | null>(null);
 
 	onMount(() => {
-		vacation.fetchRequests();
 		loadSettings();
 		if (auth.isAdmin) loadAdmin();
 	});
 
-	// The team overview moves on with the day, which can change while the page is open
+	// The balance and the team overview move on with the day, which can change while the page is open
 	$effect(() => {
-		if (clock.today) untrack(() => calendar.fetchOverview());
+		if (!clock.today) return;
+		untrack(() => {
+			vacation.fetchRequests();
+			calendar.fetchOverview();
+		});
 	});
 
 	const teamError = $derived(

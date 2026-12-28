@@ -4,10 +4,13 @@
 	interface Segment {
 		value: number;
 		label: string;
+		/** The text colour class of its arc */
+		color: string;
 	}
 
 	interface Props {
-		segments: Segment[]; // [used, upcoming, available] - order matters for shading
+		/** Clockwise from 12 o'clock */
+		segments: Segment[];
 		theme?: Theme;
 		size?: number;
 		strokeWidth?: number;
@@ -26,18 +29,9 @@
 		class: className = ''
 	}: Props = $props();
 
-	// Spa/Resort palette: [available (dynamic), upcoming (caribbean), used (stone)]
-	// Segment order matches legend: Available → Upcoming → Used (clockwise from 12 o'clock)
-	const themeShades: Record<Theme, [string, string, string]> = {
-		healthy: ['text-mint-400', 'text-caribbean-400', 'text-stone-300'], // >50% - Soft Mint
-		warning: ['text-sunshine-400', 'text-caribbean-400', 'text-stone-300'], // 20-50% - Sunshine
-		critical: ['text-salmon-400', 'text-caribbean-400', 'text-stone-300'] // <20% - Soft Coral
-	};
-
 	const radius = $derived((size - strokeWidth) / 2);
 	const circumference = $derived(2 * Math.PI * radius);
 	const total = $derived(segments.reduce((sum, s) => sum + s.value, 0));
-	const shades = $derived(themeShades[theme]);
 
 	// Calculate segment arcs with offsets
 	const segmentArcs = $derived.by(() => {
@@ -46,13 +40,13 @@
 		const arcs: Array<{
 			dashArray: string;
 			dashOffset: number;
-			shade: string;
+			color: string;
 			label: string;
 		}> = [];
 
 		let cumulativeOffset = 0;
 
-		segments.forEach((segment, index) => {
+		segments.forEach((segment) => {
 			if (segment.value === 0) return;
 
 			const segmentLength = (segment.value / total) * circumference;
@@ -60,7 +54,7 @@
 			arcs.push({
 				dashArray: `${segmentLength} ${circumference - segmentLength}`,
 				dashOffset: -cumulativeOffset,
-				shade: shades[index] || shades[0],
+				color: segment.color,
 				label: segment.label
 			});
 
@@ -104,7 +98,7 @@
 				stroke-width={strokeWidth}
 				stroke-dasharray={arc.dashArray}
 				stroke-dashoffset={arc.dashOffset}
-				class={arc.shade}
+				class={arc.color}
 				style="transition: stroke-dasharray 0.5s ease, stroke-dashoffset 0.5s ease, stroke 0.3s ease"
 			/>
 		{/each}

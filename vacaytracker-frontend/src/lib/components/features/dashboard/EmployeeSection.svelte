@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { auth } from '#lib/stores/auth.svelte.js';
 	import { vacation } from '#lib/stores/vacation.svelte.js';
 	import VacationBalanceCard from '#lib/components/features/dashboard/VacationBalanceCard.svelte';
 	import RequestTabs from '#lib/components/features/vacation/RequestTabs.svelte';
@@ -29,12 +28,20 @@
 	{/if}
 
 	<!-- Vacation Balance Card -->
-	<VacationBalanceCard
-		available={auth.user?.vacationBalance ?? 0}
-		used={vacation.usedDays}
-		upcoming={vacation.upcomingDays}
-		nextVacation={vacation.upcomingRequests[0] ?? null}
-	/>
+	{#if vacation.balances.length > 0}
+		<VacationBalanceCard
+			balance={vacation.balances[0]}
+			nextBalance={vacation.balances[1]}
+			nextVacation={vacation.upcomingRequests[0] ?? null}
+		/>
+	{:else if vacation.isLoading}
+		<Card>
+			{#snippet header()}
+				<h2 class="text-lg font-semibold text-ocean-700">Your Vacation Balance</h2>
+			{/snippet}
+			<ListSkeleton count={2} variant="simple" />
+		</Card>
+	{/if}
 
 	<!-- Team Vacations This Month -->
 	{#if teamVacations || isLoadingTeam}

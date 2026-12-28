@@ -104,16 +104,16 @@ describe('adminApi', () => {
 		});
 	});
 
-	describe('updateBalance', () => {
-		it('sends PUT to /admin/users/{id}/balance with the new and the expected balance', async () => {
-			const mockResponse = { id: 'user-1', vacationBalance: 25 };
+	describe('setDaysLeft', () => {
+		it('sends PUT to /admin/users/{id}/balance with the new and the expected number', async () => {
+			const mockResponse = { id: 'user-1', yearlyDays: null };
 			mockRequest.mockResolvedValueOnce(mockResponse);
 
-			const result = await adminApi.updateBalance('user-1', 25, 20);
+			const result = await adminApi.setDaysLeft('user-1', 25, 20);
 
 			expect(mockRequest).toHaveBeenCalledWith('/admin/users/user-1/balance', {
 				method: 'PUT',
-				body: JSON.stringify({ vacationBalance: 25, expectedBalance: 20 })
+				body: JSON.stringify({ daysLeft: 25, expectedDaysLeft: 20 })
 			});
 			expect(result).toEqual(mockResponse);
 		});
@@ -127,26 +127,6 @@ describe('adminApi', () => {
 				method: 'PUT',
 				body: JSON.stringify({ password: 'password123' })
 			});
-		});
-	});
-
-	describe('resetAllBalances', () => {
-		it('sends POST to /admin/users/reset-balances', async () => {
-			const mockResponse = {
-				success: true,
-				usersUpdated: 10,
-				newBalance: 25,
-				message: 'Balances reset'
-			};
-			mockRequest.mockResolvedValueOnce(mockResponse);
-
-			const result = await adminApi.resetAllBalances(25);
-
-			expect(mockRequest).toHaveBeenCalledWith('/admin/users/reset-balances', {
-				method: 'POST',
-				body: JSON.stringify({ expectedDefault: 25 })
-			});
-			expect(result).toEqual(mockResponse);
 		});
 	});
 

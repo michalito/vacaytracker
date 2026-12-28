@@ -22,7 +22,6 @@ async function signIn(role: Role) {
 			email: 'alice@example.com',
 			name: 'Alice Smith',
 			role,
-			vacationBalance: 20,
 			emailPreferences
 		}
 	});
@@ -31,13 +30,13 @@ async function signIn(role: Role) {
 }
 
 describe('EmailPreferences', () => {
-	it('keeps an unsaved choice when the balance is refreshed', async () => {
+	it('keeps an unsaved choice when the user is refreshed', async () => {
 		await signIn('employee');
 		const user = userEvent.setup();
 		render(EmailPreferences);
 
 		await user.click(screen.getByRole('checkbox', { name: /newsletter/i }));
-		auth.updateUser({ vacationBalance: 15 });
+		auth.updateUser({ name: 'Alice Brown' });
 		await tick();
 		await user.click(screen.getByRole('button', { name: /save/i }));
 

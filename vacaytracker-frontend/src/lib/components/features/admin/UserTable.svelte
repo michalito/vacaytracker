@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { User } from '#lib/types/index.js';
+	import type { ManagedUser } from '#lib/types/index.js';
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { formatDateMedium } from '#lib/utils/date.js';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
@@ -8,10 +8,10 @@
 	import { Edit, KeyRound, Trash2 } from 'lucide-svelte';
 
 	interface Props {
-		users: User[];
-		onEdit: (user: User) => void;
-		onSetPassword: (user: User) => void;
-		onDelete: (user: User) => void;
+		users: ManagedUser[];
+		onEdit: (user: ManagedUser) => void;
+		onSetPassword: (user: ManagedUser) => void;
+		onDelete: (user: ManagedUser) => void;
 	}
 
 	let { users, onEdit, onSetPassword, onDelete }: Props = $props();
@@ -27,7 +27,7 @@
 			<tr class="border-b border-sand-200">
 				<th class="text-left py-3 px-4 text-sm font-medium text-ocean-600">User</th>
 				<th class="text-left py-3 px-4 text-sm font-medium text-ocean-600">Role</th>
-				<th class="text-left py-3 px-4 text-sm font-medium text-ocean-600">Balance</th>
+				<th class="text-left py-3 px-4 text-sm font-medium text-ocean-600">Days Left</th>
 				<th class="text-left py-3 px-4 text-sm font-medium text-ocean-600">Start Date</th>
 				<th class="text-right py-3 px-4 text-sm font-medium text-ocean-600">Actions</th>
 			</tr>
@@ -50,8 +50,8 @@
 						</Badge>
 					</td>
 					<td class="py-3 px-4">
-						<span class="font-medium text-ocean-800">{user.vacationBalance}</span>
-						<span class="text-ocean-500"> days</span>
+						<span class="font-medium text-ocean-800">{user.balance.left}</span>
+						<span class="text-ocean-500"> of {user.balance.total}</span>
 					</td>
 					<td class="py-3 px-4 text-ocean-600">
 						{displayDate(user.startDate)}

@@ -6,6 +6,7 @@ import type { User } from '#lib/types/index.js';
 vi.mock('#lib/api/auth.js', () => ({ authApi: { login: vi.fn() } }));
 vi.mock('#lib/api/vacation.js', () => ({ vacationApi: { list: vi.fn() } }));
 
+import { mockBalance } from '#lib/__mocks__/balance.js';
 import { authApi } from '#lib/api/auth.js';
 import { vacationApi } from '#lib/api/vacation.js';
 import { auth } from '#lib/stores/auth.svelte.js';
@@ -16,7 +17,6 @@ const alice: User = {
 	email: 'alice@example.com',
 	name: 'Alice Smith',
 	role: 'employee',
-	vacationBalance: 20,
 	emailPreferences: { vacationUpdates: true, weeklyDigest: false, teamNotifications: true }
 };
 
@@ -27,17 +27,19 @@ describe('settings page', () => {
 		await auth.login(alice.email, 'password');
 	});
 
-	it('says that the balance may be out of date until it could be refreshed', async () => {
+	it('shows no balance until it could be loaded', async () => {
 		vi.mocked(vacationApi.list).mockRejectedValue(new Error('offline'));
 		render(SettingsPage);
 
-		expect(await screen.findByRole('alert')).toHaveTextContent('may be out of date');
-		expect(screen.getByText('days left').parentElement).toHaveTextContent('20');
+		expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded');
+		expect(screen.getByText('days available').parentElement).toHaveTextContent('–');
 
-		vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0, vacationBalance: 12 });
+		const balances = [mockBalance({ used: 10, pending: 3 })];
+		vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0, balances });
 		await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
 
-		expect(await screen.findByText('12')).toBeInTheDocument();
+		const text = await screen.findByText(/of 25 days available until/);
+		expect(text.parentElement).toHaveTextContent('12');
 		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 	});
 });

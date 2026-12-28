@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import type { User } from '#lib/types/index.js';
+import type { ManagedUser } from '#lib/types/index.js';
 
 vi.mock('#lib/api/admin.js', () => ({ adminApi: { listUsers: vi.fn() } }));
 
@@ -18,7 +18,7 @@ describe('AdminSection', () => {
 		expect(crew).toHaveTextContent('–');
 
 		vi.mocked(adminApi.listUsers).mockResolvedValueOnce({
-			users: [{ id: 'u1', name: 'Captain' } as User],
+			users: [{ id: 'u1', name: 'Captain' } as ManagedUser],
 			pagination: { page: 1, limit: 1, total: 23, totalPages: 23 },
 			totalBalance: 460
 		});

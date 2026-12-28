@@ -1,19 +1,15 @@
 <script lang="ts">
-	import type { User } from '#lib/types/index.js';
+	import type { ManagedUser } from '#lib/types/index.js';
 	import { getChangedBalance } from '#lib/api/client.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
-	import {
-		INVALID_BALANCE_MESSAGE,
-		isValidBalance,
-		MAX_VACATION_BALANCE
-	} from '#lib/utils/limits.js';
+	import { INVALID_DAYS_MESSAGE, isValidDays, MAX_DAYS } from '#lib/utils/limits.js';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { Check, X, Edit2 } from 'lucide-svelte';
 
 	interface Props {
-		user: User;
+		user: ManagedUser;
 	}
 
 	let { user }: Props = $props();
@@ -22,16 +18,16 @@
 	let editValue = $state<number | null | undefined>();
 	let isSaving = $state(false);
 
-	// The balance the correction is based on; the server refuses to replace another one
-	let baseBalance = 0;
+	// The days left that the correction is based on; the server refuses to replace another number
+	let baseValue = 0;
 
-	function load(balance: number) {
-		baseBalance = balance;
-		editValue = balance;
+	function load(daysLeft: number) {
+		baseValue = daysLeft;
+		editValue = daysLeft;
 	}
 
 	function startEdit() {
-		load(user.vacationBalance);
+		load(user.balance.left);
 		isEditing = true;
 	}
 
@@ -41,18 +37,18 @@
 
 	async function saveEdit() {
 		if (isSaving) return;
-		if (!isValidBalance(editValue)) {
-			toast.error('Balance not saved', INVALID_BALANCE_MESSAGE);
+		if (editValue === baseValue) {
+			isEditing = false;
 			return;
 		}
-		if (editValue === baseBalance) {
-			isEditing = false;
+		if (!isValidDays(editValue)) {
+			toast.error('Balance not saved', INVALID_DAYS_MESSAGE);
 			return;
 		}
 
 		isSaving = true;
 		try {
-			await admin.updateBalance(user.id, editValue, baseBalance);
+			await admin.setDaysLeft(user.id, editValue, baseValue);
 			toast.success(`Updated balance for ${user.name}`);
 			isEditing = false;
 		} catch (error) {
@@ -93,10 +89,10 @@
 				bind:value={editValue}
 				onkeydown={handleKeyDown}
 				min="0"
-				max={MAX_VACATION_BALANCE}
+				max={MAX_DAYS}
 				step="1"
-				aria-invalid={isValidBalance(editValue) ? undefined : 'true'}
-				aria-label={`Vacation balance for ${user.name}`}
+				aria-invalid={isValidDays(editValue) ? undefined : 'true'}
+				aria-label={`Days left for ${user.name}`}
 				class="w-20 px-2 py-1 text-center rounded-lg border-2 border-ocean-500/40 bg-white text-ocean-900 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-ocean-500/30 focus:border-ocean-500"
 			/>
 			<Button
@@ -120,8 +116,10 @@
 				<X class="w-4 h-4 text-error" />
 			</Button>
 		{:else}
-			<span class="font-bold text-ocean-800 w-12 text-center">{user.vacationBalance}</span>
-			<span class="text-ocean-500 text-sm">days</span>
+			<span class={['font-bold', user.balance.left < 0 ? 'text-error' : 'text-ocean-800']}>
+				{user.balance.left}
+			</span>
+			<span class="text-ocean-500 text-sm">of {user.balance.total} days left</span>
 			<Button
 				variant="ghost"
 				size="sm"

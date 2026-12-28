@@ -13,7 +13,7 @@
 	import LoadError from '#lib/components/ui/LoadError.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import { UserPlus, Search, Users } from 'lucide-svelte';
-	import type { User, Role } from '#lib/types/index.js';
+	import type { ManagedUser, Role } from '#lib/types/index.js';
 
 	const roleFilterOptions = [
 		{ value: 'all', label: 'All Roles' },
@@ -24,17 +24,17 @@
 	let searchQuery = $state('');
 	let roleFilter = $state<'all' | Role>('all');
 	let isUserModalOpen = $state(false);
-	let editingUser = $state<User | null>(null);
-	let passwordUser = $state<User | null>(null);
+	let editingUser = $state<ManagedUser | null>(null);
+	let passwordUser = $state<ManagedUser | null>(null);
 	let isPasswordOpen = $state(false);
-	let deletingUser = $state<User | null>(null);
+	let deletingUser = $state<ManagedUser | null>(null);
 	let isDeleteOpen = $state(false);
 	let isDeleting = $state(false);
 
 	// Load once on mount; searching is explicit (Enter or the Search button), not per keystroke
 	onMount(() => {
 		loadUsers();
-		admin.fetchSettings(); // company default balance for new users
+		admin.fetchSettings(); // the company's default days, which the user form names
 	});
 
 	function loadUsers(page = 1) {
@@ -55,17 +55,17 @@
 		isUserModalOpen = true;
 	}
 
-	function openEditModal(user: User) {
+	function openEditModal(user: ManagedUser) {
 		editingUser = user;
 		isUserModalOpen = true;
 	}
 
-	function openPasswordModal(user: User) {
+	function openPasswordModal(user: ManagedUser) {
 		passwordUser = user;
 		isPasswordOpen = true;
 	}
 
-	function openDeleteModal(user: User) {
+	function openDeleteModal(user: ManagedUser) {
 		deletingUser = user;
 		isDeleteOpen = true;
 	}

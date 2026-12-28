@@ -1,26 +1,28 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { User } from '#lib/types/index.js';
+import type { ManagedUser } from '#lib/types/index.js';
 
 // Only the HTTP layer is mocked: the real admin store (and its cache) and the real page run
 vi.mock('#lib/api/admin.js', () => ({
 	adminApi: { listUsers: vi.fn(), getSettings: vi.fn() }
 }));
 
+import { mockBalance } from '#lib/__mocks__/balance.js';
 import { adminApi } from '#lib/api/admin.js';
 import { auth } from '#lib/stores/auth.svelte.js';
 import UsersPage from './+page.svelte';
 
-function makeUser(id: string, name: string, role: User['role']): User {
+function makeUser(id: string, name: string, role: ManagedUser['role']): ManagedUser {
 	return {
 		id,
 		name,
 		role,
 		email: `${id}@example.com`,
-		vacationBalance: 20,
+		yearlyDays: null,
+		balance: mockBalance({ used: 5 }),
 		emailPreferences: { vacationUpdates: true, weeklyDigest: false, teamNotifications: true }
-	} as User;
+	};
 }
 
 const everyone = [makeUser('u1', 'Alice Smith', 'employee'), makeUser('u2', 'Bob Jones', 'admin')];

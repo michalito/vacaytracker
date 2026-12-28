@@ -12,11 +12,37 @@ export interface User {
 	email: string;
 	name: string;
 	role: Role;
-	vacationBalance: number;
 	startDate?: string;
 	emailPreferences: EmailPreferences;
 	createdAt?: string;
 	updatedAt?: string;
+}
+
+/** What a user has of a vacation year, in days */
+export interface Balance {
+	/** The first and the last day of the vacation year */
+	from: string;
+	to: string;
+	/** The yearly days with the admins' corrections */
+	total: number;
+	/** Approved days until today */
+	used: number;
+	/** Approved days from tomorrow on */
+	upcoming: number;
+	/** The days of requests that wait for a review */
+	pending: number;
+	/** What approvals can still take. Negative if more was approved than there is by now. */
+	left: number;
+	/** What new requests can still take: `left` without the pending days */
+	available: number;
+}
+
+/** A user as admins see them */
+export interface ManagedUser extends User {
+	/** Null if the user gets the company's default */
+	yearlyDays: number | null;
+	/** Of the current vacation year */
+	balance: Balance;
 }
 
 // Vacation Types
@@ -101,9 +127,10 @@ export interface VacationListResponse {
 	total: number;
 }
 
-/** The user's own requests and the days they have left, read at the same moment */
+/** The user's own requests and balances, read at the same moment */
 export interface OwnVacationListResponse extends VacationListResponse {
-	vacationBalance: number;
+	/** Of the current vacation year and the next, in this order */
+	balances: Balance[];
 }
 
 export interface TeamVacationResponse {
@@ -113,7 +140,7 @@ export interface TeamVacationResponse {
 }
 
 export interface UserListResponse {
-	users: User[];
+	users: ManagedUser[];
 	pagination: PaginationInfo;
 	/** Days left of all matching users, not only of this page. */
 	totalBalance: number;
@@ -131,7 +158,10 @@ export interface CreateUserForm {
 	password: string;
 	name: string;
 	role: Role;
-	vacationBalance?: number;
+	/** Without it, the user gets the company's default */
+	yearlyDays?: number;
+	/** Days left in the current vacation year, if it is not all of them */
+	daysLeft?: number;
 	startDate?: string;
 }
 
@@ -139,9 +169,8 @@ export interface UpdateUserForm {
 	email?: string;
 	name?: string;
 	role?: Role;
-	vacationBalance?: number;
-	/** The balance the new one is based on; the server refuses to replace another one */
-	expectedBalance?: number;
+	/** Null gives the user the company's default */
+	yearlyDays?: number | null;
 	/** An empty string removes the date */
 	startDate?: string;
 }

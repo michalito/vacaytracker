@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { admin } from '#lib/stores/admin.svelte.js';
+	import { formatDateMedium } from '#lib/utils/date.js';
 	import Card from '#lib/components/ui/Card.svelte';
 	import BalanceEditor from '#lib/components/features/admin/BalanceEditor.svelte';
 	import LoadError from '#lib/components/ui/LoadError.svelte';
@@ -16,6 +17,7 @@
 
 	// Everyone is listed here, at least the admin who is looking. No users: no figures yet.
 	const hasFigures = $derived(admin.users.length > 0);
+	const vacationYear = $derived(admin.users[0]?.balance);
 </script>
 
 <svelte:head>
@@ -25,7 +27,13 @@
 <div class="space-y-6">
 	<div>
 		<h1 class="text-2xl font-bold text-ocean-800">Vacation Balances</h1>
-		<p class="text-ocean-600">Manage vacation days for your team</p>
+		<p class="text-ocean-600">
+			{#if vacationYear}
+				Vacation year {formatDateMedium(vacationYear.from)} – {formatDateMedium(vacationYear.to)}
+			{:else}
+				Manage vacation days for your team
+			{/if}
+		</p>
 	</div>
 
 	<!-- Summary Stats -->
@@ -55,7 +63,7 @@
 				</div>
 				<div>
 					<p class="text-2xl font-bold text-ocean-900">{hasFigures ? admin.totalBalance : '–'}</p>
-					<p class="text-sm text-ocean-500">Total Days Available</p>
+					<p class="text-sm text-ocean-500">Total Days Left</p>
 				</div>
 			</div>
 		</div>
@@ -71,7 +79,7 @@
 					<p class="text-2xl font-bold text-ocean-900">
 						{hasFigures ? Math.round(admin.totalBalance / admin.pagination.total) : '–'}
 					</p>
-					<p class="text-sm text-ocean-500">Average Balance</p>
+					<p class="text-sm text-ocean-500">Average Days Left</p>
 				</div>
 			</div>
 		</div>
@@ -83,6 +91,9 @@
 				<Wallet class="w-5 h-5 text-ocean-500" />
 				<h2 class="text-lg font-semibold text-ocean-700">User Balances</h2>
 			</div>
+			<p class="mt-1 text-sm text-ocean-500">
+				Pending requests are not deducted yet. A correction only counts for this vacation year.
+			</p>
 		{/snippet}
 
 		{#if admin.errors.users}
