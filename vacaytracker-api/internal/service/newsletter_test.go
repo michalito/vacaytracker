@@ -13,6 +13,7 @@ import (
 	"vacaytracker-api/internal/dto"
 	"vacaytracker-api/internal/repository"
 	"vacaytracker-api/internal/repository/sqlite"
+	"vacaytracker-api/internal/resend"
 	"vacaytracker-api/internal/testutil"
 )
 
@@ -129,9 +130,9 @@ type duringStats struct {
 	call func()
 }
 
-func (r duringStats) GetMonthlyStats(ctx context.Context, month time.Time) (*repository.MonthlyStats, error) {
+func (r duringStats) GetStats(ctx context.Context, from, until time.Time) (*repository.RequestStats, error) {
 	r.call()
-	return r.VacationRepository.GetMonthlyStats(ctx, month)
+	return r.VacationRepository.GetStats(ctx, from, until)
 }
 
 func TestNewsletter_ScheduleWaitsForAnAdminWhoIsSendingIt(t *testing.T) {
@@ -193,6 +194,72 @@ func TestNewsletter_AtTheEndOfAMonth(t *testing.T) {
 	assert.Contains(t, content.Text, "Monthly Summary - February 2027")
 }
 
+// Everybody learns their own balance, but only admins learn that of others
+func TestNewsletter_KeepsBalancesPrivate(t *testing.T) {
+	ctx := context.Background()
+	f := newNewsletterFixture(t, monday14June)
+	require.NoError(t, f.users.UpdateVacationBalance(ctx, "emp", 1))
+	require.NoError(t, f.users.UpdateVacationBalance(ctx, "other", 2))
+
+	_, err := f.Send(ctx)
+
+	require.NoError(t, err)
+	emails := map[string]resend.Email{}
+	for _, email := range sentEmails(f.emailService, f.resend) {
+		emails[email.To] = email
+	}
+	require.Len(t, emails, 2)
+	employee, admin := emails["emp@test.com"], emails["admin@test.com"]
+	assert.Contains(t, employee.Text, "You have 1 day of vacation left yourself")
+	assert.NotContains(t, employee.Text, "LOW BALANCES")
+	assert.NotContains(t, employee.HTML, "Low Balances")
+	assert.Contains(t, admin.Text, "- Other Employee: 2 days remaining")
+	assert.Contains(t, admin.HTML, "Low Balances")
+}
+
+func TestNewsletter_WeeklyIsAboutTheLastWeek(t *testing.T) {
+	ctx := context.Background()
+	f := newNewsletterFixture(t, monday14June)
+	settings, err := f.settings.Get(ctx)
+	require.NoError(t, err)
+	settings.Newsletter.Frequency = "weekly"
+	require.NoError(t, f.settings.Update(ctx, settings))
+	for id, submitted := range map[string]string{
+		"the week before": "2027-06-06 23:59:59",
+		"last Monday":     "2027-06-07 00:00:00",
+		"yesterday":       "2027-06-13 23:59:59",
+		"today":           "2027-06-14 00:00:00",
+	} {
+		testutil.CreateTestVacation(t, f.requests, id, "emp", "2028-01-10", "2028-01-10", 1, domain.StatusPending)
+		_, err := f.db.Exec("UPDATE vacation_requests SET created_at = ? WHERE id = ?", submitted, id)
+		require.NoError(t, err)
+	}
+	reader, err := f.users.GetByID(ctx, "emp")
+	require.NoError(t, err)
+
+	content, err := f.Render(ctx, reader)
+
+	require.NoError(t, err)
+	assert.Equal(t, "VacayTracker Weekly Summary", content.Subject)
+	assert.Contains(t, content.Text, "Weekly Summary - 7 June - 13 June 2027\n")
+	assert.Contains(t, content.Text, "Requests Submitted: 2\n")
+	assert.NotContains(t, content.Text+content.HTML, "onthly")
+}
+
+func TestLastWeek(t *testing.T) {
+	athens, err := time.LoadLocation("Europe/Athens")
+	require.NoError(t, err)
+	for now, want := range map[time.Time][2]string{
+		time.Date(2027, time.June, 14, 0, 0, 0, 0, athens):    {"2027-06-07T00:00:00+03:00", "2027-06-14T00:00:00+03:00"},
+		time.Date(2027, time.June, 20, 23, 59, 0, 0, athens):  {"2027-06-07T00:00:00+03:00", "2027-06-14T00:00:00+03:00"},
+		time.Date(2027, time.January, 2, 12, 0, 0, 0, athens): {"2026-12-21T00:00:00+02:00", "2026-12-28T00:00:00+02:00"},
+		time.Date(2027, time.March, 29, 12, 0, 0, 0, athens):  {"2027-03-22T00:00:00+02:00", "2027-03-29T00:00:00+03:00"}, // summer time began
+	} {
+		from, until := lastWeek(now)
+		assert.Equal(t, want, [2]string{from.Format(time.RFC3339), until.Format(time.RFC3339)}, now)
+	}
+}
+
 func TestNewsletter_Contents(t *testing.T) {
 	now := time.Date(2027, time.January, 31, 9, 0, 0, 0, time.UTC)
 	f := newNewsletterFixture(t, now)
@@ -214,13 +281,14 @@ func TestNewsletter_Contents(t *testing.T) {
 	content, err := f.Render(ctx, reader)
 
 	require.NoError(t, err)
+	assert.Equal(t, "VacayTracker Monthly Summary", content.Subject)
 	assert.Equal(t, `VacayTracker Monthly Summary - December 2026
 
 Ahoy, Admin!
 
-Here's your monthly vacation summary from VacayTracker.
+Here's what happened in your team. You have 10 days of vacation left yourself.
 
-=== MONTHLY STATISTICS ===
+=== STATISTICS ===
 Requests Submitted: 3
 Approved: 2
 Rejected: 1
@@ -232,8 +300,8 @@ Team members on vacation until 28 February 2027:
 - Employee: 2027-01-29 - 2027-01-31 (1 day)
 - Employee: 2027-02-28 - 2027-03-05 (6 days)
 
-=== LOW BALANCE REMINDER ===
-The following team members have low vacation balances:
+=== LOW BALANCES ===
+Only admins get this list. The following team members have few days left:
 - Employee: 1 day remaining
 
 View your dashboard at: https://vacay.example.com/dashboard
@@ -242,7 +310,7 @@ View your dashboard at: https://vacay.example.com/dashboard
 VacayTracker - Your vacation tracking companion
 You're receiving this because you opted in to digest emails.
 `, content.Text)
-	for _, part := range []string{"December 2026", "until 28 February 2027", "(1 day)", "(6 days)", "opted in to digest emails"} {
+	for _, part := range []string{"<title>VacayTracker Monthly Summary</title>", "Employee</td>", "December 2026", "until 28 February 2027", "(1 day)", "(6 days)", "opted in to digest emails"} {
 		assert.Contains(t, content.HTML, part)
 	}
 	f.emailService.Close(ctx)

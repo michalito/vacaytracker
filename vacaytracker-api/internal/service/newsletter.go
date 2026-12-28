@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	// lowBalanceThreshold is the balance in days up to which the newsletter mentions a user
+	// lowBalanceThreshold is the balance in days up to which the newsletter tells admins about a user
 	lowBalanceThreshold = 5
 	// scheduleInterval is how often the newsletter's schedule is checked
 	scheduleInterval = time.Hour
@@ -102,15 +102,27 @@ func (s *NewsletterService) send(ctx context.Context) (int, error) {
 	return len(recipients), nil
 }
 
-// collect gathers what the newsletter tells everyone: the numbers of the previous month and who
-// is on vacation until the end of the next one
+// collect gathers what the newsletter is about: the numbers of the last week or month, depending on
+// how often it is sent, and who is on vacation until the end of the next month
 func (s *NewsletterService) collect(ctx context.Context, now time.Time) (newsletterData, error) {
+	settings, err := s.settingsRepo.Get(ctx)
+	if err != nil {
+		return newsletterData{}, err
+	}
+
 	// Counting from the first of the month: a month before 31 March would be 3 March
 	thisMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	previousMonth := thisMonth.AddDate(0, -1, 0)
 	endOfNextMonth := thisMonth.AddDate(0, 2, -1)
 
-	stats, err := s.vacationRepo.GetMonthlyStats(ctx, previousMonth)
+	title, period := "Monthly Summary", thisMonth.AddDate(0, -1, 0).Format("January 2006")
+	from, until := thisMonth.AddDate(0, -1, 0), thisMonth
+	if settings.Newsletter.Frequency == "weekly" {
+		from, until = lastWeek(now)
+		title = "Weekly Summary"
+		period = from.Format("2 January") + " - " + until.AddDate(0, 0, -1).Format("2 January 2006")
+	}
+
+	stats, err := s.vacationRepo.GetStats(ctx, from, until)
 	if err != nil {
 		return newsletterData{}, err
 	}
@@ -124,7 +136,8 @@ func (s *NewsletterService) collect(ctx context.Context, now time.Time) (newslet
 	}
 
 	return newsletterData{
-		Period:        previousMonth.Format("January 2006"),
+		Title:         title,
+		Period:        period,
 		Stats:         stats,
 		Upcoming:      upcoming,
 		UpcomingUntil: endOfNextMonth.Format("2 January 2006"),
@@ -132,8 +145,20 @@ func (s *NewsletterService) collect(ctx context.Context, now time.Time) (newslet
 	}, nil
 }
 
+// lastWeek returns when the last complete week began, on a Monday, and when it was over
+func lastWeek(now time.Time) (from, until time.Time) {
+	sinceMonday := (int(now.Weekday()) + 6) % 7
+	until = time.Date(now.Year(), now.Month(), now.Day()-sinceMonday, 0, 0, 0, 0, now.Location())
+	return until.AddDate(0, 0, -7), until
+}
+
 func (s *NewsletterService) renderFor(reader *domain.User, data newsletterData) (*EmailContent, error) {
 	data.UserName = reader.Name
+	data.DaysLeft = reader.VacationBalance
+	// How many days a colleague has left is only for the admins
+	if !reader.IsAdmin() {
+		data.LowBalance = nil
+	}
 	return newsletterEmail.render(s.emailService.appURL, data)
 }
 

@@ -1287,7 +1287,7 @@ Today's newsletter as the requesting admin would get it, and who is subscribed t
 }
 ```
 
-The newsletter contains the numbers of the previous month's requests, the approved vacations from today until the end of next month, and the employees with 5 days or fewer left.
+The newsletter contains the numbers of the requests from the previous month (or week, if `frequency` is `weekly`), the approved vacations from today until the end of next month, and the reader's own balance. Admins also get a list of the employees with 5 days or fewer left.
 
 **Implementation File:** `internal/handler/admin.go`
 

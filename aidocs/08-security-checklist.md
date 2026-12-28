@@ -38,7 +38,7 @@
 
 - Everything below `/api` needs a session, except for the login. Everything below `/api/admin` needs an admin. This is decided for the group of routes, so a new route cannot forget it.
 - Employees only see and cancel their own requests.
-- Everybody signed in sees the approved vacations of the team: names and dates, but no reasons and no balances.
+- Everybody signed in sees the approved vacations of the team: names and dates, but no reasons and no balances. The same goes for the newsletter, which lists low balances only for admins.
 - Admins cannot delete themselves or change their own role, and the last admin cannot be deleted or demoted.
 - The frontend hides what someone may not do. That is a convenience and protects nothing.
 

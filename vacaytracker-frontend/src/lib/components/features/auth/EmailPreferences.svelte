@@ -10,7 +10,7 @@
 	// Only the initial values come from the store: `auth.user` also changes when the balance is
 	// refreshed, which must not undo an unsaved choice
 	let vacationUpdates = $state(auth.user?.emailPreferences?.vacationUpdates ?? true);
-	let weeklyDigest = $state(auth.user?.emailPreferences?.weeklyDigest ?? true);
+	let weeklyDigest = $state(auth.user?.emailPreferences?.weeklyDigest ?? false);
 	let teamNotifications = $state(auth.user?.emailPreferences?.teamNotifications ?? true);
 	let isSubmitting = $state(false);
 
@@ -65,18 +65,22 @@
 		<label class="flex items-center gap-3 cursor-pointer">
 			<Checkbox bind:checked={weeklyDigest} />
 			<div>
-				<p class="font-medium text-ocean-800">Weekly Digest</p>
-				<p class="text-sm text-ocean-500">Get a weekly summary of team vacation schedules</p>
+				<p class="font-medium text-ocean-800">Newsletter</p>
+				<p class="text-sm text-ocean-500">
+					Get a summary of the team's vacations, every week or every month
+				</p>
 			</div>
 		</label>
 
-		<label class="flex items-center gap-3 cursor-pointer">
-			<Checkbox bind:checked={teamNotifications} />
-			<div>
-				<p class="font-medium text-ocean-800">Team Notifications</p>
-				<p class="text-sm text-ocean-500">Be notified when teammates have upcoming vacations</p>
-			</div>
-		</label>
+		{#if auth.isAdmin}
+			<label class="flex items-center gap-3 cursor-pointer">
+				<Checkbox bind:checked={teamNotifications} />
+				<div>
+					<p class="font-medium text-ocean-800">Requests to Review</p>
+					<p class="text-sm text-ocean-500">Be notified when somebody requests vacation</p>
+				</div>
+			</label>
+		{/if}
 
 		<div class="pt-2">
 			<Button type="submit" variant="primary" loading={isSubmitting}>Save Preferences</Button>

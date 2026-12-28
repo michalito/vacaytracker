@@ -91,9 +91,8 @@ type VacationRepository interface {
 	// HasOverlap checks if a user has a request with one of the statuses that shares at least
 	// one day with the given range
 	HasOverlap(ctx context.Context, userID, startDate, endDate string, statuses ...domain.VacationStatus) (bool, error)
-	// GetMonthlyStats counts the requests that were submitted in the month that begins at the
-	// given time. The time zone of that time decides when the month ends.
-	GetMonthlyStats(ctx context.Context, month time.Time) (*MonthlyStats, error)
+	// GetStats counts the requests that were submitted from one time until just before another
+	GetStats(ctx context.Context, from, until time.Time) (*RequestStats, error)
 }
 
 // SettingsRepository defines settings data access operations
@@ -103,8 +102,8 @@ type SettingsRepository interface {
 	UpdateLastNewsletterSent(ctx context.Context, sentAt time.Time) error
 }
 
-// MonthlyStats tells what became of the requests that were submitted in a month
-type MonthlyStats struct {
+// RequestStats tells what became of the requests that were submitted in a period
+type RequestStats struct {
 	TotalSubmitted int
 	TotalApproved  int
 	TotalRejected  int

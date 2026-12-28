@@ -1,11 +1,11 @@
 {{define "content" -}}
-VacayTracker Monthly Summary - {{.Period}}
+VacayTracker {{.Title}} - {{.Period}}
 
 Ahoy, {{.UserName}}!
 
-Here's your monthly vacation summary from VacayTracker.
+Here's what happened in your team. You have {{template "days" .DaysLeft}} of vacation left yourself.
 
-=== MONTHLY STATISTICS ===
+=== STATISTICS ===
 Requests Submitted: {{.Stats.TotalSubmitted}}
 Approved: {{.Stats.TotalApproved}}
 Rejected: {{.Stats.TotalRejected}}
@@ -21,8 +21,8 @@ Team members on vacation until {{.UpcomingUntil}}:
 {{- end}}
 {{- if .LowBalance}}
 
-=== LOW BALANCE REMINDER ===
-The following team members have low vacation balances:
+=== LOW BALANCES ===
+Only admins get this list. The following team members have few days left:
 {{- range .LowBalance}}
 - {{.Name}}: {{template "days" .VacationBalance}} remaining
 {{- end}}

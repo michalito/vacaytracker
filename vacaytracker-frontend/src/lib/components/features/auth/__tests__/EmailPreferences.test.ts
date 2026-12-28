@@ -34,9 +34,11 @@ describe('EmailPreferences', () => {
 		const user = userEvent.setup();
 		render(EmailPreferences);
 
-		await user.click(screen.getByRole('checkbox', { name: /weekly/i }));
+		await user.click(screen.getByRole('checkbox', { name: /newsletter/i }));
 		auth.updateUser({ vacationBalance: 15 });
 		await tick();
+		// Only admins get emails about new requests
+		expect(screen.queryByRole('checkbox', { name: /review/i })).not.toBeInTheDocument();
 		await user.click(screen.getByRole('button', { name: /save/i }));
 
 		expect(authApi.updateEmailPreferences).toHaveBeenCalledWith({
