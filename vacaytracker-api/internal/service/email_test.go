@@ -19,11 +19,13 @@ import (
 
 // newTestEmailService creates an EmailService whose emails end up in the returned stand-in.
 // They have arrived once the service is closed.
-func newTestEmailService(users repository.UserRepository) (*EmailService, *fakeResend) {
+func newTestEmailService(t *testing.T, users repository.UserRepository) (*EmailService, *fakeResend) {
+	t.Helper()
 	fake := &fakeResend{}
 	s := NewEmailService(&config.Config{AppURL: "https://vacay.example.com"}, users)
 	s.from = "VacayTracker <from@example.com>"
 	s.outbox = newOutbox(fake.client())
+	t.Cleanup(func() { s.Close(context.Background()) })
 	return s, fake
 }
 
@@ -72,7 +74,7 @@ func TestEmail_WhoIsToldAboutARequest(t *testing.T) {
 				require.NoError(t, f.users.UpdateEmailPreferences(context.Background(), id, domain.EmailPreferences{}))
 			}
 			f.addRequest(t, "r1", 5, tt.status)
-			s, fake := newTestEmailService(f.users)
+			s, fake := newTestEmailService(t, f.users)
 
 			// The browser may be gone by now
 			gone, cancel := context.WithCancel(context.Background())
@@ -115,7 +117,7 @@ func TestEmail_WithoutConfigurationNothingHappens(t *testing.T) {
 func TestEmail_FailedLookupsAreLogged(t *testing.T) {
 	broken := errors.New("disk full")
 	logged := captureLog(t)
-	s, fake := newTestEmailService(&testutil.MockUserRepository{
+	s, fake := newTestEmailService(t, &testutil.MockUserRepository{
 		GetByIDFn: func(context.Context, string) (*domain.User, error) { return nil, broken },
 	})
 
@@ -131,7 +133,7 @@ func TestEmail_Contents(t *testing.T) {
 	users := &testutil.MockUserRepository{
 		GetByIDFn: func(context.Context, string) (*domain.User, error) { return owner, nil },
 	}
-	s, fake := newTestEmailService(users)
+	s, fake := newTestEmailService(t, users)
 	s.RequestReviewed(context.Background(), &domain.VacationRequest{
 		StartDate: "2027-06-21", EndDate: "2027-06-25", TotalDays: 5, Status: domain.StatusRejected, RejectionReason: &reason,
 	})
@@ -196,14 +198,14 @@ func TestEmail_SendTest(t *testing.T) {
 	content := &EmailContent{Subject: "Hello"}
 
 	t.Run("goes to the admin", func(t *testing.T) {
-		s, fake := newTestEmailService(&testutil.MockUserRepository{})
+		s, fake := newTestEmailService(t, &testutil.MockUserRepository{})
 		require.NoError(t, s.SendTest(context.Background(), "welcome", "admin@test.com", content))
 		assert.Equal(t, []string{"admin@test.com"}, fake.recipients())
 		s.Close(context.Background())
 	})
 
 	t.Run("tells what is wrong, without trying again", func(t *testing.T) {
-		s, fake := newTestEmailService(&testutil.MockUserRepository{})
+		s, fake := newTestEmailService(t, &testutil.MockUserRepository{})
 		fake.answer = outage
 		err := s.SendTest(context.Background(), "welcome", "admin@test.com", content)
 		assertAppError(t, err, dto.ErrEmailFailed)

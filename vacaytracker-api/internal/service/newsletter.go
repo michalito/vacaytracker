@@ -42,7 +42,7 @@ func NewNewsletterService(transactor repository.Transactor, emailService *EmailS
 // older list of recipients, somebody who is no longer an admin could get the balances of today.
 type edition struct {
 	time       time.Time
-	schedule   domain.NewsletterConfig
+	frequency  string
 	data       newsletterData
 	recipients []*domain.User
 }
@@ -63,7 +63,11 @@ func (s *NewsletterService) Preview(ctx context.Context, adminID string) (*Newsl
 		if admin, err = requireAdmin(ctx, tx.Users, adminID); err != nil {
 			return nil, err
 		}
-		return collectEdition(ctx, tx, s.now())
+		settings, err := tx.Settings.Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return collectEdition(ctx, tx, settings, s.now())
 	})
 	if err != nil {
 		return nil, err
@@ -73,7 +77,7 @@ func (s *NewsletterService) Preview(ctx context.Context, adminID string) (*Newsl
 		return nil, err
 	}
 	return &NewsletterPreview{
-		Frequency:  today.schedule.Frequency,
+		Frequency:  today.frequency,
 		Content:    content,
 		Admin:      admin,
 		Recipients: today.recipients,
@@ -86,12 +90,18 @@ func (s *NewsletterService) Send(ctx context.Context, expectedFrequency string) 
 	s.sending.Lock()
 	defer s.sending.Unlock()
 
-	today, err := s.collect(ctx)
+	today, err := withinTx(ctx, s.transactor, func(tx repository.Repositories) (*edition, error) {
+		settings, err := tx.Settings.Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if current := settings.Newsletter.Frequency; current != expectedFrequency {
+			return nil, dto.ErrFrequencyChangedError(current)
+		}
+		return collectEdition(ctx, tx, settings, s.now())
+	})
 	if err != nil {
 		return 0, err
-	}
-	if current := today.schedule.Frequency; current != expectedFrequency {
-		return 0, dto.ErrFrequencyChangedError(current)
 	}
 	return s.send(ctx, today)
 }
@@ -129,31 +139,23 @@ func (s *NewsletterService) send(ctx context.Context, e *edition) (int, error) {
 	return len(emails), nil
 }
 
-func (s *NewsletterService) collect(ctx context.Context) (*edition, error) {
-	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*edition, error) {
-		// The transaction may have waited for another one, even past midnight
-		return collectEdition(ctx, tx, s.now())
-	})
-}
-
 // collectEdition gathers what the newsletter is about: the numbers of the last week or month,
-// depending on how often it is sent, and who is on vacation until the end of the next month
-func collectEdition(ctx context.Context, tx repository.Repositories, now time.Time) (*edition, error) {
-	settings, err := tx.Settings.Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-
+// depending on how often it is sent, and who is on vacation until the end of the next month.
+//
+// The caller reads the clock within the transaction, which may have waited for another one, even
+// past midnight.
+func collectEdition(ctx context.Context, tx repository.Repositories, settings *domain.Settings, now time.Time) (*edition, error) {
 	// Counting from the first of the month: a month before 31 March would be 3 March
 	thisMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	endOfNextMonth := thisMonth.AddDate(0, 2, -1)
+	// At noon, because not every day has a midnight in every time zone
+	endOfNextMonth := time.Date(now.Year(), now.Month()+2, 0, 12, 0, 0, 0, now.Location())
 
 	title, period := "Monthly Summary", thisMonth.AddDate(0, -1, 0).Format("January 2006")
 	from, until := thisMonth.AddDate(0, -1, 0), thisMonth
 	if settings.Newsletter.Frequency == "weekly" {
 		from, until = lastWeek(now)
 		title = "Weekly Summary"
-		// Not a day before until: in some time zones Sunday has no midnight, and that is on Saturday
+		// Not a day before until: where Sunday has no midnight, that would be on Saturday
 		lastDay := until.Add(-time.Nanosecond)
 		period = from.Format("2 January") + " - " + lastDay.Format("2 January 2006")
 	}
@@ -176,8 +178,8 @@ func collectEdition(ctx context.Context, tx repository.Repositories, now time.Ti
 	}
 
 	return &edition{
-		time:     now,
-		schedule: settings.Newsletter,
+		time:      now,
+		frequency: settings.Newsletter.Frequency,
 		data: newsletterData{
 			Title:         title,
 			Period:        period,
@@ -231,12 +233,19 @@ func (s *NewsletterService) sendIfDue(ctx context.Context) error {
 	s.sending.Lock()
 	defer s.sending.Unlock()
 
-	today, err := s.collect(ctx)
-	if err != nil {
+	today, err := withinTx(ctx, s.transactor, func(tx repository.Repositories) (*edition, error) {
+		settings, err := tx.Settings.Get(ctx)
+		if err != nil {
+			return nil, err
+		}
+		now := s.now()
+		if !newsletterDue(settings.Newsletter, now) {
+			return nil, nil
+		}
+		return collectEdition(ctx, tx, settings, now)
+	})
+	if err != nil || today == nil {
 		return err
-	}
-	if !newsletterDue(today.schedule, today.time) {
-		return nil
 	}
 	count, err := s.send(ctx, today)
 	if err != nil {

@@ -76,7 +76,7 @@ func newNewsletterFixture(t *testing.T, now time.Time) *newsletterFixture {
 	}
 	require.NoError(t, f.users.UpdateEmailPreferences(context.Background(), "other", domain.EmailPreferences{VacationUpdates: true, TeamNotifications: true}))
 	settings := sqlite.NewSettingsRepository(f.db)
-	emails, fake := newTestEmailService(f.users)
+	emails, fake := newTestEmailService(t, f.users)
 	s := NewNewsletterService(f.db, emails)
 	s.now = func() time.Time { return now }
 	transactor := &afterFirstTx{Transactor: f.db}
@@ -237,6 +237,19 @@ func TestNewsletter_WeekEndsOnADayWithoutMidnight(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, preview.Content.Text, "30 August - 5 September 2027")
+}
+
+// On the Azores, 31 March 2030 begins at 1:00
+func TestNewsletter_NextMonthEndsOnADayWithoutMidnight(t *testing.T) {
+	azores, err := time.LoadLocation("Atlantic/Azores")
+	require.NoError(t, err)
+	f := newNewsletterFixture(t, time.Date(2030, time.February, 4, 9, 0, 0, 0, azores))
+	testutil.CreateTestVacation(t, f.requests, "april", "emp", "2030-03-31", "2030-04-01", 2, domain.StatusApproved)
+
+	preview, err := f.Preview(context.Background(), "admin")
+
+	require.NoError(t, err)
+	assert.Contains(t, preview.Content.Text, "Team members on vacation until 31 March 2030:\n- Employee: ")
 }
 
 // The frequency decides what the newsletter is about: what is sent is what the admin has seen
