@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { DateRangePicker, Portal, type DateRange } from 'bits-ui';
-	import { today, getLocalTimeZone, parseDate } from '@internationalized/date';
+	import { parseDate } from '@internationalized/date';
 	import { untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { clsx } from 'clsx';
 	import type { WeekendPolicy } from '#lib/types/index.js';
+	import { clock } from '#lib/stores/clock.svelte.js';
 	import { vacation } from '#lib/stores/vacation.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import {
@@ -83,6 +84,8 @@
 		);
 		if (!dateRange.start || !dateRange.end) {
 			dateError = 'Please select a date range';
+		} else if (dateRange.start.compare(parseDate(clock.today)) < 0) {
+			dateError = 'Start date cannot be in the past';
 		} else if (estimatedDays === 0) {
 			dateError = 'The selected dates contain no working days';
 		} else if (lastDay && dateRange.end.compare(parseDate(lastDay)) > 0) {
@@ -159,7 +162,7 @@
 			locale="en-GB"
 			weekStartsOn={1}
 			numberOfMonths={wideCalendar.current ? 2 : 1}
-			minValue={today(getLocalTimeZone())}
+			minValue={parseDate(clock.today)}
 			maxValue={lastDay ? parseDate(lastDay) : undefined}
 			weekdayFormat="short"
 			fixedWeeks

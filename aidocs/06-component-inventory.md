@@ -112,7 +112,7 @@ Paths are relative to `vacaytracker-frontend/src/lib/`.
 | **admin** | Users, pending requests and settings |
 | **calendar** | The team's vacations by month, the view and the filter |
 | **toast** | Notifications |
-| **clock** | Today's date, which changes at midnight. `onNewDay()` calls back when it does |
+| **clock** | Today's date, which changes at midnight. `everyQuarterHour()` reloads what depends on the day of the server |
 
 ### API (`api/`)
 

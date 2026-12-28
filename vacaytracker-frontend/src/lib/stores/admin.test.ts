@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mockBalance } from '#lib/__mocks__/balance.js';
+import { mockBalance, mockYear } from '#lib/__mocks__/balance.js';
 import type {
+	CreateUserForm,
 	ManagedUser,
 	SeenBalance,
 	User,
@@ -87,6 +88,7 @@ function usersAnswer(...users: ManagedUser[]): UserListResponse {
 	return {
 		users,
 		pagination: { page: 1, limit: 20, total: users.length, totalPages: 1 },
+		vacationYear: mockYear,
 		totalBalance: users.reduce((sum, u) => sum + u.balance.left, 0)
 	};
 }
@@ -154,6 +156,7 @@ describe('admin store', () => {
 			const answer = {
 				users: [mockUser(), mockUser({ id: '2', name: 'User Two' })],
 				pagination: { page: 1, limit: 2, total: 9, totalPages: 5 },
+				vacationYear: mockYear,
 				totalBalance: 180
 			};
 			vi.mocked(adminApi.listUsers).mockResolvedValue(answer);
@@ -329,7 +332,7 @@ describe('admin store', () => {
 			const pagination = { page: 2, limit: 10, total: 10, totalPages: 1 };
 			const answer = usersAnswer(mockUser());
 			vi.mocked(adminApi.listUsers)
-				.mockResolvedValueOnce({ users: [], pagination, totalBalance: 200 })
+				.mockResolvedValueOnce({ users: [], pagination, vacationYear: mockYear, totalBalance: 200 })
 				.mockResolvedValueOnce(answer);
 
 			await admin.fetchUsers({ page: 2, limit: 10, role: 'employee' });
@@ -345,7 +348,12 @@ describe('admin store', () => {
 
 		it('stops at the first page when nobody matches', async () => {
 			const pagination = { page: 1, limit: 10, total: 0, totalPages: 0 };
-			vi.mocked(adminApi.listUsers).mockResolvedValue({ users: [], pagination, totalBalance: 0 });
+			vi.mocked(adminApi.listUsers).mockResolvedValue({
+				users: [],
+				pagination,
+				vacationYear: mockYear,
+				totalBalance: 0
+			});
 
 			await admin.fetchUsers({ page: 1, limit: 10, search: 'nobody' });
 
@@ -606,6 +614,7 @@ describe('admin store', () => {
 			vi.mocked(adminApi.listUsers).mockResolvedValueOnce({
 				...usersAnswer(mockUser(), withDaysLeft(5, { id: '2' })),
 				pagination: { page: 1, limit: 2, total: 3, totalPages: 2 },
+				vacationYear: mockYear,
 				totalBalance: 35
 			});
 			await admin.fetchUsers();
@@ -625,6 +634,38 @@ describe('admin store', () => {
 			expect(admin.users).toHaveLength(1);
 			expect(admin.pagination).toEqual({ page: 1, limit: 2, total: 2, totalPages: 1 });
 			expect(admin.totalBalance).toBe(15);
+		});
+
+		it('does not mix the balances of two vacation years', async () => {
+			vi.mocked(adminApi.listUsers).mockResolvedValueOnce(
+				usersAnswer(withDaysLeft(25), withDaysLeft(25, { id: '2' }))
+			);
+			await admin.fetchUsers();
+			// Corrected before the new year began, but the answer is late, and the refresh fails
+			const balance = mockBalance({ from: '2025-01-01', to: '2025-12-31', total: 12 });
+			vi.mocked(adminApi.setDaysLeft).mockResolvedValue({ ...mockUser(), balance });
+			vi.mocked(adminApi.listUsers).mockRejectedValue(new Error('offline'));
+
+			await admin.setDaysLeft('1', 12, { from: '2025-01-01', left: 20 });
+			await settle();
+
+			expect(admin.users.map((u) => u.balance.left)).toEqual([25, 25]);
+			expect(admin.totalBalance).toBe(50);
+			expect(admin.errors.users).toBe('offline');
+		});
+
+		it('reloads the vacation year when a user was meant for the one before', async () => {
+			vi.mocked(adminApi.listUsers).mockResolvedValue(usersAnswer(mockUser()));
+			await admin.fetchUsers();
+			expect(admin.vacationYear).toEqual(mockYear);
+			const nextYear = { from: '2027-01-01', to: '2027-12-31' };
+			vi.mocked(adminApi.listUsers).mockResolvedValue({ ...usersAnswer(), vacationYear: nextYear });
+			const changed = new ApiException('BALANCE_CHANGED', 'another year', 409);
+			vi.mocked(adminApi.createUser).mockRejectedValue(changed);
+
+			await expect(admin.createUser({} as CreateUserForm)).rejects.toBe(changed);
+
+			expect(admin.vacationYear).toEqual(nextYear);
 		});
 
 		it('shows a deduction that happened while the balance was being saved', async () => {

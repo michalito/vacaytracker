@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount } from 'svelte';
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { vacation } from '#lib/stores/vacation.svelte.js';
-	import { clock } from '#lib/stores/clock.svelte.js';
+	import { everyQuarterHour } from '#lib/stores/clock.svelte.js';
 	import { formatDateLong, formatDateMedium } from '#lib/utils/date.js';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
@@ -13,10 +13,10 @@
 
 	const balance = $derived(vacation.balances.at(0));
 
-	// The balance moves on with the day, which can change while the page is open
-	$effect(() => {
-		if (clock.today) untrack(() => vacation.fetchRequests());
+	onMount(() => {
+		vacation.fetchRequests();
 	});
+	everyQuarterHour(vacation.fetchRequests); // the balance moves on with the day
 </script>
 
 <svelte:head>

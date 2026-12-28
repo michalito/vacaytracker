@@ -1,7 +1,7 @@
 import { render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clock } from './clock.svelte.js';
+import { clock, everyQuarterHour } from './clock.svelte.js';
 import EffectHarness from './__tests__/EffectHarness.svelte';
 
 describe('clock', () => {
@@ -40,6 +40,32 @@ describe('clock', () => {
 		unmount();
 		await tick();
 
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	// Midnight on the server can be at any quarter of an hour here
+	it('calls back every quarter of an hour until the component is gone', async () => {
+		const callback = vi.fn();
+		const { unmount } = render(EffectHarness, {
+			props: { setup: () => everyQuarterHour(callback) }
+		});
+		const pass = async (minutes: number) => {
+			vi.advanceTimersByTime(minutes * 60 * 1000);
+			await tick();
+		};
+
+		await pass(1); // 23:59:30
+		expect(callback).not.toHaveBeenCalled();
+		await pass(1);
+		expect(callback).toHaveBeenCalledTimes(1);
+		await pass(14); // 00:14:30
+		expect(callback).toHaveBeenCalledTimes(1);
+		await pass(1);
+		expect(callback).toHaveBeenCalledTimes(2);
+
+		unmount();
+		await pass(60);
+		expect(callback).toHaveBeenCalledTimes(2);
 		expect(vi.getTimerCount()).toBe(0);
 	});
 });

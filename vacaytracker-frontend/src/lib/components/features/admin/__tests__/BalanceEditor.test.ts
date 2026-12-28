@@ -146,20 +146,23 @@ describe('BalanceEditor', () => {
 			const { user, input } = await startEdit();
 			expect(input).toHaveFocus();
 
-			await user.keyboard('12{Enter}');
+			await user.keyboard('12{Enter>5/}');
 
 			expect(admin.setDaysLeft).toHaveBeenCalledExactlyOnceWith('u1', 12, alice.balance);
 			await waitFor(() => expect(editButton()).toHaveFocus());
 		});
 
-		it.each(['{Enter}', '{Escape}'])('returns to the edit button after %s', async (key) => {
-			const { user } = await startEdit();
+		it.each(['{Enter}', '{Enter>5/}', '{Escape}'])(
+			'returns to the edit button after %s',
+			async (key) => {
+				const { user } = await startEdit();
 
-			await user.keyboard(key);
+				await user.keyboard(key);
 
-			expect(editButton()).toHaveFocus();
-			expect(admin.setDaysLeft).not.toHaveBeenCalled();
-		});
+				expect(editButton()).toHaveFocus();
+				expect(admin.setDaysLeft).not.toHaveBeenCalled();
+			}
+		);
 
 		it('stays where it is before an edit, and when the user has moved on', async () => {
 			render(BalanceEditor, { props: { user: { ...alice, id: 'u2', name: 'Bob Jones' } } });

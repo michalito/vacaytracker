@@ -8,7 +8,7 @@ vi.mock('#lib/api/admin.js', () => ({
 	adminApi: { listUsers: vi.fn(), getSettings: vi.fn() }
 }));
 
-import { mockBalance } from '#lib/__mocks__/balance.js';
+import { mockBalance, mockYear } from '#lib/__mocks__/balance.js';
 import { adminApi } from '#lib/api/admin.js';
 import { auth } from '#lib/stores/auth.svelte.js';
 import UsersPage from './+page.svelte';
@@ -49,6 +49,7 @@ describe('admin users page', () => {
 			return {
 				users,
 				pagination: { page: 1, limit: 10, total: users.length, totalPages: 1 },
+				vacationYear: mockYear,
 				totalBalance: 0
 			};
 		});

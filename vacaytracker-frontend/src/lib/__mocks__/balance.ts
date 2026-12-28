@@ -1,10 +1,11 @@
-import type { Balance } from '#lib/types/index.js';
+import type { Balance, VacationYear } from '#lib/types/index.js';
+
+export const mockYear: VacationYear = { from: '2026-01-01', to: '2026-12-31' };
 
 /** A balance as the API would compute it */
 export function mockBalance(days: Partial<Omit<Balance, 'left' | 'available'>> = {}): Balance {
 	const balance = {
-		from: '2026-01-01',
-		to: '2026-12-31',
+		...mockYear,
 		total: 25,
 		used: 0,
 		upcoming: 0,

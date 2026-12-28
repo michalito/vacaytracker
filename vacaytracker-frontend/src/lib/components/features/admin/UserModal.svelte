@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import type { ManagedUser, Role } from '#lib/types/index.js';
+	import type { ManagedUser, Role, VacationYear } from '#lib/types/index.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import {
@@ -10,6 +10,7 @@
 		MAX_DAYS
 	} from '#lib/utils/limits.js';
 	import { changesBetween } from '#lib/utils/changes.js';
+	import { formatDateMedium } from '#lib/utils/date.js';
 	import Modal from '#lib/components/ui/Modal.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -27,11 +28,19 @@
 		user?: ManagedUser | null;
 		/** What users without yearly days of their own get, once it is known. */
 		defaultVacationDays?: number;
+		/** The current one, once it is known */
+		vacationYear?: VacationYear | null;
 		/** Runs once the modal has fully closed, however it was closed. */
 		onClosed?: () => void;
 	}
 
-	let { open = $bindable(false), user = null, defaultVacationDays, onClosed }: Props = $props();
+	let {
+		open = $bindable(false),
+		user = null,
+		defaultVacationDays,
+		vacationYear = null,
+		onClosed
+	}: Props = $props();
 
 	let name = $state('');
 	let email = $state('');
@@ -43,6 +52,8 @@
 		yearly: null,
 		left: null
 	});
+	// The first day of the vacation year that was shown when the days left were entered
+	let daysLeftFrom: string | undefined;
 	let startDate = $state('');
 	let isSubmitting = $state(false);
 	let errors = $state<Record<string, string>>({});
@@ -110,6 +121,9 @@
 				next[field] = INVALID_DAYS_MESSAGE;
 			}
 		}
+		if (vacationYear && !next.left && days.left != null && daysLeftFrom !== vacationYear.from) {
+			next.left = `The vacation year has changed. Enter the days left until ${formatDateMedium(vacationYear.to)}`;
+		}
 		if (isUnreadable('input[type="date"]')) {
 			next.startDate = 'Enter a complete date or clear the field';
 		}
@@ -135,6 +149,7 @@
 					role,
 					yearlyDays: days.yearly ?? undefined,
 					daysLeft: days.left ?? undefined,
+					expectedFrom: days.left == null ? undefined : daysLeftFrom,
 					startDate: startDate || undefined
 				});
 				toast.success('User created');
@@ -157,6 +172,9 @@
 			id="user-days-{field}"
 			type="number"
 			bind:value={days[field]}
+			oninput={() => {
+				if (field === 'left') daysLeftFrom = vacationYear?.from;
+			}}
 			{placeholder}
 			min="0"
 			max={MAX_DAYS}
@@ -216,8 +234,12 @@
 					? 'Company default'
 					: `Company default (${defaultVacationDays})`
 			)}
-			{#if !isEditing}
-				{@render daysField('left', 'Days Left This Year', 'All of them')}
+			{#if !isEditing && vacationYear}
+				{@render daysField(
+					'left',
+					`Days Left until ${formatDateMedium(vacationYear.to)}`,
+					'All of them'
+				)}
 			{/if}
 			<Input type="date" label="Start Date" bind:value={startDate} error={errors.startDate} />
 		</div>

@@ -787,6 +787,7 @@ Authorization: Bearer <token>
     "total": 45,
     "totalPages": 3
   },
+  "vacationYear": { "from": "2024-01-01", "to": "2024-12-31" },
   "totalBalance": 812
 }
 ```
@@ -795,6 +796,7 @@ Authorization: Bearer <token>
 |-------|------|-------------|
 | `yearlyDays` | number | Days per vacation year, or `null` for the `defaultVacationDays` setting |
 | `balance` | object | The current vacation year, see [Balances](#balances) |
+| `vacationYear` | object | The current one, also if no user matches |
 
 `pagination.total` and `totalBalance` (the sum of `balance.left`) cover all matching users, not only this page. A `page` after the last one returns an empty list.
 
@@ -822,6 +824,7 @@ Content-Type: application/json
   "role": "employee",
   "yearlyDays": 30,
   "daysLeft": 12,
+  "expectedFrom": "2024-01-01",
   "startDate": "2024-01-15"
 }
 ```
@@ -836,6 +839,7 @@ Content-Type: application/json
 | `role` | string | Yes | `admin` or `employee` |
 | `yearlyDays` | number | No | Days per vacation year, whole number, 0-365. Default: the `defaultVacationDays` setting |
 | `daysLeft` | number | No | Days left in the current vacation year, whole number, 0-365, for somebody who starts in the middle of it. Default: all of the yearly days |
+| `expectedFrom` | string | With `daysLeft` | First day of the vacation year that `daysLeft` is for: `YYYY-MM-DD` |
 | `startDate` | string | No | YYYY-MM-DD |
 
 **Response (201 Created):**
@@ -857,6 +861,7 @@ Content-Type: application/json
 | Code | Status | Condition |
 |------|--------|-----------|
 | `ALREADY_EXISTS` | 409 | Email already registered |
+| `BALANCE_CHANGED` | 409 | `expectedFrom` is not the current vacation year (`details`: its `from`, and what would be `left`) |
 | `VALIDATION_ERROR` | 400 | Invalid field values |
 
 **Implementation File:** `internal/handler/admin.go`

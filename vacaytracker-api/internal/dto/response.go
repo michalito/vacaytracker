@@ -74,8 +74,21 @@ func ToManagedUserResponse(user *domain.UserBalance) *ManagedUserResponse {
 type UserListResponse struct {
 	Users      []*ManagedUserResponse `json:"users"`
 	Pagination *PaginationInfo        `json:"pagination"`
+	// VacationYear is the one that the balances are of
+	VacationYear VacationYearResponse `json:"vacationYear"`
 	// TotalBalance is the number of days left, over all pages like Pagination.Total
 	TotalBalance int `json:"totalBalance"`
+}
+
+// VacationYearResponse has the first and the last day of a vacation year
+type VacationYearResponse struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// ToVacationYearResponse converts a domain VacationYear to VacationYearResponse
+func ToVacationYearResponse(year domain.VacationYear) VacationYearResponse {
+	return VacationYearResponse{From: year.First.Format(time.DateOnly), To: year.Last.Format(time.DateOnly)}
 }
 
 // PaginationInfo represents pagination metadata
@@ -92,21 +105,20 @@ type PaginationInfo struct {
 
 // BalanceResponse represents what a user has of a vacation year, in days
 type BalanceResponse struct {
-	From      string `json:"from"` // The first and the last day of the vacation year
-	To        string `json:"to"`
-	Total     int    `json:"total"`
-	Used      int    `json:"used"`
-	Upcoming  int    `json:"upcoming"`
-	Pending   int    `json:"pending"`
-	Left      int    `json:"left"`
-	Available int    `json:"available"`
+	VacationYearResponse
+	Total     int `json:"total"`
+	Used      int `json:"used"`
+	Upcoming  int `json:"upcoming"`
+	Pending   int `json:"pending"`
+	Left      int `json:"left"`
+	Available int `json:"available"`
 }
 
 // ToBalanceResponse converts a domain Balance to BalanceResponse
 func ToBalanceResponse(balance domain.Balance) *BalanceResponse {
 	return &BalanceResponse{
-		From:      balance.Year.First.Format(time.DateOnly),
-		To:        balance.Year.Last.Format(time.DateOnly),
+		VacationYearResponse: ToVacationYearResponse(balance.Year),
+
 		Total:     balance.Total,
 		Used:      balance.Used,
 		Upcoming:  balance.Upcoming,

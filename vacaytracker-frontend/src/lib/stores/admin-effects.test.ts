@@ -1,3 +1,4 @@
+import { mockYear } from '#lib/__mocks__/balance.js';
 import { render } from '@testing-library/svelte';
 import { describe, it, expect, vi } from 'vitest';
 
@@ -15,6 +16,7 @@ describe('admin store commands inside an $effect', () => {
 		vi.mocked(adminApi.listUsers).mockResolvedValue({
 			users: [],
 			pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+			vacationYear: mockYear,
 			totalBalance: 0
 		});
 		// Settings failing to load keeps the settings cache cold, as on a flaky network

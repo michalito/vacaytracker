@@ -12,7 +12,7 @@ vi.mock('#lib/api/calendar.js', () => ({ calendarApi: { getMonth: vi.fn() } }));
 vi.mock('#lib/api/settings.js', () => ({ settingsApi: { getPublic: vi.fn() } }));
 vi.mock('#lib/api/vacation.js', () => ({ vacationApi: { list: vi.fn() } }));
 
-import { mockBalance } from '#lib/__mocks__/balance.js';
+import { mockBalance, mockYear } from '#lib/__mocks__/balance.js';
 import { adminApi } from '#lib/api/admin.js';
 import { authApi } from '#lib/api/auth.js';
 import { calendarApi } from '#lib/api/calendar.js';
@@ -78,6 +78,7 @@ describe('dashboard page left open overnight', () => {
 		vi.mocked(adminApi.listUsers).mockResolvedValue({
 			users: [{ ...captain, yearlyDays: null, balance: mockBalance() }],
 			pagination: { page: 1, limit: 1, total: 2, totalPages: 2 },
+			vacationYear: mockYear,
 			totalBalance: 0
 		});
 		await auth.login(captain.email, 'password');

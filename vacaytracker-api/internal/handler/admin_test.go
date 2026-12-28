@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -176,6 +177,8 @@ func TestAdminListUsers_Success(t *testing.T) {
 	assert.Equal(t, 2, resp.Pagination.Total)
 	assert.Equal(t, 1, resp.Pagination.TotalPages)
 	assert.Equal(t, 14+25, resp.TotalBalance)
+	thisYear := strconv.Itoa(time.Now().Year())
+	assert.Equal(t, dto.VacationYearResponse{From: thisYear + "-01-01", To: thisYear + "-12-31"}, resp.VacationYear)
 	assert.Equal(t, "u1", resp.Users[0].ID)
 	assert.Equal(t, 20, *resp.Users[0].YearlyDays)
 	year := time.Now().Format("2006")
@@ -308,6 +311,21 @@ func TestAdminUsers_RefuseEmailsThatBrowsersRefuse(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, w.Code, method+body)
 			assert.Contains(t, w.Body.String(), "Email", method+body)
 		}
+	}
+}
+
+func TestAdminCreateUser_DaysLeftNeedTheVacationYear(t *testing.T) {
+	for _, daysLeft := range []string{"0", "12"} {
+		deps := setupAdminTest(t)
+		body := `{"email":"new@test.com","password":"securePass1","name":"New User","role":"employee","daysLeft":` + daysLeft + `}`
+		req := httptest.NewRequest(http.MethodPost, "/api/admin/users", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+
+		deps.router.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), "ExpectedFrom")
 	}
 }
 
@@ -1133,7 +1151,8 @@ func TestAdminCreateUser_WithCustomBalance(t *testing.T) {
 		return nil
 	}
 
-	body := `{"email":"custom@test.com","password":"securePass1","name":"Custom Balance","role":"employee","yearlyDays":30,"daysLeft":15}`
+	body := fmt.Sprintf(`{"email":"custom@test.com","password":"securePass1","name":"Custom Balance","role":"employee",
+		"yearlyDays":30,"daysLeft":15,"expectedFrom":"%d-01-01"}`, time.Now().Year())
 	req := httptest.NewRequest(http.MethodPost, "/api/admin/users", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -1213,7 +1232,7 @@ func TestAdminDayLimits(t *testing.T) {
 		okStatus                 int
 	}{
 		{"yearly days of a new user", http.MethodPost, "/api/admin/users", newUser + `"yearlyDays":%s}`, http.StatusCreated},
-		{"days left of a new user", http.MethodPost, "/api/admin/users", newUser + `"daysLeft":%s}`, http.StatusCreated},
+		{"days left of a new user", http.MethodPost, "/api/admin/users", newUser + fmt.Sprintf(`"expectedFrom":"%d-01-01",`, time.Now().Year()) + `"daysLeft":%s}`, http.StatusCreated},
 		{"yearly days", http.MethodPut, "/api/admin/users/user-42", `{"yearlyDays":%s}`, http.StatusOK},
 		{"days left", http.MethodPut, "/api/admin/users/user-42/balance", correctionOf(20, "%s"), http.StatusOK},
 	}

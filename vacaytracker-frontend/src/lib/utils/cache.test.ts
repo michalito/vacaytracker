@@ -11,22 +11,15 @@ describe('isFresh', () => {
 	});
 
 	it.each([
-		['at once', [30, 12, 0, 0], true],
-		['after 4:59 minutes', [30, 12, 4, 59], true],
-		['after 5 minutes', [30, 12, 5, 0], false]
-	] as const)('is %s: %j -> %s', (_, [day, hours, minutes, seconds], fresh) => {
-		const requestedAt = new Date(2026, 5, 30, 12).getTime();
-		vi.setSystemTime(new Date(2026, 5, day, hours, minutes, seconds));
+		['at once', '12:00:00', '12:00:00', true],
+		['after less than 5 minutes', '12:00:00', '12:04:59', true],
+		['after 5 minutes', '12:00:00', '12:05:00', false],
+		['before a day can begin', '18:28:00', '18:29:59', true],
+		['when a day begins in India', '18:28:00', '18:30:00', false],
+		['when a day begins in New Zealand', '11:14:59', '11:15:00', false]
+	])('%s (%s -> %s UTC): %s', (_, requested, now, fresh) => {
+		vi.setSystemTime(`2026-06-30T${now}Z`);
 
-		expect(isFresh(requestedAt)).toBe(fresh);
-	});
-
-	it('is over when a new day starts', () => {
-		const requestedAt = new Date(2026, 5, 30, 23, 59).getTime();
-
-		vi.setSystemTime(new Date(2026, 5, 30, 23, 59, 59));
-		expect(isFresh(requestedAt)).toBe(true);
-		vi.setSystemTime(new Date(2026, 6, 1));
-		expect(isFresh(requestedAt)).toBe(false);
+		expect(isFresh(Date.parse(`2026-06-30T${requested}Z`))).toBe(fresh);
 	});
 });

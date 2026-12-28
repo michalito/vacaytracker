@@ -56,6 +56,21 @@ describe('PendingRequests', () => {
 		await admin.fetchPendingRequests({ force: true });
 	});
 
+	// Vacation can be requested until the end of the next vacation year
+	it('says in which year a vacation is, also in the dialogs', async () => {
+		const user = userEvent.setup();
+		const { container } = render(PendingRequests);
+		expect(container).toHaveTextContent('2 Nov 2026 - 3 Nov 2026');
+
+		for (const name of ['Approve', 'Reject']) {
+			await user.click(screen.getAllByRole('button', { name })[0]);
+			const dialog = await screen.findByRole('dialog', { name: `${name} Request` });
+			expect(dialog).toHaveTextContent('2 Nov 2026 – 3 Nov 2026');
+			await user.click(screen.getByRole('button', { name: 'Cancel' }));
+			await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+		}
+	});
+
 	it("does not carry one rejection reason into the next employee's rejection", async () => {
 		acceptReview(alice, 'rejected');
 		const user = userEvent.setup();

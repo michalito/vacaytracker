@@ -25,7 +25,9 @@ type UserService struct {
 
 // UserPage is one page of the users that match a query, with figures over all of them
 type UserPage struct {
-	Users []*domain.UserBalance
+	// VacationYear is the one that the balances are of
+	VacationYear domain.VacationYear
+	Users        []*domain.UserBalance
 	// Total is the number of matching users on all pages
 	Total int
 	// TotalBalance is the number of days left of the matching users on all pages
@@ -112,19 +114,21 @@ func (s *UserService) List(ctx context.Context, role *domain.Role, search string
 		limit = 20
 	}
 
+	result := &UserPage{}
 	users, err := withinTx(ctx, s.transactor, func(tx repository.Repositories) ([]*domain.UserBalance, error) {
 		today := calendarDate(s.now())
 		settings, err := tx.Settings.Get(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return tx.Balances.List(ctx, role, search, settings.VacationYear(today), today)
+		result.VacationYear = settings.VacationYear(today)
+		return tx.Balances.List(ctx, role, search, result.VacationYear, today)
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	result := &UserPage{Total: len(users)}
+	result.Total = len(users)
 	for _, user := range users {
 		result.TotalBalance += user.Balance.Left()
 	}
@@ -177,7 +181,7 @@ func createUser(ctx context.Context, tx repository.Repositories, req dto.CreateU
 	if err != nil || req.DaysLeft == nil {
 		return created, err
 	}
-	return correctBalance(ctx, tx, created, *req.DaysLeft, today)
+	return correctBalance(ctx, tx, created, *req.DaysLeft, req.ExpectedFrom, today)
 }
 
 func updateUser(ctx context.Context, tx repository.Repositories, id string, req dto.UpdateUserRequest, currentUserID string, today time.Time) (*domain.UserBalance, error) {
@@ -237,30 +241,33 @@ func updateUser(ctx context.Context, tx repository.Repositories, id string, req 
 	return currentBalance(ctx, tx, id, today)
 }
 
-// replacePassword returns the user as of now. Hashing takes long enough for other changes to come
-// first, and the new password must go to the user's current email address.
-// setDaysLeft refuses to replace another balance than the one the admin has seen: the new number
-// would take back what was approved in the meantime, or count in the vacation year that has just
-// begun.
+// setDaysLeft refuses to replace another number than the one the admin has seen: it would take back
+// what was approved in the meantime
 func setDaysLeft(ctx context.Context, tx repository.Repositories, id string, req dto.SetDaysLeftRequest, today time.Time) (*domain.UserBalance, error) {
 	user, err := currentBalance(ctx, tx, id, today)
 	if err != nil {
 		return nil, err
 	}
-	if user.Balance.Year.First.Format(time.DateOnly) != req.ExpectedFrom || user.Balance.Left() != *req.ExpectedDaysLeft {
+	if user.Balance.Left() != *req.ExpectedDaysLeft {
 		return nil, dto.ErrBalanceChangedError(user.Balance)
 	}
-	return correctBalance(ctx, tx, user, *req.DaysLeft, today)
+	return correctBalance(ctx, tx, user, *req.DaysLeft, req.ExpectedFrom, today)
 }
 
-// correctBalance stores the difference to the number of days that will be left
-func correctBalance(ctx context.Context, tx repository.Repositories, user *domain.UserBalance, daysLeft int, today time.Time) (*domain.UserBalance, error) {
+// correctBalance stores the difference to the number of days that will be left. It refuses a number
+// that was meant for another vacation year than the current one.
+func correctBalance(ctx context.Context, tx repository.Repositories, user *domain.UserBalance, daysLeft int, expectedFrom string, today time.Time) (*domain.UserBalance, error) {
+	if user.Balance.Year.First.Format(time.DateOnly) != expectedFrom {
+		return nil, dto.ErrBalanceChangedError(user.Balance)
+	}
 	if err := tx.Balances.Correct(ctx, user.ID, today, daysLeft-user.Balance.Left()); err != nil {
 		return nil, err
 	}
 	return currentBalance(ctx, tx, user.ID, today)
 }
 
+// replacePassword returns the user as of now. Hashing takes long enough for other changes to come
+// first, and the new password must go to the user's current email address.
 func replacePassword(ctx context.Context, tx repository.Repositories, id, expectedHash, newHash string) (*domain.User, error) {
 	user, err := requireUser(ctx, tx.Users, id)
 	if err != nil {

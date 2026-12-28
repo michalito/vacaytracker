@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { admin } from '#lib/stores/admin.svelte.js';
-	import { onNewDay } from '#lib/stores/clock.svelte.js';
+	import { everyQuarterHour } from '#lib/stores/clock.svelte.js';
 	import { formatDateMedium } from '#lib/utils/date.js';
 	import Card from '#lib/components/ui/Card.svelte';
 	import BalanceEditor from '#lib/components/features/admin/BalanceEditor.svelte';
@@ -12,7 +12,7 @@
 		admin.fetchUsers({ limit: 20 });
 	});
 
-	onNewDay(admin.refreshUsers); // a new vacation year may have begun
+	everyQuarterHour(admin.refreshUsers); // a new vacation year may have begun
 
 	function handlePageChange(page: number) {
 		admin.fetchUsers({ page, limit: 20 });
@@ -20,7 +20,6 @@
 
 	// Everyone is listed here, at least the admin who is looking. No users: no figures yet.
 	const hasFigures = $derived(admin.users.length > 0);
-	const vacationYear = $derived(admin.users[0]?.balance);
 </script>
 
 <svelte:head>
@@ -31,8 +30,10 @@
 	<div>
 		<h1 class="text-2xl font-bold text-ocean-800">Vacation Balances</h1>
 		<p class="text-ocean-600">
-			{#if vacationYear}
-				Vacation year {formatDateMedium(vacationYear.from)} – {formatDateMedium(vacationYear.to)}
+			{#if admin.vacationYear}
+				Vacation year {formatDateMedium(admin.vacationYear.from)} – {formatDateMedium(
+					admin.vacationYear.to
+				)}
 			{:else}
 				Manage vacation days for your team
 			{/if}

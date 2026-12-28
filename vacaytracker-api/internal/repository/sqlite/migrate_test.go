@@ -120,7 +120,7 @@ func TestMigrateToVacationYears_FindsTheDaysOfARequest(t *testing.T) {
 	}{
 		"same policy":                    {`{"excludeWeekends":true,"excludedDays":[0,6]}`, 2, []string{"2027-06-18", "2027-06-21"}},
 		"weekends counted then":          {`{"excludeWeekends":true,"excludedDays":[0,6]}`, 4, []string{"2027-06-18", "2027-06-19", "2027-06-20", "2027-06-21"}},
-		"weekends count now":             {`{"excludeWeekends":false,"excludedDays":[0,6]}`, 2, []string{"2027-06-18", "2027-06-19"}},
+		"weekends count now":             {`{"excludeWeekends":false,"excludedDays":[0,6]}`, 2, []string{"2027-06-18", "2027-06-21"}},
 		"Friday was the weekend instead": {`{"excludeWeekends":true,"excludedDays":[0,6]}`, 3, []string{"2027-06-18", "2027-06-19", "2027-06-21"}},
 	} {
 		t.Run(name, func(t *testing.T) {

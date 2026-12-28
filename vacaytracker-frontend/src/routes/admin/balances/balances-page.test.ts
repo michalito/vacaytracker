@@ -26,6 +26,7 @@ function serve(user: ManagedUser, totalBalance: number) {
 	vi.mocked(adminApi.listUsers).mockResolvedValue({
 		users: [user],
 		pagination: { page: 1, limit: 20, total: 41, totalPages: 3 },
+		vacationYear: { from: user.balance.from, to: user.balance.to },
 		totalBalance
 	});
 }

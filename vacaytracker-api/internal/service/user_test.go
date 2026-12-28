@@ -204,7 +204,7 @@ func TestUserCreate_Balance(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			user, err := f.Create(ctx, dto.CreateUserRequest{
 				Email: name + "@test.com", Password: "securepassword", Name: "New User", Role: "employee",
-				YearlyDays: tt.yearlyDays, DaysLeft: tt.daysLeft,
+				YearlyDays: tt.yearlyDays, DaysLeft: tt.daysLeft, ExpectedFrom: "2027-01-01",
 			})
 
 			require.NoError(t, err)
@@ -215,6 +215,24 @@ func TestUserCreate_Balance(t *testing.T) {
 			assert.Equal(t, tt.nextYear, nextYear.Balance.Total)
 		})
 	}
+}
+
+// The admin filled in the form before midnight
+func TestUserCreate_VacationYearHasEnded(t *testing.T) {
+	f := newUserFixture(t)
+	f.now = func() time.Time { return time.Date(2028, time.January, 1, 0, 0, 0, 0, time.UTC) }
+
+	_, err := f.Create(context.Background(), dto.CreateUserRequest{
+		Email: "new@test.com", Password: "securepassword", Name: "New User", Role: "employee",
+		DaysLeft: new(1), ExpectedFrom: "2027-01-01",
+	})
+
+	assertAppError(t, err, dto.ErrBalanceChanged)
+	assert.ErrorContains(t, err, "from 1 January 2028 to 31 December 2028")
+	page, err := f.List(context.Background(), nil, "new@test.com", 1, 20)
+	require.NoError(t, err)
+	assert.Empty(t, page.Users, "or the admin could not try again")
+	assert.Equal(t, yearOf(2028), page.VacationYear)
 }
 
 func TestUserCreate_DuplicateEmail(t *testing.T) {
@@ -524,7 +542,8 @@ func TestUserCreate_SavesNothingWhenTheLastWriteFails(t *testing.T) {
 	testutil.FailWrites(t, f.db, "INSERT ON balance_corrections")
 
 	_, err := f.Create(context.Background(), dto.CreateUserRequest{
-		Email: "new@test.com", Password: "securepassword", Name: "New", Role: "employee", DaysLeft: new(5),
+		Email: "new@test.com", Password: "securepassword", Name: "New", Role: "employee",
+		DaysLeft: new(5), ExpectedFrom: "2027-01-01",
 	})
 
 	require.ErrorContains(t, err, testutil.WriteFailure)

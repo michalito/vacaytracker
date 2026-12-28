@@ -22,6 +22,14 @@ export function formatDateISO(date: Date): string {
 	return `${year}-${month}-${day}`;
 }
 
+/**
+ * Numbers the quarters of an hour. A day begins with one of them in every time zone, also where the
+ * server is.
+ */
+export function quarterHour(time: number): number {
+	return Math.floor(time / (15 * 60 * 1000));
+}
+
 // Format "December 2025"
 export function formatMonthYear(date: Date, locale = 'en-US'): string {
 	return date.toLocaleDateString(locale, { month: 'long', year: 'numeric' });

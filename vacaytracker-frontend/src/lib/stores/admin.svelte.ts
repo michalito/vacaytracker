@@ -8,7 +8,8 @@ import type {
 	PaginationInfo,
 	SeenBalance,
 	Settings,
-	VacationRequest
+	VacationRequest,
+	VacationYear
 } from '#lib/types/index.js';
 import { isFresh } from '#lib/utils/cache.js';
 import { createSequence } from '#lib/utils/sequence.js';
@@ -30,6 +31,8 @@ function createAdminStore() {
 	let settings = $state<Settings | null>(null);
 	let pagination = $state<PaginationInfo>(NO_PAGES);
 	let totalBalance = $state(0);
+	// Of the balances. The same for every query, so it stays while another list is loaded.
+	let vacationYear = $state<VacationYear | null>(null);
 	let isLoading = $state(false);
 	// Why the last fetch of each kind failed; null if it did not
 	const errors = $state<Record<Loadable, string | null>>({
@@ -104,6 +107,7 @@ function createAdminStore() {
 			users = response.users;
 			pagination = response.pagination;
 			totalBalance = response.totalBalance;
+			vacationYear = response.vacationYear;
 			usersKey = key;
 			cachedAt.users = requestedAt;
 		} catch (e) {
@@ -205,6 +209,8 @@ function createAdminStore() {
 	function replaceUser(id: string, user: ManagedUser | null): void {
 		const previous = users.find((u) => u.id === id);
 		if (!previous) return;
+		// A new vacation year has begun. Only the refresh can bring the others' new balances.
+		if (user && user.balance.from !== previous.balance.from) return;
 		users = user ? users.map((u) => (u.id === id ? user : u)) : users.filter((u) => u.id !== id);
 		totalBalance += (user?.balance.left ?? 0) - previous.balance.left;
 		if (!user) {
@@ -228,9 +234,15 @@ function createAdminStore() {
 	}
 
 	async function createUser(data: Parameters<typeof adminApi.createUser>[0]) {
-		const user = await adminApi.createUser(data);
-		refreshUsers();
-		return user;
+		try {
+			const user = await adminApi.createUser(data);
+			refreshUsers();
+			return user;
+		} catch (e) {
+			// Another admin was faster, or a new vacation year has begun
+			if (isStateConflict(e)) await refreshUsers();
+			throw e;
+		}
 	}
 
 	function updateUser(id: string, data: Parameters<typeof adminApi.updateUser>[1]) {
@@ -313,6 +325,9 @@ function createAdminStore() {
 		},
 		get totalBalance() {
 			return totalBalance;
+		},
+		get vacationYear() {
+			return vacationYear;
 		},
 		get isLoading() {
 			return isLoading;

@@ -141,6 +141,9 @@
 				variant="ghost"
 				size="sm"
 				onclick={startEdit}
+				onkeydown={(e) => {
+					if (e.repeat) e.preventDefault(); // the Enter key that has just saved is still held
+				}}
 				aria-label={`Edit balance for ${user.name}`}
 				title={`Edit balance for ${user.name}`}
 			>

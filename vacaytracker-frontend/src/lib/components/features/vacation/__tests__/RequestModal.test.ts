@@ -234,6 +234,24 @@ describe('RequestModal', () => {
 			expect(day('2026-06-11')).toHaveAttribute('data-disabled');
 		});
 
+		it('does not take a day that has ended since the form was opened', async () => {
+			vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+			vi.setSystemTime(new Date(2026, 5, 1, 23, 58));
+			const user = userEvent.setup();
+			render(RequestModal, { props: { open: true } });
+			await pickRange('2026-06-01', '2026-06-02');
+
+			vi.advanceTimersByTime(5 * 60 * 1000);
+			await user.click(screen.getByRole('button', { name: 'Submit Request' }));
+
+			expect(await screen.findByRole('alert')).toHaveTextContent('cannot be in the past');
+			expect(vacation.createRequest).not.toHaveBeenCalled();
+			await user.click(screen.getByRole('button', { name: 'Open calendar' }));
+			const day = (date: string) => document.querySelector(`.calendar-day[data-value="${date}"]`);
+			await waitFor(() => expect(day('2026-06-02')).not.toHaveAttribute('data-disabled'));
+			expect(day('2026-06-01')).toHaveAttribute('data-disabled');
+		});
+
 		it('leaves the check to the server if the balances could not be loaded', async () => {
 			serve();
 			vi.mocked(vacation.createRequest).mockResolvedValue({ status: 'pending' } as VacationRequest);

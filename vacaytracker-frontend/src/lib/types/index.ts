@@ -37,6 +37,9 @@ export interface Balance {
 	available: number;
 }
 
+/** The first and the last day */
+export type VacationYear = Pick<Balance, 'from' | 'to'>;
+
 /** The balance that a correction is based on: its vacation year and what was left */
 export type SeenBalance = Pick<Balance, 'from' | 'left'>;
 
@@ -145,6 +148,8 @@ export interface TeamVacationResponse {
 export interface UserListResponse {
 	users: ManagedUser[];
 	pagination: PaginationInfo;
+	/** What the balances are of */
+	vacationYear: VacationYear;
 	/** Days left of all matching users, not only of this page. */
 	totalBalance: number;
 }
@@ -165,6 +170,8 @@ export interface CreateUserForm {
 	yearlyDays?: number;
 	/** Days left in the current vacation year, if it is not all of them */
 	daysLeft?: number;
+	/** The first day of the vacation year that `daysLeft` is for. Refused if it is over. */
+	expectedFrom?: string;
 	startDate?: string;
 }
 

@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent, type UserEvent } from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { mockBalance } from '#lib/__mocks__/balance.js';
+import { mockBalance, mockYear } from '#lib/__mocks__/balance.js';
 import type { ManagedUser } from '#lib/types/index.js';
 
 vi.mock('#lib/stores/admin.svelte.js', () => ({
@@ -34,7 +34,7 @@ function yearlyInput() {
 }
 
 function leftInput() {
-	return screen.findByLabelText<HTMLInputElement>('Days Left This Year');
+	return screen.findByLabelText<HTMLInputElement>('Days Left until 31 Dec 2026');
 }
 
 describe('UserModal', () => {
@@ -82,7 +82,7 @@ describe('UserModal', () => {
 		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
 		await rerender({ open: false });
-		await rerender({ user: null, open: true });
+		await rerender({ user: null, vacationYear: mockYear, open: true });
 
 		expect(await screen.findByRole('dialog', { name: 'Create User' })).toBeInTheDocument();
 		expect((await nameInput()).value).toBe('');
@@ -106,13 +106,16 @@ describe('UserModal', () => {
 
 	describe('creating a user', () => {
 		async function fillIn(user: UserEvent, yearlyDays: string, daysLeft: string) {
-			render(UserModal, { props: { open: true, user: null } });
+			const modal = render(UserModalHarness, {
+				props: { open: true, user: null, vacationYear: mockYear }
+			});
 			await user.type(await nameInput(), 'Bob');
 			await user.type(screen.getByLabelText(/Email/), 'bob@example.com');
 			await user.type(screen.getByLabelText(/^Password/), 'password123');
 			if (yearlyDays) await user.type(await yearlyInput(), yearlyDays);
 			if (daysLeft) await user.type(await leftInput(), daysLeft);
 			await user.click(screen.getByRole('button', { name: 'Create User' }));
+			return modal;
 		}
 
 		it.each([
@@ -130,8 +133,38 @@ describe('UserModal', () => {
 				role: 'employee',
 				yearlyDays,
 				daysLeft,
+				expectedFrom: left ? '2026-01-01' : undefined,
 				startDate: undefined
 			});
+		});
+
+		it('asks again how many days are left when a new vacation year has begun', async () => {
+			const user = userEvent.setup();
+			vi.mocked(admin.createUser).mockRejectedValueOnce(new Error('another year'));
+			const { rerender } = await fillIn(user, '', '1');
+			const submit = () => user.click(screen.getByRole('button', { name: 'Create User' }));
+
+			await rerender({ vacationYear: { from: '2027-01-01', to: '2027-12-31' } });
+			await submit();
+
+			const input = await screen.findByLabelText('Days Left until 31 Dec 2027');
+			expect(input).toHaveAccessibleDescription(
+				'The vacation year has changed. Enter the days left until 31 Dec 2027'
+			);
+			expect(admin.createUser).toHaveBeenCalledOnce();
+
+			await user.type(input, '{Backspace}1'); // the same number, but on purpose
+			await submit();
+			expect(admin.createUser).toHaveBeenLastCalledWith(
+				expect.objectContaining({ daysLeft: 1, expectedFrom: '2027-01-01' })
+			);
+		});
+
+		it('does not ask for the days left while the vacation year is not known', async () => {
+			render(UserModal, { props: { open: true, user: null } });
+
+			expect(await yearlyInput()).toBeInTheDocument();
+			expect(screen.queryByLabelText(/Days Left/)).not.toBeInTheDocument();
 		});
 
 		it.each([

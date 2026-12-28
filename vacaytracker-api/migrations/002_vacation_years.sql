@@ -13,8 +13,9 @@ CREATE TABLE vacation_days (
     FOREIGN KEY (request_id) REFERENCES vacation_requests(id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
--- Existing requests keep their number of days: the days that count under the current policy come
--- first, others only if the policy was a different one when the request was made
+-- Existing requests keep their number of days. Which days they are is only known if the policy has not
+-- changed since: the days that count under the current one come first. If it has changed, the weekend
+-- comes last.
 WITH RECURSIVE dates (request_id, total_days, day, end_date) AS (
     SELECT id, total_days, start_date, end_date FROM vacation_requests
     UNION ALL
@@ -28,7 +29,9 @@ excluded (weekday) AS (
 ranked AS (
     SELECT request_id, total_days, day, row_number() OVER (
         PARTITION BY request_id
-        ORDER BY CAST(strftime('%w', day) AS INTEGER) IN (SELECT weekday FROM excluded), day
+        ORDER BY CAST(strftime('%w', day) AS INTEGER) IN (SELECT weekday FROM excluded),
+                 strftime('%w', day) IN ('0', '6'),
+                 day
     ) AS position
     FROM dates
 )

@@ -38,9 +38,10 @@ type CreateUserRequest struct {
 	// Without YearlyDays the user gets the company's default every vacation year
 	YearlyDays *int `json:"yearlyDays" binding:"omitempty,min=0,max=365"`
 	// DaysLeft is what is left of the current vacation year, for somebody who does not get all of the
-	// yearly days in it
-	DaysLeft  *int   `json:"daysLeft" binding:"omitempty,min=0,max=365"`
-	StartDate string `json:"startDate,omitempty" binding:"omitempty,datetime=2006-01-02"`
+	// yearly days in it. ExpectedFrom is the first day of the vacation year that is meant.
+	DaysLeft     *int   `json:"daysLeft" binding:"omitempty,min=0,max=365"`
+	ExpectedFrom string `json:"expectedFrom" binding:"required_with=DaysLeft,omitempty,datetime=2006-01-02"`
+	StartDate    string `json:"startDate,omitempty" binding:"omitempty,datetime=2006-01-02"`
 }
 
 // UpdateUserRequest represents the user update request body

@@ -98,6 +98,7 @@ func (h *AdminHandler) ListUsers(c *gin.Context) {
 			Total:      result.Total,
 			TotalPages: totalPages,
 		},
+		VacationYear: dto.ToVacationYearResponse(result.VacationYear),
 		TotalBalance: result.TotalBalance,
 	})
 }

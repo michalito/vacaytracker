@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mockBalance } from '#lib/__mocks__/balance.js';
+import { mockBalance, mockYear } from '#lib/__mocks__/balance.js';
 import type {
 	ManagedUser,
 	OwnVacationListResponse,
@@ -287,6 +287,7 @@ describe('vacation store', () => {
 					{ ...captain, yearlyDays: null, balance: mockBalance({ total: left }) } as ManagedUser
 				],
 				pagination: { page: 1, limit: 20, total: 1, totalPages: 1 },
+				vacationYear: mockYear,
 				totalBalance: left
 			});
 			const before = Promise.withResolvers<ReturnType<typeof list>>();
@@ -393,6 +394,7 @@ describe('vacation store', () => {
 				vi.mocked(adminApi.listUsers).mockResolvedValue({
 					users: [],
 					pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
+					vacationYear: mockYear,
 					totalBalance: 0
 				});
 				await admin.fetchUsers({ limit: 20 });
