@@ -420,7 +420,7 @@ Authorization: Bearer <token>
 | Field | Type | Description |
 |-------|------|-------------|
 | `defaultVacationDays` | number | Balance given to new employees |
-| `vacationResetMonth` | number | Month (1-12) when balances reset |
+| `vacationResetMonth` | number | Month (1-12) in which an admin wants to reset the balances. Only a note: nothing happens by itself |
 | `weekendPolicy.excludeWeekends` | boolean | Whether `excludedDays` are skipped when counting days |
 | `weekendPolicy.excludedDays` | number[] | Weekdays not counted (0 = Sunday … 6 = Saturday) |
 
@@ -1202,7 +1202,7 @@ Content-Type: application/json
 | `newsletter.frequency` | string | `weekly` or `monthly` |
 | `newsletter.dayOfMonth` | number | Day to send (1-28) |
 | `defaultVacationDays` | number | Default balance for new users |
-| `vacationResetMonth` | number | Month to reset balances (1-12) |
+| `vacationResetMonth` | number | Month (1-12) in which an admin wants to reset the balances. Only a note: nothing happens by itself |
 
 **Response (200 OK):**
 ```json

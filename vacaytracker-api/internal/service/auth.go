@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/gin-gonic/gin/binding"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
@@ -244,7 +245,11 @@ func (s *AuthService) CreateInitialAdmin(ctx context.Context, email, password, n
 		return nil
 	}
 
-	// Hash password
+	// Once this admin exists, other values have no effect. So this is the time to refuse those that
+	// a login refuses.
+	if err := binding.Validator.ValidateStruct(dto.LoginRequest{Email: email, Password: password}); err != nil {
+		return fmt.Errorf("nobody could sign in with this email address and password: %w", err)
+	}
 	hash, err := s.HashPassword(password)
 	if err != nil {
 		return fmt.Errorf("failed to hash admin password: %w", err)

@@ -850,10 +850,21 @@ func TestCreateInitialAdmin(t *testing.T) {
 		assert.False(t, exists)
 	})
 
-	t.Run("reports an unusable password", func(t *testing.T) {
+	t.Run("refuses an admin who could not sign in, until the settings are corrected", func(t *testing.T) {
 		_, svc := setup(t)
-		err := svc.CreateInitialAdmin(ctx, "admin@example.com", "short", "Captain Admin")
-		assertAppError(t, err, dto.ErrValidation)
+		for _, tt := range []struct{ email, password string }{
+			{"admin@example", "adminPassword123"},
+			{"admin", "adminPassword123"},
+			{"admin@example.com", "short"},
+			{"admin@example.com", strings.Repeat("a", 73)},
+			{"admin@example.com", strings.Repeat("ä", 40)}, // 80 bytes
+		} {
+			assert.Error(t, svc.CreateInitialAdmin(ctx, tt.email, tt.password, "Captain Admin"), tt)
+		}
+
+		require.NoError(t, start(svc))
+		_, _, err := svc.Login(ctx, "admin@example.com", "adminPassword123")
+		assert.NoError(t, err)
 	})
 
 	t.Run("passes database errors on", func(t *testing.T) {
