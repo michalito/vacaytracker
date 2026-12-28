@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '#lib/types/index.js';
@@ -95,6 +95,7 @@ describe('admin settings page', () => {
 		expect(error).toHaveBeenCalledWith('Failed to reset balances', 'The default has changed');
 		expect(screen.getByRole('alertdialog')).toHaveTextContent('30 days');
 		await user.click(screen.getByRole('button', { name: 'Cancel' }));
+		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
 		expect(daysInput()).toHaveValue(28);
 
 		// Only the days that every month has can be chosen. Without a layout, Bits does not show them.
