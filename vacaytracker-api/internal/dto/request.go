@@ -90,7 +90,7 @@ type UpdateSettingsRequest struct {
 // WeekendPolicyRequest represents weekend policy settings
 type WeekendPolicyRequest struct {
 	ExcludeWeekends *bool  `json:"excludeWeekends,omitempty"`
-	ExcludedDays    *[]int `json:"excludedDays,omitempty"`
+	ExcludedDays    *[]int `json:"excludedDays,omitempty" binding:"omitempty,max=6,unique,dive,min=0,max=6"`
 }
 
 // NewsletterConfigRequest represents newsletter settings

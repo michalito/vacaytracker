@@ -1177,7 +1177,7 @@ Content-Type: application/json
 | Field | Type | Description |
 |-------|------|-------------|
 | `weekendPolicy.excludeWeekends` | boolean | Exclude weekends from day count |
-| `weekendPolicy.excludedDays` | number[] | Days to exclude (0=Sun, 6=Sat) |
+| `weekendPolicy.excludedDays` | number[] | Up to 6 different days to exclude (0=Sun, 6=Sat) |
 | `newsletter.enabled` | boolean | Enable newsletter feature |
 | `newsletter.frequency` | string | `weekly` or `monthly` |
 | `newsletter.dayOfMonth` | number | Day to send (1-28) |

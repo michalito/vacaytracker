@@ -6,7 +6,7 @@ vi.mock('./client', () => ({
 
 import { request } from './client';
 import { adminApi } from './admin';
-import type { CreateUserForm, Settings } from '#lib/types/index.js';
+import type { CreateUserForm, SettingsForm } from '#lib/types/index.js';
 
 const mockRequest = vi.mocked(request);
 
@@ -192,7 +192,7 @@ describe('adminApi', () => {
 
 	describe('updateSettings', () => {
 		it('sends PUT to /admin/settings with body', async () => {
-			const settingsData: Partial<Settings> = {
+			const settingsData: Partial<SettingsForm> = {
 				weekendPolicy: { excludeWeekends: false, excludedDays: [0, 6] }
 			};
 			const mockResponse = { ...settingsData, defaultVacationDays: 25 };

@@ -12,10 +12,9 @@
 
 	interface Props {
 		config: NewsletterConfig;
-		onChange: (config: NewsletterConfig) => void;
 	}
 
-	let { config, onChange }: Props = $props();
+	let { config = $bindable() }: Props = $props();
 	let isSending = $state(false);
 	let isLoadingPreview = $state(false);
 	let preview = $state<NewsletterPreview | null>(null);
@@ -25,28 +24,6 @@
 		{ value: 'weekly', label: 'Weekly' },
 		{ value: 'monthly', label: 'Monthly' }
 	];
-
-	function toggleEnabled() {
-		onChange({
-			...config,
-			enabled: !config.enabled
-		});
-	}
-
-	function handleFrequencyChange(value: string) {
-		onChange({
-			...config,
-			frequency: value as 'weekly' | 'monthly'
-		});
-	}
-
-	function handleDayChange(e: Event) {
-		const target = e.target as HTMLInputElement;
-		onChange({
-			...config,
-			dayOfMonth: parseInt(target.value, 10)
-		});
-	}
 
 	async function handleSendNow() {
 		isSending = true;
@@ -113,7 +90,7 @@
 		<p class="text-sm text-ocean-600">Configure automatic email digests for your team.</p>
 
 		<label class="flex items-center gap-3 cursor-pointer">
-			<Checkbox checked={config.enabled} onchange={toggleEnabled} />
+			<Checkbox bind:checked={config.enabled} />
 			<div>
 				<p class="font-medium text-ocean-800">Enable newsletter</p>
 				<p class="text-sm text-ocean-500">
@@ -128,7 +105,7 @@
 					label="Frequency"
 					value={config.frequency}
 					options={frequencyOptions}
-					onchange={handleFrequencyChange}
+					onchange={(value) => (config.frequency = value as NewsletterConfig['frequency'])}
 				/>
 
 				{#if config.frequency === 'monthly'}
@@ -139,8 +116,8 @@
 						<input
 							id="dayOfMonth"
 							type="number"
-							value={config.dayOfMonth}
-							onchange={handleDayChange}
+							bind:value={config.dayOfMonth}
+							required
 							min="1"
 							max="28"
 							class="w-full px-4 py-2.5 rounded-lg border-2 border-ocean-500/40 bg-white text-ocean-900 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-ocean-500/30 focus:border-ocean-500 hover:border-ocean-500"
@@ -156,7 +133,7 @@
 				<div class="pt-4 border-t border-ocean-100/50">
 					<p class="text-sm text-ocean-600">
 						<strong>Last sent:</strong>
-						{formatLastSent(config.lastSentAt)}
+						{formatLastSent(admin.settings?.newsletter.lastSentAt)}
 					</p>
 				</div>
 			</div>

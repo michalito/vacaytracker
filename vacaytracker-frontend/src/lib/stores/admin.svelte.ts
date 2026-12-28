@@ -49,6 +49,7 @@ function createAdminStore() {
 
 	const usersSequence = createSequence();
 	const pendingSequence = createSequence();
+	const settingsSequence = createSequence();
 
 	// The last query sent, and the key of the one that `users`, `pagination` and `totalBalance`
 	// answer; null while they are empty. The cache may only answer that exact query.
@@ -141,14 +142,18 @@ function createAdminStore() {
 			return;
 		}
 
+		const isLatest = settingsSequence.next();
+		cachedAt.settings = null;
 		errors.settings = null;
 		try {
-			settings = await adminApi.getSettings();
+			const response = await adminApi.getSettings();
+			if (!isLatest()) return;
+			settings = response;
 			cachedAt.settings = Date.now();
 		} catch (e) {
+			if (!isLatest()) return;
 			console.error('Failed to fetch settings:', e);
 			errors.settings = e instanceof Error ? e.message : 'Failed to fetch settings';
-			settings = null;
 		}
 	}
 
@@ -256,8 +261,13 @@ function createAdminStore() {
 	}
 
 	async function updateSettings(data: Parameters<typeof adminApi.updateSettings>[0]) {
-		settings = await adminApi.updateSettings(data);
-		return settings;
+		const updated = await adminApi.updateSettings(data);
+		// A fetch still on its way may have read the settings before the change
+		settingsSequence.next();
+		settings = updated;
+		cachedAt.settings = Date.now();
+		errors.settings = null;
+		return updated;
 	}
 
 	async function sendNewsletter() {

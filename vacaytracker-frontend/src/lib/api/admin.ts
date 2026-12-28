@@ -4,6 +4,7 @@ import type {
 	UserListResponse,
 	VacationRequest,
 	Settings,
+	SettingsForm,
 	CreateUserForm,
 	UpdateUserForm,
 	NewsletterPreview,
@@ -90,7 +91,7 @@ export const adminApi = {
 		return request('/admin/settings');
 	},
 
-	updateSettings: (data: Partial<Settings>): Promise<Settings> => {
+	updateSettings: (data: Partial<SettingsForm>): Promise<Settings> => {
 		return request('/admin/settings', {
 			method: 'PUT',
 			body: JSON.stringify(data)

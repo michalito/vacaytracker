@@ -58,16 +58,23 @@ export interface NewsletterConfig {
 	enabled: boolean;
 	frequency: 'weekly' | 'monthly';
 	dayOfMonth: number;
-	lastSentAt?: string | null;
 }
 
 export interface Settings {
 	id: string;
 	weekendPolicy: WeekendPolicy;
-	newsletter: NewsletterConfig;
+	newsletter: NewsletterConfig & { lastSentAt?: string | null };
 	defaultVacationDays: number;
 	vacationResetMonth: number;
 	updatedAt: string;
+}
+
+/** The settings that an admin can change */
+export interface SettingsForm {
+	weekendPolicy: WeekendPolicy;
+	newsletter: NewsletterConfig;
+	defaultVacationDays: number;
+	vacationResetMonth: number;
 }
 
 // API Types

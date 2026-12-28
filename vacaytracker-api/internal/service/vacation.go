@@ -321,20 +321,10 @@ func calculateBusinessDays(start, end time.Time, policy domain.WeekendPolicy) in
 	}
 
 	count := 0
-	current := start
-
-	// Create a map of excluded weekdays for faster lookup
-	excluded := make(map[time.Weekday]bool)
-	for _, day := range policy.ExcludedDays {
-		excluded[time.Weekday(day)] = true
-	}
-
-	for !current.After(end) {
-		if !excluded[current.Weekday()] {
+	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
+		if !policy.IsDayExcluded(day.Weekday()) {
 			count++
 		}
-		current = current.AddDate(0, 0, 1)
 	}
-
 	return count
 }

@@ -6,10 +6,9 @@
 
 	interface Props {
 		policy: WeekendPolicy;
-		onChange: (policy: WeekendPolicy) => void;
 	}
 
-	let { policy, onChange }: Props = $props();
+	let { policy = $bindable() }: Props = $props();
 
 	const weekDays = [
 		{ value: 0, label: 'Sunday' },
@@ -21,22 +20,11 @@
 		{ value: 6, label: 'Saturday' }
 	];
 
-	function toggleExcludeWeekends() {
-		onChange({
-			...policy,
-			excludeWeekends: !policy.excludeWeekends
-		});
-	}
-
 	function toggleDay(day: number) {
-		const newDays = policy.excludedDays.includes(day)
-			? policy.excludedDays.filter((d) => d !== day)
-			: [...policy.excludedDays, day];
-
-		onChange({
-			...policy,
-			excludedDays: newDays
-		});
+		// In order, so that switching a day off and on again is not a change
+		policy.excludedDays = weekDays
+			.map((d) => d.value)
+			.filter((d) => policy.excludedDays.includes(d) !== (d === day));
 	}
 </script>
 
@@ -54,7 +42,7 @@
 		</p>
 
 		<label class="flex items-center gap-3 cursor-pointer">
-			<Checkbox checked={policy.excludeWeekends} onchange={toggleExcludeWeekends} />
+			<Checkbox bind:checked={policy.excludeWeekends} />
 			<div>
 				<p class="font-medium text-ocean-800">Exclude weekends from vacation days</p>
 				<p class="text-sm text-ocean-500">
@@ -77,6 +65,8 @@
 						>
 							<Checkbox
 								checked={policy.excludedDays.includes(day.value)}
+								disabled={!policy.excludedDays.includes(day.value) &&
+									policy.excludedDays.length === 6}
 								onchange={() => toggleDay(day.value)}
 							/>
 							<span class="text-sm text-ocean-700">{day.label}</span>
@@ -84,7 +74,7 @@
 					{/each}
 				</div>
 				<p class="text-xs text-ocean-500 mt-2">
-					Selected days (0=Sunday, 6=Saturday) will not count as vacation days.
+					Selected days do not count as vacation days. At least one day has to.
 				</p>
 			</div>
 		{/if}

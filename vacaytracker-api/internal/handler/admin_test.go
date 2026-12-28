@@ -815,21 +815,28 @@ func TestAdminUpdateSettings_Success(t *testing.T) {
 }
 
 func TestAdminUpdateSettings_InvalidBody(t *testing.T) {
-	deps := setupAdminTest(t)
+	for name, body := range map[string]string{
+		"month":                       `{"vacationResetMonth":13}`,
+		"weekday above the range":     `{"weekendPolicy":{"excludedDays":[7]}}`,
+		"weekday below the range":     `{"weekendPolicy":{"excludedDays":[-1]}}`,
+		"the same weekday twice":      `{"weekendPolicy":{"excludedDays":[6,6]}}`,
+		"no weekday left for a leave": `{"weekendPolicy":{"excludedDays":[0,1,2,3,4,5,6]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			deps := setupAdminTest(t)
+			req := httptest.NewRequest(http.MethodPut, "/api/admin/settings", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
 
-	// vacationResetMonth must be 1-12
-	body := `{"vacationResetMonth":13}`
-	req := httptest.NewRequest(http.MethodPut, "/api/admin/settings", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
+			deps.router.ServeHTTP(w, req)
 
-	deps.router.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-
-	var resp dto.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrValidation, resp.Code)
+			var resp dto.ErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, dto.ErrValidation, resp.Code)
+		})
+	}
 }
 
 // ===================================================================

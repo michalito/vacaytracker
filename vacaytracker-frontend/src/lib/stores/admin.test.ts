@@ -418,13 +418,20 @@ describe('admin store', () => {
 			expect(admin.errors.settings).toBeNull();
 		});
 
-		it('handles error and sets settings to null', async () => {
+		it('keeps the settings when a refresh fails, and tries again next time', async () => {
+			vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
+			await admin.fetchSettings();
 			vi.mocked(adminApi.getSettings).mockRejectedValue(new Error('Failed to fetch settings'));
 
-			await admin.fetchSettings();
+			await admin.fetchSettings({ force: true });
 
 			expect(admin.errors.settings).toBe('Failed to fetch settings');
-			expect(admin.settings).toBeNull();
+			expect(admin.settings).toEqual(mockSettings);
+
+			vi.mocked(adminApi.getSettings).mockResolvedValue({ ...mockSettings, vacationResetMonth: 7 });
+			await admin.fetchSettings();
+			expect(admin.settings?.vacationResetMonth).toBe(7);
+			expect(admin.errors.settings).toBeNull();
 		});
 	});
 
@@ -842,6 +849,22 @@ describe('admin store', () => {
 			expect(adminApi.updateSettings).toHaveBeenCalledWith({ defaultVacationDays: 30 });
 			expect(result).toEqual(updatedSettings);
 			expect(admin.settings).toEqual(updatedSettings);
+		});
+
+		it('ignores a fetch that started before the change', async () => {
+			let answer!: (settings: Settings) => void;
+			vi.mocked(adminApi.getSettings).mockReturnValue(new Promise((r) => (answer = r)));
+			const fetching = admin.fetchSettings();
+			const updated = { ...mockSettings, defaultVacationDays: 30 };
+			vi.mocked(adminApi.updateSettings).mockResolvedValue(updated);
+			await admin.updateSettings({ defaultVacationDays: 30 });
+
+			answer(mockSettings);
+			await fetching;
+
+			expect(admin.settings).toEqual(updated);
+			await admin.fetchSettings(); // answered by the cache
+			expect(adminApi.getSettings).toHaveBeenCalledTimes(1);
 		});
 	});
 

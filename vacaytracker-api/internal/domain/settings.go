@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -105,16 +106,7 @@ func (n NewsletterConfig) ToJSONString() (string, error) {
 	return string(bytes), nil
 }
 
-// IsDayExcluded checks if a given weekday is excluded from business day calculations
-// weekday: 0 = Sunday, 1 = Monday, ..., 6 = Saturday
-func (w WeekendPolicy) IsDayExcluded(weekday int) bool {
-	if !w.ExcludeWeekends {
-		return false
-	}
-	for _, day := range w.ExcludedDays {
-		if day == weekday {
-			return true
-		}
-	}
-	return false
+// IsDayExcluded says whether a weekday does not count as a vacation day
+func (w WeekendPolicy) IsDayExcluded(weekday time.Weekday) bool {
+	return w.ExcludeWeekends && slices.Contains(w.ExcludedDays, int(weekday))
 }
