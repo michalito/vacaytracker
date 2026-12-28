@@ -130,7 +130,7 @@ export const someStore = createSomeStore();
 ```
 
 **API client** (`src/lib/api/client.ts`) provides a generic `request<T>()` function with automatic JWT Bearer token injection. Errors throw `ApiException` with `code`, `message`, `status`, and optional `details`. Each domain has its own API module (auth.ts, vacation.ts, admin.ts, calendar.ts, settings.ts).
-- When the server refuses a token (`AUTH_TOKEN_*`), the client forgets it and the auth store loads the login page. Any other failure leaves the session alone.
+- When the server refuses a token (`AUTH_TOKEN_*`), the client forgets it and the auth store loads the login page, unless a new token is on its way (`replaceAuthToken`). Any other failure leaves the session alone.
 
 **Vacation data in the stores** (cached for up to 5 minutes: `isFresh()`, `#lib/utils/cache.js`):
 - `vacation.balances` has the user's balances of this vacation year and the next, as the API computed them. Never derive them from the requests. `GET /api/vacation/requests` returns both, and `vacation.fetchRequests()` updates both. If that fails, `vacation.error` is set and the next fetch skips the cache.

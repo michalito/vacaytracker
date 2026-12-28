@@ -64,15 +64,18 @@ func (r *UserRepository) GetByID(ctx context.Context, id string) (*domain.User, 
 	return r.getOne(ctx, query, id)
 }
 
-// GetByEmail retrieves a user by their email address, in any case
+// GetByEmail retrieves a user by their email address, in any case. An old database can have several
+// users whose addresses only differ in case. Each of them is found by their own spelling.
 func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*domain.User, error) {
 	query := `
 		SELECT ` + userColumns + `
 		FROM users
 		WHERE email = ? COLLATE NOCASE
+		ORDER BY email = ? DESC
+		LIMIT 1
 	`
 
-	return r.getOne(ctx, query, email)
+	return r.getOne(ctx, query, email, email)
 }
 
 // GetByRole retrieves all users with a specific role

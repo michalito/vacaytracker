@@ -112,6 +112,24 @@ func TestUserGetByEmail(t *testing.T) {
 	assert.Equal(t, "Bob Builder", fetched.Name)
 }
 
+// The database allows it, and the API once did
+func TestUserGetByEmail_AddressesThatOnlyDifferInCase(t *testing.T) {
+	db := testutil.SetupTestDB(t)
+	repo := sqlite.NewUserRepository(db)
+	ctx := context.Background()
+	ids := map[string]string{"Bob@example.com": "usr-1", "bob@example.com": "usr-2", "BOB@example.com": "usr-3"}
+	for email, id := range ids {
+		testutil.CreateTestUser(t, repo, id, email, "Bob", domain.RoleEmployee, 20)
+	}
+
+	for email, id := range ids {
+		fetched, err := repo.GetByEmail(ctx, email)
+		require.NoError(t, err)
+		require.NotNil(t, fetched)
+		assert.Equal(t, id, fetched.ID, email)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // GetByID not found
 // ---------------------------------------------------------------------------

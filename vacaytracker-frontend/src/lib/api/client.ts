@@ -45,11 +45,27 @@ export function onSessionEnd(handler: () => void): void {
 	sessionEnded = handler;
 }
 
+let replacement: Promise<void> | null = null;
+
+/**
+ * Takes the new token from the answer. The server already refuses the old one before the answer
+ * arrives, so until then a refusal does not end the session.
+ */
+export async function replaceAuthToken(answer: Promise<{ token: string }>): Promise<void> {
+	replacement = answer.then(({ token }) => setAuthToken(token));
+	try {
+		await replacement;
+	} finally {
+		replacement = null;
+	}
+}
+
 /**
  * Forgets a token the server refused. Requests overlap: only the first refusal of a token
  * counts, and none does once another token has taken its place.
  */
-function endSession(refusedToken: string | null): void {
+async function endSession(refusedToken: string | null): Promise<void> {
+	if (replacement) await replacement.catch(() => {});
 	if (getAuthToken() !== refusedToken) return;
 	clearAuthToken();
 	sessionEnded();
