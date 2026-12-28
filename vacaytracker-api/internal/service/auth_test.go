@@ -855,6 +855,8 @@ func TestCreateInitialAdmin(t *testing.T) {
 		for _, tt := range []struct{ email, password string }{
 			{"admin@example", "adminPassword123"},
 			{"admin", "adminPassword123"},
+			{"andré@example.com", "adminPassword123"},
+			{`"admin"@example.com`, "adminPassword123"},
 			{"admin@example.com", "short"},
 			{"admin@example.com", strings.Repeat("a", 73)},
 			{"admin@example.com", strings.Repeat("ä", 40)}, // 80 bytes

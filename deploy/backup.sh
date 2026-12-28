@@ -14,14 +14,16 @@ umask 077
 mkdir -p "$1"
 directory=$(cd "$1" && pwd)
 name=vacaytracker-$(date +%Y-%m-%d-%H%M%S).db
+# Another backup may run at the same time
+partial=$name.$$
 
 cd "$(dirname "$0")/.."
 compose() { docker compose -f docker-compose.prod.yml "$@"; }
 
-trap 'rm -f "$directory/$name.partial"; compose exec -T api rm -f "/tmp/$name"' EXIT
-compose exec -T api ./server backup "/tmp/$name"
-compose cp "api:/tmp/$name" "$directory/$name.partial"
-mv "$directory/$name.partial" "$directory/$name"
+trap 'rm -f "$directory/$partial"; compose exec -T api rm -f "/tmp/$partial"' EXIT
+compose exec -T api ./server backup "/tmp/$partial"
+compose cp "api:/tmp/$partial" "$directory/$partial"
+mv "$directory/$partial" "$directory/$name"
 
 # Only now, so that the old copies stay if this one failed
 find "$directory" -maxdepth 1 -name 'vacaytracker-*.db' -mtime "+$days" -delete

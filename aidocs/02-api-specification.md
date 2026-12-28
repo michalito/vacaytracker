@@ -779,7 +779,7 @@ Content-Type: application/json
 
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
-| `email` | string | Yes | Valid email, unique |
+| `email` | string | Yes | Valid email without quotes or letters outside ASCII, which browsers do not accept in the login form; unique |
 | `password` | string | Yes | Min 6 characters, max 72 bytes |
 | `name` | string | Yes | Min 1, max 100 chars |
 | `role` | string | Yes | `admin` or `employee` |
@@ -876,7 +876,7 @@ Content-Type: application/json
 
 | Field | Type | Validation |
 |-------|------|------------|
-| `email` | string | Valid email, unique |
+| `email` | string | As in [POST /api/admin/users](#post-apiadminusers) |
 | `name` | string | Min 1, max 100 chars |
 | `role` | string | `admin` or `employee` |
 | `vacationBalance` | number | Whole number, 0-365. Leave it out unless it should change |

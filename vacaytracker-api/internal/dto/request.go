@@ -27,9 +27,10 @@ type UpdateEmailPreferencesRequest struct {
 // User Management Requests (Admin)
 // ============================================
 
-// CreateUserRequest represents the user creation request body
+// CreateUserRequest represents the user creation request body. The login form is an email field, and
+// browsers refuse or change addresses with quotes or letters outside ASCII there.
 type CreateUserRequest struct {
-	Email           string `json:"email" binding:"required,email"`
+	Email           string `json:"email" binding:"required,email,ascii,excludes=\""`
 	Password        string `json:"password" binding:"required,min=6,max=72"`
 	Name            string `json:"name" binding:"required,min=1,max=100"`
 	Role            string `json:"role" binding:"required,oneof=admin employee"`
@@ -39,7 +40,7 @@ type CreateUserRequest struct {
 
 // UpdateUserRequest represents the user update request body
 type UpdateUserRequest struct {
-	Email           string `json:"email,omitempty" binding:"omitempty,email"`
+	Email           string `json:"email,omitempty" binding:"omitempty,email,ascii,excludes=\""`
 	Name            string `json:"name,omitempty" binding:"omitempty,max=100"`
 	Role            string `json:"role,omitempty" binding:"omitempty,oneof=admin employee"`
 	VacationBalance *int   `json:"vacationBalance,omitempty" binding:"omitempty,min=0,max=365"`

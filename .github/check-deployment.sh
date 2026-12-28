@@ -76,8 +76,8 @@ head -c 8192 "$backup" >backups/truncated.db
 python3 - <<'EOF_PYTHON'
 import sqlite3
 with sqlite3.connect('backups/foreign.db') as database:
-    database.execute('CREATE TABLE users (id)')
-    database.execute('INSERT INTO users VALUES (1)')
+    database.execute('CREATE TABLE users (id, email, role)')
+    database.execute("INSERT INTO users VALUES (1, 'someone@example.com', 'admin')")
 EOF_PYTHON
 for copy in truncated foreign; do
 	if deploy/restore.sh "backups/$copy.db"; then fail "restored the $copy copy"; fi

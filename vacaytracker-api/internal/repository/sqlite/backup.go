@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+
+	"vacaytracker-api/internal/domain"
 )
 
 // Backup writes a copy of the database to a new file, also while a server is using the database.
@@ -78,12 +80,12 @@ func checkDatabase(ctx context.Context, path string) error {
 
 	// There is always an admin. A database file that was copied without its write-ahead log can be
 	// intact, but empty.
-	var hasUsers bool
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM users)").Scan(&hasUsers); err != nil {
+	admins, err := NewUserRepository(db).GetByRole(ctx, domain.RoleAdmin)
+	if err != nil {
 		return err
 	}
-	if !hasUsers {
-		return errors.New("it has no users")
+	if len(admins) == 0 {
+		return errors.New("it has no admin")
 	}
 	return nil
 }

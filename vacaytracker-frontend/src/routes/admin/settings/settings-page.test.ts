@@ -55,7 +55,7 @@ describe('admin settings page', () => {
 		expect(screen.getByLabelText('Vacation Reset Month')).toHaveTextContent('April');
 		expect(screen.getByRole('checkbox', { name: 'Friday' })).toBeChecked();
 		expect(screen.getByRole('checkbox', { name: 'Sunday' })).not.toBeChecked();
-		expect(screen.getByLabelText('Day of Month')).toHaveValue(9);
+		expect(screen.getByLabelText('Day of Month')).toHaveTextContent('9');
 		expect(saveButton()).toBeDisabled();
 
 		// Undoing an edit leaves nothing to save
@@ -97,6 +97,14 @@ describe('admin settings page', () => {
 		await user.click(screen.getByRole('button', { name: 'Cancel' }));
 		expect(daysInput()).toHaveValue(28);
 
+		// Only the days that every month has can be chosen. Without a layout, Bits does not show them.
+		await user.click(screen.getByLabelText('Day of Month'));
+		const days = await screen.findAllByRole('option', { hidden: true });
+		expect(days.map((day) => day.textContent.trim())).toEqual(
+			Array.from({ length: 28 }, (_, index) => String(index + 1))
+		);
+		await user.click(days[27]);
+
 		// A refused change stays in the form, with the reason
 		vi.mocked(adminApi.updateSettings).mockRejectedValueOnce(new Error('Not today'));
 		await user.click(saveButton());
@@ -104,15 +112,20 @@ describe('admin settings page', () => {
 		expect(daysInput()).toHaveValue(28);
 
 		// Only the settings are sent, not when the newsletter was last sent
-		vi.mocked(adminApi.updateSettings).mockResolvedValue({ ...sent, defaultVacationDays: 28 });
-		vi.mocked(adminApi.getSettings).mockResolvedValue({ ...sent, defaultVacationDays: 28 });
+		const changed = {
+			...sent,
+			defaultVacationDays: 28,
+			newsletter: { ...sent.newsletter, dayOfMonth: 28 }
+		};
+		vi.mocked(adminApi.updateSettings).mockResolvedValue(changed);
+		vi.mocked(adminApi.getSettings).mockResolvedValue(changed);
 		await user.click(saveButton());
 		expect(adminApi.updateSettings).toHaveBeenCalledTimes(2);
 		expect(adminApi.updateSettings).toHaveBeenLastCalledWith({
 			defaultVacationDays: 28,
 			vacationResetMonth: 4,
 			weekendPolicy: { excludeWeekends: true, excludedDays: [5, 6] },
-			newsletter: { enabled: true, frequency: 'monthly', dayOfMonth: 9 }
+			newsletter: { enabled: true, frequency: 'monthly', dayOfMonth: 28 }
 		});
 		expect(await screen.findByText(/saved default \(28 days\)/)).toBeInTheDocument();
 		expect(daysInput()).toHaveValue(28);

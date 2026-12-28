@@ -246,9 +246,14 @@ func (s *AuthService) CreateInitialAdmin(ctx context.Context, email, password, n
 	}
 
 	// Once this admin exists, other values have no effect. So this is the time to refuse those that
-	// a login refuses.
-	if err := binding.Validator.ValidateStruct(dto.LoginRequest{Email: email, Password: password}); err != nil {
-		return fmt.Errorf("nobody could sign in with this email address and password: %w", err)
+	// nobody could sign in with.
+	if err := binding.Validator.ValidateStruct(dto.CreateUserRequest{
+		Email:    email,
+		Password: password,
+		Name:     name,
+		Role:     string(domain.RoleAdmin),
+	}); err != nil {
+		return fmt.Errorf("nobody could sign in as this admin: %w", err)
 	}
 	hash, err := s.HashPassword(password)
 	if err != nil {

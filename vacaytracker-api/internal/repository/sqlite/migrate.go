@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -28,6 +29,18 @@ func (db *DB) RunMigrations() error {
 	files, err := fs.Glob(migrations.Files, "*.sql")
 	if err != nil {
 		return fmt.Errorf("failed to get migration files: %w", err)
+	}
+
+	// Every database of VacayTracker that has tables has had the first migration. The migrations
+	// would take the tables of another application for their own.
+	if !applied[extractVersion(files[0])] {
+		empty, err := db.isEmpty()
+		if err != nil {
+			return fmt.Errorf("failed to look for tables: %w", err)
+		}
+		if !empty {
+			return errors.New("the database belongs to another application")
+		}
 	}
 
 	// Execute pending migrations
@@ -57,6 +70,18 @@ func (db *DB) createMigrationsTable() error {
 	`
 	_, err := db.Exec(query)
 	return err
+}
+
+// isEmpty tells whether the database only has the schema_migrations table
+func (db *DB) isEmpty() (bool, error) {
+	var empty bool
+	err := db.QueryRow(`
+		SELECT NOT EXISTS (
+			SELECT 1 FROM sqlite_schema
+			WHERE type = 'table' AND name <> 'schema_migrations'
+		)
+	`).Scan(&empty)
+	return empty, err
 }
 
 // getAppliedMigrations returns a map of already applied migration versions

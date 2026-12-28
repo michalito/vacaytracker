@@ -24,6 +24,11 @@
 		{ value: 'weekly', label: 'Weekly' },
 		{ value: 'monthly', label: 'Monthly' }
 	];
+	// The days that every month has
+	const dayOptions = Array.from({ length: 28 }, (_, index) => {
+		const day = String(index + 1);
+		return { value: day, label: day };
+	});
 
 	async function handleSendNow() {
 		isSending = true;
@@ -109,23 +114,12 @@
 				/>
 
 				{#if config.frequency === 'monthly'}
-					<div>
-						<label for="dayOfMonth" class="block text-sm font-semibold text-ocean-800 mb-1.5">
-							Day of Month
-						</label>
-						<input
-							id="dayOfMonth"
-							type="number"
-							bind:value={config.dayOfMonth}
-							required
-							min="1"
-							max="28"
-							class="w-full px-4 py-2.5 rounded-lg border-2 border-ocean-500/40 bg-white text-ocean-900 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-ocean-500/30 focus:border-ocean-500 hover:border-ocean-500"
-						/>
-						<p class="text-xs text-ocean-500 mt-1.5">
-							Choose a day between 1-28 to ensure delivery in all months.
-						</p>
-					</div>
+					<Select
+						label="Day of Month"
+						value={String(config.dayOfMonth)}
+						options={dayOptions}
+						onchange={(value) => (config.dayOfMonth = Number(value))}
+					/>
 				{:else}
 					<p class="text-sm text-ocean-600">Newsletter will be sent every Monday.</p>
 				{/if}

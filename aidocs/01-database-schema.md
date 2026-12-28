@@ -89,7 +89,7 @@ A single row with the ID `settings`.
 
 ## Migrations
 
-The files are part of the program. At startup the API runs those that are not in `schema_migrations` yet, in the order of their names, each in its own transaction. If one fails, the API does not start.
+The files are part of the program. At startup the API runs those that are not in `schema_migrations` yet, in the order of their names, each in its own transaction. If one fails, the API does not start. A database that has tables, but not from the first migration, belongs to another application and is refused.
 
 To change the schema, add a file such as `002_add_departments.sql`. Never edit one that has been released: databases that already ran it would stay as they are.
 

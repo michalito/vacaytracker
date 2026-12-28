@@ -247,6 +247,27 @@ func TestAdminCreateUser_InvalidBody(t *testing.T) {
 	assert.Equal(t, dto.ErrValidation, resp.Code)
 }
 
+// These are email addresses, but the login form does not take them
+func TestAdminUsers_RefuseEmailsThatBrowsersRefuse(t *testing.T) {
+	deps := setupAdminTest(t)
+
+	for _, email := range []string{"andré@example.com", "a@münchen.de", `\"anna\"@example.com`} {
+		for method, path := range map[string]string{
+			http.MethodPost: "/api/admin/users",
+			http.MethodPut:  "/api/admin/users/user-42",
+		} {
+			body := `{"email":"` + email + `","password":"securePass1","name":"New User","role":"employee"}`
+			req := httptest.NewRequest(method, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			deps.router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code, method+body)
+			assert.Contains(t, w.Body.String(), "Email", method+body)
+		}
+	}
+}
+
 func TestAdminCreateUser_DuplicateEmail(t *testing.T) {
 	deps := setupAdminTest(t)
 

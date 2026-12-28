@@ -53,13 +53,15 @@ trap '' HUP INT TERM
 compose stop api
 
 # The old write-ahead log (-wal, -shm) has to go: SQLite would apply it to the restored database.
-# Nothing is removed before all three files are safe.
+# Nothing is removed before all three files are safe, and they come back if the last step fails.
 if ! in_volume '
 	for old in vacaytracker.db vacaytracker.db-wal vacaytracker.db-shm; do
 		[ ! -e "$old" ] || cp -p "$old" "$1/"
 	done
-	rm -f vacaytracker.db-wal vacaytracker.db-shm
-	mv -f restoring.db vacaytracker.db
+	if ! { rm -f vacaytracker.db-wal vacaytracker.db-shm && mv -f restoring.db vacaytracker.db; }; then
+		cp -p "$1"/* .
+		exit 1
+	fi
 '; then
 	echo 'The old database could not be replaced' >&2
 	compose up -d --wait api
