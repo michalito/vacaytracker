@@ -85,18 +85,30 @@ describe('admin settings page', () => {
 		await user.click(screen.getByRole('button', { name: 'Reset All Balances' }));
 		expect(await screen.findByRole('alertdialog')).toHaveTextContent('22 days');
 
-		// Another admin has saved a different number, which has to be confirmed first
+		// Another admin has changed several settings. The new default has to be confirmed first.
 		vi.mocked(adminApi.resetAllBalances).mockRejectedValue(
 			new ApiException('DEFAULT_CHANGED', 'The default has changed', 409, { current: 30 })
 		);
-		vi.mocked(adminApi.getSettings).mockResolvedValue({ ...sent, defaultVacationDays: 30 });
+		const others: Settings = {
+			...sent,
+			defaultVacationDays: 30,
+			vacationResetMonth: 7,
+			weekendPolicy: { excludeWeekends: true, excludedDays: [0, 6] },
+			newsletter: { ...sent.newsletter, dayOfMonth: 2 }
+		};
+		vi.mocked(adminApi.getSettings).mockResolvedValue(others);
 		await user.click(screen.getByRole('button', { name: 'Reset Balances' }));
 		expect(adminApi.resetAllBalances).toHaveBeenCalledWith(22);
 		expect(error).toHaveBeenCalledWith('Failed to reset balances', 'The default has changed');
 		expect(screen.getByRole('alertdialog')).toHaveTextContent('30 days');
 		await user.click(screen.getByRole('button', { name: 'Cancel' }));
 		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+
+		// The form keeps the edit and shows the other changes
 		expect(daysInput()).toHaveValue(28);
+		expect(screen.getByLabelText('Vacation Reset Month')).toHaveTextContent('July');
+		expect(screen.getByRole('checkbox', { name: 'Friday' })).not.toBeChecked();
+		expect(screen.getByLabelText('Day of Month')).toHaveTextContent('2');
 
 		// Only the days that every month has can be chosen. Without a layout, Bits does not show them.
 		await user.click(screen.getByLabelText('Day of Month'));
@@ -112,11 +124,11 @@ describe('admin settings page', () => {
 		expect(error).toHaveBeenCalledWith('Failed to save settings', 'Not today');
 		expect(daysInput()).toHaveValue(28);
 
-		// Only the settings are sent, not when the newsletter was last sent
+		// Only the edits are sent, so that the other changes stay
 		const changed = {
-			...sent,
+			...others,
 			defaultVacationDays: 28,
-			newsletter: { ...sent.newsletter, dayOfMonth: 28 }
+			newsletter: { ...others.newsletter, dayOfMonth: 28 }
 		};
 		vi.mocked(adminApi.updateSettings).mockResolvedValue(changed);
 		vi.mocked(adminApi.getSettings).mockResolvedValue(changed);
@@ -124,9 +136,7 @@ describe('admin settings page', () => {
 		expect(adminApi.updateSettings).toHaveBeenCalledTimes(2);
 		expect(adminApi.updateSettings).toHaveBeenLastCalledWith({
 			defaultVacationDays: 28,
-			vacationResetMonth: 4,
-			weekendPolicy: { excludeWeekends: true, excludedDays: [5, 6] },
-			newsletter: { enabled: true, frequency: 'monthly', dayOfMonth: 28 }
+			newsletter: { dayOfMonth: 28 }
 		});
 		expect(await screen.findByText(/saved default \(28 days\)/)).toBeInTheDocument();
 		expect(daysInput()).toHaveValue(28);

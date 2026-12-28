@@ -233,8 +233,9 @@ func TestAdminCreateUser_InvalidBody(t *testing.T) {
 	deps := setupAdminTest(t)
 
 	for name, body := range map[string]string{
-		"missing fields":             `{"email":"notanemail"}`,
-		"a line break in a password": `{"email":"new@test.com","password":"securePass1\n","name":"New User","role":"employee"}`,
+		"missing fields":                         `{"email":"notanemail"}`,
+		"a start date in the format of requests": `{"email":"new@test.com","password":"securePass1","name":"New User","role":"employee","startDate":"15/01/2024"}`,
+		"a line break in a password":             `{"email":"new@test.com","password":"securePass1\n","name":"New User","role":"employee"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/admin/users", strings.NewReader(body))
@@ -411,19 +412,45 @@ func TestAdminUpdateUser_NotFound(t *testing.T) {
 func TestAdminUpdateUser_InvalidBody(t *testing.T) {
 	deps := setupAdminTest(t)
 
-	// Send invalid role value which fails binding:"omitempty,oneof=admin employee"
-	body := `{"role":"superuser"}`
-	req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
+	for _, body := range []string{`{"role":"superuser"}`, `{"startDate":"15/01/2024"}`, `{"startDate":"2024-02-30"}`} {
+		t.Run(body, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
 
-	deps.router.ServeHTTP(w, req)
+			deps.router.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
 
-	var resp dto.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrValidation, resp.Code)
+			var resp dto.ErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, dto.ErrValidation, resp.Code)
+		})
+	}
+}
+
+func TestAdminUpdateUser_StartDate(t *testing.T) {
+	for body, want := range map[string]*string{
+		`{"startDate":"2025-03-01"}`: new("2025-03-01"),
+		`{"startDate":""}`:           nil,
+		`{"name":"Renamed"}`:         new("2024-01-15"),
+	} {
+		t.Run(body, func(t *testing.T) {
+			deps := setupAdminTest(t)
+			user := sampleUser("user-42", "emp@test.com", "Employee", domain.RoleEmployee, 20)
+			user.StartDate = new("2024-01-15")
+			deps.userRepo.GetByIDFn = func(context.Context, string) (*domain.User, error) { return user, nil }
+			deps.userRepo.UpdateProfileFn = func(context.Context, *domain.User) error { return nil }
+
+			req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			deps.router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Equal(t, want, user.StartDate)
+		})
+	}
 }
 
 // ===================================================================

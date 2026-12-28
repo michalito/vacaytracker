@@ -136,6 +136,7 @@ export const someStore = createSomeStore();
 - `auth.user.vacationBalance` is the number of days left. Never derive it from the requests or a yearly allowance. `GET /api/vacation/requests` returns it with the requests, and `vacation.fetchRequests()` updates both. If that fails, `vacation.error` is set and the next fetch skips the cache.
 - `vacation.usedDays` (approved, started this year) and `vacation.upcomingDays` (approved, not started) only split up what was already deducted.
 - Change requests, balances and users through the stores, not the API modules: each change reloads what depends on it (requests, balance, users, pending list, team calendar). The answer to a change may be shown at once, but only a fetch that started after it is final: something else can have changed in the meantime. When the server refuses because the data was out of date (`isStateConflict`), the store reloads it and rethrows, so show the server's message.
+- Send only what an admin changed in a form (`changesBetween()`, `#lib/utils/changes.js`): sending the rest would take back what another admin has changed since the form was loaded.
 - Fetches overlap. Use `createSequence()` (`#lib/utils/sequence.js`) to drop the answer to any fetch but the latest.
 - A failed refresh keeps the old data visible. Pages say so with `ui/LoadError.svelte` (`vacation.error`, `admin.errors`, `calendar.overviewError`).
 - `admin.users` is one page of a filtered list. Figures about the whole team come from the API (`admin.pagination.total`, `admin.totalBalance`).
@@ -230,7 +231,7 @@ Custom animations are defined in `app.css` (fadeIn, slideUp, scaleIn, wave, floa
 
 ## Date Handling
 
-- **API input format**: DD/MM/YYYY (EU) — the backend `parseDDMMYYYY` parses this
+- **API input format**: DD/MM/YYYY (EU) for vacation requests — the backend `parseDDMMYYYY` parses this. The start date of a user is YYYY-MM-DD.
 - **Storage/display format**: YYYY-MM-DD (ISO) in database and frontend state
 - Business days calculation respects the weekend policy (`excludeWeekends` + `excludedDays`). The frontend preview (`calculateBusinessDays`) mirrors the API and gets the policy from `GET /api/settings/public`, which employees can read (`/api/admin/settings` is admin-only).
 - Parse `YYYY-MM-DD` strings with `parseISODate()` (local), compare them as strings, or count days with `daysBetween()`. `new Date('YYYY-MM-DD')` is UTC midnight and shifts the day in non-UTC timezones.

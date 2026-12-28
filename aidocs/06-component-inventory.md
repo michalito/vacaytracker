@@ -119,6 +119,7 @@ Paths are relative to `vacaytracker-frontend/src/lib/`.
 | File | For |
 |------|-----|
 | `date.ts` | Parsing, formatting, calendar days, counting business days |
+| `changes.ts` | What an admin changed in a form, so that only that is sent |
 | `sequence.ts` | Ignoring outdated answers of overlapping requests |
 | `colors.ts` | A colour per user |
 | `limits.ts` | Limits that the API also enforces |

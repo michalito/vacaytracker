@@ -13,6 +13,7 @@ import type {
 	EmailTemplateType,
 	EmailPreviewResponse
 } from '#lib/types/index.js';
+import type { Changes } from '#lib/utils/changes.js';
 
 export const adminApi = {
 	// Users
@@ -97,7 +98,7 @@ export const adminApi = {
 		return request('/admin/settings');
 	},
 
-	updateSettings: (data: Partial<SettingsForm>): Promise<Settings> => {
+	updateSettings: (data: Changes<SettingsForm>): Promise<Settings> => {
 		return request('/admin/settings', {
 			method: 'PUT',
 			body: JSON.stringify(data)

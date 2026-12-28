@@ -203,8 +203,11 @@ func updateUser(ctx context.Context, tx repository.Repositories, id string, req 
 	if req.Name != "" {
 		user.Name = req.Name
 	}
-	if req.StartDate != "" {
-		user.StartDate = &req.StartDate
+	if req.StartDate != nil {
+		user.StartDate = req.StartDate
+		if *req.StartDate == "" {
+			user.StartDate = nil
+		}
 	}
 
 	if err := tx.Users.UpdateProfile(ctx, user); err != nil {

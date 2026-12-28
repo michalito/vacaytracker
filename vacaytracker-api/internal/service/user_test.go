@@ -128,10 +128,8 @@ func TestUserUpdate(t *testing.T) {
 		{"email", dto.UpdateUserRequest{Email: "moved@test.com"}, func(u *domain.User) { u.Email = "moved@test.com" }},
 		{"unchanged email", dto.UpdateUserRequest{Email: "emp@test.com"}, func(*domain.User) {}},
 		{"role", dto.UpdateUserRequest{Role: "admin"}, func(u *domain.User) { u.Role = domain.RoleAdmin }},
-		{"start date", dto.UpdateUserRequest{StartDate: "2025-03-01"}, func(u *domain.User) {
-			date := "2025-03-01"
-			u.StartDate = &date
-		}},
+		{"start date", dto.UpdateUserRequest{StartDate: new("2025-03-01")}, func(u *domain.User) { u.StartDate = new("2025-03-01") }},
+		{"no start date", dto.UpdateUserRequest{StartDate: new("")}, func(u *domain.User) { u.StartDate = nil }},
 		{"balance", dto.UpdateUserRequest{VacationBalance: intPtr(42)}, func(u *domain.User) { u.VacationBalance = 42 }},
 		{"balance to zero", dto.UpdateUserRequest{VacationBalance: intPtr(0)}, func(u *domain.User) { u.VacationBalance = 0 }},
 	}

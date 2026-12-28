@@ -168,16 +168,17 @@ This first checks a copy of the copy and brings it to the current version, while
 If that does not help because the old database is damaged, move it out of the way and run the script once more:
 
 ```bash
-docker compose run --rm --no-deps -u root api sh -c 'cd /app/data && mkdir damaged && mv vacaytracker.db* damaged/'
+docker compose stop api
+docker compose run --rm --no-deps -u root api sh -c 'cd /app/data && dir=damaged-$(date +%s) && mkdir $dir && mv vacaytracker.db* $dir/'
 ```
 
 Changes made after the backup are gone, but the replaced database stays in the volume in case it was the wrong decision. The script prints its directory. To go back to it, make a copy of it and restore that:
 
 ```bash
 docker compose exec -u root -e DB_PATH=/app/data/replaced-2026-12-28-093000/vacaytracker.db api ./server backup /tmp/replaced.db
-docker compose cp api:/tmp/replaced.db replaced.db
+docker compose cp api:/tmp/replaced.db /var/backups/vacaytracker/vacaytracker-replaced.db
 docker compose exec -u root api rm /tmp/replaced.db
-deploy/restore.sh replaced.db
+deploy/restore.sh /var/backups/vacaytracker/vacaytracker-replaced.db
 ```
 
 ---

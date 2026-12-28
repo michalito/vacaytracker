@@ -771,7 +771,7 @@ Content-Type: application/json
   "name": "New User",
   "role": "employee",
   "vacationBalance": 25,
-  "startDate": "15/01/2024"
+  "startDate": "2024-01-15"
 }
 ```
 
@@ -784,7 +784,7 @@ Content-Type: application/json
 | `name` | string | Yes | Min 1, max 100 chars |
 | `role` | string | Yes | `admin` or `employee` |
 | `vacationBalance` | number | No | Whole number, 0-365. Default: the `defaultVacationDays` setting |
-| `startDate` | string | No | DD/MM/YYYY format |
+| `startDate` | string | No | YYYY-MM-DD |
 
 **Response (201 Created):**
 ```json
@@ -872,7 +872,7 @@ Content-Type: application/json
 }
 ```
 
-**Request Schema (all fields optional):**
+**Request Schema (all fields optional):** Send only what should change. Everything else could take back what another admin has changed in the meantime.
 
 | Field | Type | Validation |
 |-------|------|------------|
@@ -881,7 +881,7 @@ Content-Type: application/json
 | `role` | string | `admin` or `employee` |
 | `vacationBalance` | number | Whole number, 0-365. Leave it out unless it should change |
 | `expectedBalance` | number | Only together with `vacationBalance`; see [PUT /api/admin/users/:id/balance](#put-apiadminusersidbalance) |
-| `startDate` | string | DD/MM/YYYY format |
+| `startDate` | string | YYYY-MM-DD, or empty to remove the date |
 
 **Response (200 OK):**
 ```json
@@ -1192,7 +1192,7 @@ Content-Type: application/json
 }
 ```
 
-**Request Schema:**
+**Request Schema (all fields optional):** Send only what should change, as for [PUT /api/admin/users/:id](#put-apiadminusersid).
 
 | Field | Type | Description |
 |-------|------|-------------|

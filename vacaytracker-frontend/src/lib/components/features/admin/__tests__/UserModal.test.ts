@@ -122,7 +122,8 @@ describe('UserModal', () => {
 		expect(admin.updateUser).not.toHaveBeenCalled();
 	});
 
-	it('saves trimmed values and closes', async () => {
+	// Sending the rest would take back what another admin has changed since the form was opened
+	it('saves only what was changed, trimmed, and closes', async () => {
 		const user = userEvent.setup();
 		const onClosed = vi.fn();
 		render(UserModal, { props: { open: true, user: alice, onClosed } });
@@ -132,11 +133,18 @@ describe('UserModal', () => {
 		await user.type(input, '  Alice Brown  ');
 		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
-		expect(admin.updateUser).toHaveBeenCalledWith(
-			'u1',
-			expect.objectContaining({ name: 'Alice Brown', email: 'alice@example.com' })
-		);
+		expect(admin.updateUser).toHaveBeenCalledWith('u1', { name: 'Alice Brown' });
 		await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+	});
+
+	it('can remove the start date', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: alice } });
+
+		await user.clear(await screen.findByLabelText('Start Date'));
+		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		expect(admin.updateUser).toHaveBeenCalledWith('u1', { startDate: '' });
 	});
 
 	// An approval may have deducted days since the form was opened

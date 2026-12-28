@@ -35,7 +35,7 @@ type CreateUserRequest struct {
 	Name            string `json:"name" binding:"required,min=1,max=100"`
 	Role            string `json:"role" binding:"required,oneof=admin employee"`
 	VacationBalance *int   `json:"vacationBalance" binding:"omitempty,min=0,max=365"`
-	StartDate       string `json:"startDate,omitempty"`
+	StartDate       string `json:"startDate,omitempty" binding:"omitempty,datetime=2006-01-02"`
 }
 
 // UpdateUserRequest represents the user update request body
@@ -45,8 +45,9 @@ type UpdateUserRequest struct {
 	Role            string `json:"role,omitempty" binding:"omitempty,oneof=admin employee"`
 	VacationBalance *int   `json:"vacationBalance,omitempty" binding:"omitempty,min=0,max=365"`
 	// ExpectedBalance works as in UpdateVacationBalanceRequest
-	ExpectedBalance *int   `json:"expectedBalance,omitempty" binding:"excluded_without=VacationBalance"`
-	StartDate       string `json:"startDate,omitempty"`
+	ExpectedBalance *int `json:"expectedBalance,omitempty" binding:"excluded_without=VacationBalance"`
+	// An empty StartDate removes the date
+	StartDate *string `json:"startDate,omitempty" binding:"omitempty,len=0|datetime=2006-01-02"`
 }
 
 // UpdateVacationBalanceRequest represents the balance update request.

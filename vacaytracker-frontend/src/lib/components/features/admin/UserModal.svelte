@@ -9,6 +9,7 @@
 		isValidBalance,
 		MAX_VACATION_BALANCE
 	} from '#lib/utils/limits.js';
+	import { changesBetween } from '#lib/utils/changes.js';
 	import Modal from '#lib/components/ui/Modal.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -49,6 +50,8 @@
 
 	const isEditing = $derived(!!user);
 
+	// The profile the form was loaded with (not reactive on purpose)
+	let loaded = { name: '', email: '', role: 'employee' as Role, startDate: '' };
 	// Whether the admin has typed a balance since the form was loaded (not reactive on purpose)
 	let balanceEdited = false;
 	// The balance an edit is based on; the server refuses to replace another one
@@ -76,7 +79,8 @@
 		vacationBalance = current?.vacationBalance ?? defaultVacationDays;
 		balanceEdited = false;
 		baseBalance = vacationBalance;
-		startDate = current?.startDate ? current.startDate.split('T')[0] : '';
+		startDate = current?.startDate ?? '';
+		loaded = { name, email, role, startDate };
 		errors = {};
 	}
 
@@ -115,15 +119,13 @@
 		isSubmitting = true;
 		try {
 			if (user) {
+				const profile = { name: name.trim(), email: email.trim(), role, startDate };
 				await admin.updateUser(user.id, {
-					name: name.trim(),
-					email: email.trim(),
-					role,
+					...changesBetween(loaded, profile),
 					...(balance !== baseBalance && {
 						vacationBalance: balance,
 						expectedBalance: baseBalance
-					}),
-					startDate: startDate || undefined
+					})
 				});
 				toast.success('User updated');
 			} else {

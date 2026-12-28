@@ -142,6 +142,7 @@ export interface UpdateUserForm {
 	vacationBalance?: number;
 	/** The balance the new one is based on; the server refuses to replace another one */
 	expectedBalance?: number;
+	/** An empty string removes the date */
 	startDate?: string;
 }
 

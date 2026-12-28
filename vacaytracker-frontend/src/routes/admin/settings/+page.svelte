@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
+	import { changesBetween, withChanges } from '#lib/utils/changes.js';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
@@ -18,7 +19,8 @@
 	// made-up values in their place could be saved by mistake.
 	let draft = $state<SettingsForm | null>(null);
 	let saved = $state.raw<SettingsForm | null>(null);
-	const hasChanges = $derived(JSON.stringify(draft) !== JSON.stringify(saved));
+	const changes = $derived(draft && saved ? changesBetween(saved, $state.snapshot(draft)) : {});
+	const hasChanges = $derived(Object.keys(changes).length > 0);
 
 	let isSaving = $state(false);
 	let isResetting = $state(false);
@@ -39,21 +41,20 @@
 	});
 
 	// The settings are also loaded again while someone edits them, for example after a newsletter
-	// was sent. That must not undo their edits.
+	// was sent. That must neither undo their edits nor hide what another admin has changed.
 	$effect.pre(() => {
 		const latest = admin.settings && editable(admin.settings);
 		untrack(() => {
-			if (!hasChanges) draft = latest;
+			draft = latest && withChanges(latest, changes);
 			saved = latest;
 		});
 	});
 
 	async function saveSettings(event: SubmitEvent) {
 		event.preventDefault();
-		if (!draft) return;
 		isSaving = true;
 		try {
-			await admin.updateSettings($state.snapshot(draft));
+			await admin.updateSettings(changes);
 			toast.success('Settings saved');
 		} catch (error) {
 			toast.error('Failed to save settings', error instanceof Error ? error.message : undefined);
