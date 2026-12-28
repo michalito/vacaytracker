@@ -6,6 +6,7 @@
 	import {
 		Mail,
 		Send,
+		KeyRound,
 		UserPlus,
 		Clock,
 		CheckCircle,
@@ -31,6 +32,13 @@
 			name: 'Welcome Email',
 			description: 'Sent to new users with login credentials',
 			icon: UserPlus,
+			color: 'text-ocean-500'
+		},
+		{
+			id: 'password_reset',
+			name: 'New Password',
+			description: 'Sent when an admin sets a new password',
+			icon: KeyRound,
 			color: 'text-ocean-500'
 		},
 		{

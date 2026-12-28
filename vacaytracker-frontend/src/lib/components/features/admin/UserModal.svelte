@@ -5,6 +5,7 @@
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import {
+		getPasswordError,
 		INVALID_BALANCE_MESSAGE,
 		isValidBalance,
 		MAX_VACATION_BALANCE
@@ -92,10 +93,11 @@
 			next.email = 'Invalid email format';
 		}
 
-		if (!isEditing && !password) {
-			next.password = 'Password is required for new users';
-		} else if (password && password.length < 8) {
-			next.password = 'Password must be at least 8 characters';
+		if (!isEditing) {
+			const passwordError = password
+				? getPasswordError(password)
+				: 'Password is required for new users';
+			if (passwordError) next.password = passwordError;
 		}
 
 		// Without a balance, the server gives a new user the company default
@@ -185,6 +187,8 @@
 				placeholder="Enter password"
 				bind:value={password}
 				error={errors.password}
+				autocomplete="new-password"
+				showPasswordToggle
 				required
 			/>
 		{/if}

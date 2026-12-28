@@ -183,6 +183,18 @@ deploy/restore.sh /var/backups/vacaytracker/vacaytracker-replaced.db
 
 ---
 
+## A Forgotten Password
+
+An admin sets a new one under Users. If the only admin forgot theirs, run this on the server:
+
+```bash
+docker compose exec api ./server reset-password admin@company.com
+```
+
+It prints a random password for that user and signs them out everywhere. It works for every user.
+
+---
+
 ## Logs and Monitoring
 
 ```bash

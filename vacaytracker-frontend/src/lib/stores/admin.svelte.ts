@@ -233,6 +233,16 @@ function createAdminStore() {
 		return saveUser(id, adminApi.updateBalance(id, balance, expectedBalance));
 	}
 
+	async function setPassword(id: string, password: string): Promise<void> {
+		try {
+			await adminApi.setPassword(id, password);
+		} catch (e) {
+			// Probably deleted by someone else
+			if (isStateConflict(e)) await refreshUsers();
+			throw e;
+		}
+	}
+
 	// The user's requests are deleted with them
 	async function refreshAfterDelete(id: string): Promise<void> {
 		await Promise.all([
@@ -309,6 +319,7 @@ function createAdminStore() {
 		fetchSettings,
 		createUser,
 		updateUser,
+		setPassword,
 		deleteUser,
 		updateBalance,
 		resetAllBalances,

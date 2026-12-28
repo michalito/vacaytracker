@@ -22,12 +22,13 @@
 
 | Topic | What happens |
 |-------|--------------|
-| Passwords | bcrypt with cost 10. 6 to 72 characters, and at most 72 bytes, because bcrypt ignores the rest. |
+| Passwords | bcrypt with cost 10. New ones have 8 to 72 characters, and at most 72 bytes, because bcrypt takes no more. |
 | Wrong email address or password | The same answer in the same time, so nobody learns who has an account. |
 | Token | JWT, HS256, valid for 24 hours. Other algorithms, issuers and tokens without an expiry are refused. |
 | Content of the token | The user's ID and a fingerprint of the password it was issued for. No role: that comes from the database with every request. |
-| End of a session | At once if the user is deleted or changes their password, for everybody if `JWT_SECRET` changes. Signing out makes the browser forget the token. |
+| End of a session | At once if the user is deleted or gets another password, for everybody if `JWT_SECRET` changes. Signing out makes the browser forget the token. |
 | Changing the password | Needs the current one. |
+| Forgotten passwords | An admin sets a new one, but not for themselves: that would work without the current one. `server reset-password` does it for the only admin, on the server. |
 
 ---
 
@@ -87,7 +88,7 @@ The token is in `localStorage`, where every script of the page can read it. That
 - The development setup has passwords that everybody can read in this repository. Its ports are only published on the own computer.
 - Both containers run as users without privileges. The production ports are only published on the server itself, for the proxy.
 - The database and its backups contain names, email addresses and password hashes. The backup script makes its files readable for their owner only.
-- The welcome email contains the first password in plain text. New users should change it.
+- The welcome email and the one about a new password contain it in plain text. People should change it.
 
 ---
 
@@ -101,8 +102,7 @@ The token is in `localStorage`, where every script of the page can read it. That
 
 | Limitation | What helps |
 |------------|------------|
-| Nobody can reset a forgotten password in the application | An admin can delete the user and create them again, which also deletes their requests |
-| Six characters are enough for a password | Tell people to use a long one |
+| Nobody has to change a password that an admin gave them | The email asks them to |
 | The login limit is per address, not per account | Watch the log for `LOGIN_FAILED` |
 | No second factor | |
 

@@ -56,7 +56,7 @@ func (a *app) run() (stop func()) {
 }
 
 var emailTemplates = []string{
-	"welcome", "request_submitted", "request_approved", "request_rejected", "admin_notification", "newsletter",
+	"welcome", "password_reset", "request_submitted", "request_approved", "request_rejected", "admin_notification", "newsletter",
 }
 
 func TestTestEmails_OnlyReachTheAdminWhoAsks(t *testing.T) {
@@ -91,6 +91,27 @@ func TestTestEmails_OnlyReachTheAdminWhoAsks(t *testing.T) {
 
 	unknown := a.request(http.MethodPost, "/api/admin/email/test", token, `{"template":"spam"}`)
 	assert.Equal(t, http.StatusBadRequest, unknown.Code)
+	assert.Empty(t, emails)
+}
+
+func TestSetPassword_TellsTheUser(t *testing.T) {
+	configure, emails := withResend(t, http.StatusOK, `{"id":"x"}`)
+	a := newApp(t, configure)
+	defer a.run()()
+	a.createUser("anna", domain.RoleEmployee)
+	admin, anna := a.token("admin@example.com"), a.token("anna@example.com")
+
+	short := a.request(http.MethodPut, "/api/admin/users/anna/password", admin, `{"password":"1234567"}`)
+	require.Equal(t, http.StatusBadRequest, short.Code)
+	rec := a.request(http.MethodPut, "/api/admin/users/anna/password", admin, `{"password":"12345678"}`)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), "12345678")
+	email := <-emails
+	assert.Equal(t, "anna@example.com", email.To)
+	assert.Contains(t, email.Text, "- Temporary Password: 12345678")
+	assert.Equal(t, http.StatusUnauthorized, a.request(http.MethodGet, "/api/auth/me", anna, "").Code)
+	assert.Equal(t, http.StatusOK, a.login("anna@example.com", "12345678").Code)
 	assert.Empty(t, emails)
 }
 

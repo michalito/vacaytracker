@@ -104,6 +104,7 @@ func TestEmail_WithoutConfigurationNothingHappens(t *testing.T) {
 	s := NewEmailService(&config.Config{}, users)
 
 	s.UserCreated(&domain.User{}, "secret")
+	s.PasswordReset(&domain.User{}, "secret")
 	s.RequestCreated(context.Background(), &domain.VacationRequest{})
 	s.RequestReviewed(context.Background(), &domain.VacationRequest{})
 	assertAppError(t, s.SendTest(context.Background(), "welcome", "a@test.com", &EmailContent{}), dto.ErrEmailNotConfigured)
@@ -134,9 +135,10 @@ func TestEmail_Contents(t *testing.T) {
 		StartDate: "2027-06-21", EndDate: "2027-06-25", TotalDays: 5, Status: domain.StatusRejected, RejectionReason: &reason,
 	})
 	s.UserCreated(owner, "p&ss'word")
+	s.PasswordReset(owner, "an<other")
 
 	emails := sentEmails(s, fake)
-	require.Len(t, emails, 2)
+	require.Len(t, emails, 3)
 
 	rejected := emails[0]
 	assert.Equal(t, "Vacation Request Update", rejected.Subject)
@@ -167,6 +169,26 @@ VacayTracker - Your vacation tracking companion
 	assert.Contains(t, welcome.Text, "- Temporary Password: p&ss'word\n")
 	assert.Contains(t, welcome.HTML, "p&amp;ss&#39;word")
 	assert.Contains(t, welcome.HTML, `href="https://vacay.example.com"`)
+
+	reset := emails[2]
+	assert.Equal(t, "Your New VacayTracker Password", reset.Subject)
+	assert.Equal(t, `Hi Pat O'Brien,
+
+An admin has given you a new password for VacayTracker. The old one no longer works, and you are signed out on all devices.
+
+Your login credentials:
+- Email: pat@test.com
+- Temporary Password: an<other
+
+Please change your password in your settings after signing in. If you did not ask for a new one, tell your admin.
+
+Login at: https://vacay.example.com
+
+---
+VacayTracker - Your vacation tracking companion
+`, reset.Text)
+	assert.Contains(t, reset.HTML, "an&lt;other")
+	assert.Contains(t, reset.HTML, "pat@test.com")
 }
 
 func TestEmail_SendTest(t *testing.T) {

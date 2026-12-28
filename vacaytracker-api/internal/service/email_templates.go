@@ -20,6 +20,7 @@ var emailFiles embed.FS
 // The names are also the ones the API uses for previews and test emails
 var (
 	welcomeEmail           = parseEmailTemplate("welcome", "Welcome to VacayTracker!")
+	passwordResetEmail     = parseEmailTemplate("password_reset", "Your New VacayTracker Password")
 	requestSubmittedEmail  = parseEmailTemplate("request_submitted", "Vacation Request Submitted")
 	requestApprovedEmail   = parseEmailTemplate("request_approved", "Vacation Request Approved!")
 	requestRejectedEmail   = parseEmailTemplate("request_rejected", "Vacation Request Update")
@@ -27,7 +28,8 @@ var (
 	newsletterEmail        = parseEmailTemplate("newsletter", "VacayTracker Monthly Summary")
 )
 
-type welcomeEmailData struct {
+// credentialsEmailData is what a user needs to sign in
+type credentialsEmailData struct {
 	UserName     string
 	UserEmail    string
 	TempPassword string

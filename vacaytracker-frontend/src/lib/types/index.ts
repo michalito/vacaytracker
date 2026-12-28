@@ -164,6 +164,7 @@ export interface NewsletterSendResponse {
 // Email Testing Types
 export type EmailTemplateType =
 	| 'welcome'
+	| 'password_reset'
 	| 'request_submitted'
 	| 'request_approved'
 	| 'request_rejected'

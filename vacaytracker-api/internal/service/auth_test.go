@@ -87,8 +87,8 @@ func TestHashPassword(t *testing.T) {
 		assert.True(t, strings.HasPrefix(hash, "$2"), "expected bcrypt hash prefix")
 	})
 
-	t.Run("minimum valid length (6 chars)", func(t *testing.T) {
-		hash, err := svc.HashPassword("abcdef")
+	t.Run("minimum valid length (8 chars)", func(t *testing.T) {
+		hash, err := svc.HashPassword("abcdefgh")
 		require.NoError(t, err)
 		assert.NotEmpty(t, hash)
 	})
@@ -101,17 +101,17 @@ func TestHashPassword(t *testing.T) {
 	})
 
 	t.Run("too short", func(t *testing.T) {
-		hash, err := svc.HashPassword("abc")
+		hash, err := svc.HashPassword("abcdefg")
 		assert.Error(t, err)
 		assert.Empty(t, hash)
-		assert.Contains(t, err.Error(), "at least 6 characters")
+		assert.Contains(t, err.Error(), "at least 8 characters")
 	})
 
 	t.Run("empty password", func(t *testing.T) {
 		hash, err := svc.HashPassword("")
 		assert.Error(t, err)
 		assert.Empty(t, hash)
-		assert.Contains(t, err.Error(), "at least 6 characters")
+		assert.Contains(t, err.Error(), "at least 8 characters")
 	})
 
 	t.Run("too long (>72 chars)", func(t *testing.T) {
@@ -123,7 +123,7 @@ func TestHashPassword(t *testing.T) {
 	})
 
 	t.Run("too short in characters, not in bytes", func(t *testing.T) {
-		_, err := svc.HashPassword("ééé")
+		_, err := svc.HashPassword("ééééééé")
 		assertAppError(t, err, dto.ErrValidation)
 	})
 

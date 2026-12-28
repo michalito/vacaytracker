@@ -158,6 +158,28 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToUserResponse(user))
 }
 
+// SetPassword handles PUT /api/admin/users/:id/password
+// Gives another user a new password and ends their sessions
+func (h *AdminHandler) SetPassword(c *gin.Context) {
+	var req dto.SetPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondInvalidBody(c, err)
+		return
+	}
+
+	user, err := h.userService.SetPassword(c.Request.Context(), c.Param("id"), req.Password, middleware.GetUserID(c))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+
+	h.emailService.PasswordReset(user, req.Password)
+
+	c.JSON(http.StatusOK, dto.MessageResponse{
+		Message: "Password changed successfully",
+	})
+}
+
 // DeleteUser handles DELETE /api/admin/users/:id
 // Deletes a user
 func (h *AdminHandler) DeleteUser(c *gin.Context) {

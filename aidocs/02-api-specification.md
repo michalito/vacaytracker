@@ -326,7 +326,7 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `currentPassword` | string | Yes | Must match current |
-| `newPassword` | string | Yes | Min 6 characters, max 72 bytes, no line breaks |
+| `newPassword` | string | Yes | Min 8 characters, max 72 bytes, no line breaks |
 
 **Response (200 OK):**
 ```json
@@ -780,7 +780,7 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `email` | string | Yes | Valid email that browsers accept in the login form, so without quotes or letters outside ASCII; unique |
-| `password` | string | Yes | Min 6 characters, max 72 bytes, no line breaks |
+| `password` | string | Yes | Min 8 characters, max 72 bytes, no line breaks |
 | `name` | string | Yes | Min 1, max 100 chars |
 | `role` | string | Yes | `admin` or `employee` |
 | `vacationBalance` | number | No | Whole number, 0-365. Default: the `defaultVacationDays` setting |
@@ -944,6 +944,49 @@ Authorization: Bearer <token>
 |------|--------|-----------|
 | `USER_NOT_FOUND` | 404 | User doesn't exist |
 | `FORBIDDEN` | 403 | Own account, or would leave no admins |
+
+**Implementation File:** `internal/handler/admin.go`
+
+---
+
+### PUT /api/admin/users/:id/password
+
+Give another user a new password, for example because they forgot theirs. This ends all of their sessions. They get an email with the password if email is configured.
+
+**Auth Required:** Yes (Admin only)
+
+**Request:**
+```http
+PUT /api/admin/users/550e8400-e29b-41d4-a716-446655440000/password HTTP/1.1
+Host: localhost:3000
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "password": "temporaryPassword123"
+}
+```
+
+**Request Schema:**
+
+| Field | Type | Required | Validation |
+|-------|------|----------|------------|
+| `password` | string | Yes | Min 8 characters, max 72 bytes, no line breaks |
+
+**Response (200 OK):**
+```json
+{
+  "message": "Password changed successfully"
+}
+```
+
+**Errors:**
+
+| Code | Status | Condition |
+|------|--------|-----------|
+| `USER_NOT_FOUND` | 404 | User doesn't exist |
+| `VALIDATION_ERROR` | 400 | Password too short/long |
+| `FORBIDDEN` | 403 | Own account: use [PUT /api/auth/password](#put-apiauthpassword) |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1292,7 +1335,7 @@ An email as the requesting admin would get it, with made-up data (the newsletter
 }
 ```
 
-`template` is one of `welcome`, `request_submitted`, `request_approved`, `request_rejected`, `admin_notification` and `newsletter`.
+`template` is one of `welcome`, `password_reset`, `request_submitted`, `request_approved`, `request_rejected`, `admin_notification` and `newsletter`.
 
 **Response (200 OK):**
 ```json

@@ -57,7 +57,12 @@ func (s *EmailService) requireConfigured() error {
 
 // UserCreated welcomes a new user and tells them the password to sign in with
 func (s *EmailService) UserCreated(user *domain.User, password string) {
-	s.notify(welcomeEmail, user.Email, "", welcomeEmailData{user.Name, user.Email, password})
+	s.notify(welcomeEmail, user.Email, "", credentialsEmailData{user.Name, user.Email, password})
+}
+
+// PasswordReset tells a user the new password that an admin gave them
+func (s *EmailService) PasswordReset(user *domain.User, password string) {
+	s.notify(passwordResetEmail, user.Email, "", credentialsEmailData{user.Name, user.Email, password})
 }
 
 // RequestCreated confirms a new request to its owner and asks the admins to review it, unless it
@@ -172,7 +177,9 @@ func (s *EmailService) Sample(name string, reader *domain.User) (*EmailContent, 
 
 	switch name {
 	case welcomeEmail.name:
-		return welcomeEmail.render(s.appURL, welcomeEmailData{reader.Name, reader.Email, "TestPassword123!"})
+		return welcomeEmail.render(s.appURL, credentialsEmailData{reader.Name, reader.Email, "TestPassword123!"})
+	case passwordResetEmail.name:
+		return passwordResetEmail.render(s.appURL, credentialsEmailData{reader.Name, reader.Email, "TestPassword123!"})
 	case requestSubmittedEmail.name:
 		return requestSubmittedEmail.render(s.appURL, request)
 	case requestApprovedEmail.name:

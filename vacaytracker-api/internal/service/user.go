@@ -49,6 +49,27 @@ func (s *UserService) Update(ctx context.Context, id string, req dto.UpdateUserR
 	})
 }
 
+// SetPassword gives another user a new password, for example because they forgot theirs. That ends
+// all of the user's sessions.
+func (s *UserService) SetPassword(ctx context.Context, id, password, currentUserID string) (*domain.User, error) {
+	// Changing the own password takes the current one, so that a session left open is not enough
+	if id == currentUserID {
+		return nil, dto.ErrForbiddenError("change your own password in your settings")
+	}
+	hash, err := s.authService.HashPassword(password)
+	if err != nil {
+		return nil, err
+	}
+
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.User, error) {
+		user, err := requireUser(ctx, tx.Users, id)
+		if err != nil {
+			return nil, err
+		}
+		return user, tx.Users.UpdatePassword(ctx, id, user.PasswordHash, hash)
+	})
+}
+
 // Delete deletes a user
 func (s *UserService) Delete(ctx context.Context, id, currentUserID string) error {
 	// Cannot delete self

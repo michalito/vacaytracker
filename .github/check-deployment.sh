@@ -96,6 +96,11 @@ done
 if flock docker-compose.prod.yml deploy/restore.sh "$backup"; then fail 'two restores at the same time'; fi
 expect admin@company.com "$(users)" 'users after the refused restore'
 
+step 'Whoever runs the server can replace a forgotten password'
+password=$(docker compose exec -T api ./server reset-password admin@company.com | sed -n 's/^New password: //p')
+expect 401 "$(request GET /api/auth/me)" 'the session with the old password'
+expect 200 "$(login "$password")" 'login with the new password'
+
 step 'Made-up addresses do not get around the login limit'
 for attempt in 1 2 3 4 5; do
 	expect 401 "$(login wrong-password "198.51.100.$attempt")" "wrong password $attempt"

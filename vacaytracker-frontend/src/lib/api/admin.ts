@@ -51,6 +51,13 @@ export const adminApi = {
 		});
 	},
 
+	setPassword: (id: string, password: string): Promise<void> => {
+		return request(`/admin/users/${id}/password`, {
+			method: 'PUT',
+			body: JSON.stringify({ password })
+		});
+	},
+
 	deleteUser: (id: string): Promise<void> => {
 		return request(`/admin/users/${id}`, { method: 'DELETE' });
 	},

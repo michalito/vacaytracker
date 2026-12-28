@@ -1,18 +1,20 @@
 <script lang="ts">
 	import type { User } from '#lib/types/index.js';
+	import { auth } from '#lib/stores/auth.svelte.js';
 	import { formatDateMedium } from '#lib/utils/date.js';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
-	import { Edit, Trash2 } from 'lucide-svelte';
+	import { Edit, KeyRound, Trash2 } from 'lucide-svelte';
 
 	interface Props {
 		users: User[];
 		onEdit: (user: User) => void;
+		onSetPassword: (user: User) => void;
 		onDelete: (user: User) => void;
 	}
 
-	let { users, onEdit, onDelete }: Props = $props();
+	let { users, onEdit, onSetPassword, onDelete }: Props = $props();
 
 	function displayDate(dateStr: string | undefined): string {
 		return dateStr ? formatDateMedium(dateStr) : '-';
@@ -65,6 +67,18 @@
 							>
 								<Edit class="w-4 h-4" />
 							</Button>
+							<!-- One's own is changed in the settings, which ask for the current one -->
+							{#if user.id !== auth.user?.id}
+								<Button
+									variant="ghost"
+									size="sm"
+									onclick={() => onSetPassword(user)}
+									aria-label={`Set a new password for ${user.name}`}
+									title={`Set a new password for ${user.name}`}
+								>
+									<KeyRound class="w-4 h-4" />
+								</Button>
+							{/if}
 							<Button
 								variant="ghost"
 								size="sm"
