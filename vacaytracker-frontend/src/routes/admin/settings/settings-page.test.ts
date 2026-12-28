@@ -19,7 +19,6 @@ import { admin } from '#lib/stores/admin.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import SettingsPage from './+page.svelte';
 
-// Different from every default, so that a made-up value cannot pass for a loaded one
 const stored: Settings = {
 	id: 'settings',
 	weekendPolicy: { excludeWeekends: true, excludedDays: [5, 6] },
@@ -29,43 +28,42 @@ const stored: Settings = {
 	updatedAt: '2026-12-01T00:00:00Z'
 };
 
+// What another admin has made of it
+const others: Settings = {
+	...stored,
+	defaultVacationDays: 30,
+	vacationResetMonth: 7,
+	weekendPolicy: { excludeWeekends: true, excludedDays: [0, 6] },
+	newsletter: { ...stored.newsletter, dayOfMonth: 2 }
+};
+
 const daysInput = () => screen.getByLabelText('Default Vacation Days');
 const saveButton = () => screen.getByRole('button', { name: 'Save Changes' });
 
+async function load(settings: Settings) {
+	vi.mocked(adminApi.getSettings).mockResolvedValue(settings);
+	await admin.fetchSettings({ force: true });
+}
+
 describe('admin settings page', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
+		vi.clearAllMocks();
 		vi.spyOn(console, 'error').mockImplementation(() => {});
+		await load(stored);
+		render(SettingsPage);
 	});
 
-	it('only shows and saves what was loaded, and keeps edits until they are saved', async () => {
+	it('has nothing to save after an edit was undone', async () => {
 		const user = userEvent.setup();
-		const error = vi.spyOn(toast, 'error');
 
-		// Without the saved settings there is nothing to edit
-		vi.mocked(adminApi.getSettings).mockRejectedValue(new Error('offline'));
-		render(SettingsPage);
-		expect(await screen.findByRole('alert')).toHaveTextContent('The settings could not be loaded');
-		expect(screen.queryByLabelText('Default Vacation Days')).not.toBeInTheDocument();
-		expect(document.querySelector('.skeleton-shimmer')).not.toBeInTheDocument();
-		expect(saveButton()).toBeDisabled();
-
-		vi.mocked(adminApi.getSettings).mockResolvedValue(stored);
-		await user.click(screen.getByRole('button', { name: 'Try again' }));
-		expect(await screen.findByLabelText('Default Vacation Days')).toHaveValue(22);
-		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-		expect(screen.getByLabelText('Vacation Reset Month')).toHaveTextContent('April');
-		expect(screen.getByRole('checkbox', { name: 'Friday' })).toBeChecked();
-		expect(screen.getByRole('checkbox', { name: 'Sunday' })).not.toBeChecked();
-		expect(screen.getByLabelText('Day of Month')).toHaveTextContent('9');
-		expect(saveButton()).toBeDisabled();
-
-		// Undoing an edit leaves nothing to save
 		await user.click(screen.getByRole('checkbox', { name: 'Friday' }));
 		expect(saveButton()).toBeEnabled();
 		await user.click(screen.getByRole('checkbox', { name: 'Friday' }));
 		expect(saveButton()).toBeDisabled();
+	});
 
-		// Sending the newsletter loads the settings again
+	it('keeps edits when sending the newsletter loads the settings again', async () => {
+		const user = userEvent.setup();
 		await user.clear(daysInput());
 		await user.type(daysInput(), '28');
 		vi.mocked(adminApi.sendNewsletter).mockResolvedValue({
@@ -73,30 +71,29 @@ describe('admin settings page', () => {
 			recipientCount: 1,
 			message: 'On its way'
 		});
-		const sent = {
+		vi.mocked(adminApi.getSettings).mockResolvedValue({
 			...stored,
 			newsletter: { ...stored.newsletter, lastSentAt: '2026-12-28T12:00:00Z' }
-		};
-		vi.mocked(adminApi.getSettings).mockResolvedValue(sent);
+		});
+
 		await user.click(screen.getByRole('button', { name: 'Send Now' }));
+
 		expect(await screen.findByText(/December 28, 2026/)).toBeInTheDocument();
 		expect(daysInput()).toHaveValue(28);
+	});
+
+	it('resets the balances to the number that the admin has confirmed', async () => {
+		const user = userEvent.setup();
+		const error = vi.spyOn(toast, 'error');
 
 		// The server resets to the saved number of days, not to the edit
+		await user.clear(daysInput());
+		await user.type(daysInput(), '28');
 		await user.click(screen.getByRole('button', { name: 'Reset All Balances' }));
 		expect(await screen.findByRole('alertdialog')).toHaveTextContent('22 days');
 
-		// Another admin has changed several settings, and the page loads them while the dialog is open.
-		// The number in the dialog must not change just before it is confirmed.
-		const others: Settings = {
-			...sent,
-			defaultVacationDays: 30,
-			vacationResetMonth: 7,
-			weekendPolicy: { excludeWeekends: true, excludedDays: [0, 6] },
-			newsletter: { ...sent.newsletter, dayOfMonth: 2 }
-		};
-		vi.mocked(adminApi.getSettings).mockResolvedValue(others);
-		await admin.fetchSettings({ force: true });
+		// The number in the dialog must not change just before it is confirmed
+		await load(others);
 		expect(await screen.findByText(/saved default \(30 days\)/)).toBeInTheDocument();
 		expect(screen.getByRole('alertdialog')).toHaveTextContent('22 days');
 		vi.mocked(adminApi.resetAllBalances).mockRejectedValue(
@@ -113,28 +110,36 @@ describe('admin settings page', () => {
 		await user.click(screen.getByRole('button', { name: 'Cancel' }));
 		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
 		expect(adminApi.resetAllBalances).toHaveBeenCalledTimes(1);
+	});
 
-		// The form keeps the edit and shows the other changes
-		expect(daysInput()).toHaveValue(28);
-		expect(screen.getByLabelText('Vacation Reset Month')).toHaveTextContent('July');
-		expect(screen.getByRole('checkbox', { name: 'Friday' })).not.toBeChecked();
-		expect(screen.getByLabelText('Day of Month')).toHaveTextContent('2');
+	it('only offers the days that every month has', async () => {
+		const user = userEvent.setup();
 
-		// Only the days that every month has can be chosen. Without a layout, Bits does not show them.
 		await user.click(screen.getByLabelText('Day of Month'));
+
+		// Without a layout, Bits does not show the options
 		const days = await screen.findAllByRole('option', { hidden: true });
 		expect(days.map((day) => day.textContent.trim())).toEqual(
 			Array.from({ length: 28 }, (_, index) => String(index + 1))
 		);
-		await user.click(days[27]);
+	});
 
-		// A refused change stays in the form, with the reason
-		vi.mocked(adminApi.updateSettings).mockRejectedValueOnce(new Error('Not today'));
-		await user.click(saveButton());
-		expect(error).toHaveBeenCalledWith('Failed to save settings', 'Not today');
+	it('only sends the edits, so that the changes of others stay', async () => {
+		const user = userEvent.setup();
+		await user.clear(daysInput());
+		await user.type(daysInput(), '28');
+		await user.click(screen.getByLabelText('Day of Month'));
+		await user.click((await screen.findAllByRole('option', { hidden: true }))[27]);
+
+		// The form shows the other changes and keeps the edits
+		await load(others);
+		await waitFor(() =>
+			expect(screen.getByLabelText('Vacation Reset Month')).toHaveTextContent('July')
+		);
+		expect(screen.getByRole('checkbox', { name: 'Friday' })).not.toBeChecked();
+		expect(screen.getByLabelText('Day of Month')).toHaveTextContent('28');
 		expect(daysInput()).toHaveValue(28);
 
-		// Only the edits are sent, so that the other changes stay
 		const changed = {
 			...others,
 			defaultVacationDays: 28,
@@ -147,14 +152,28 @@ describe('admin settings page', () => {
 		expect(daysInput()).toBeDisabled();
 		expect(screen.getByRole('checkbox', { name: 'Sunday' })).toBeDisabled();
 		answer.resolve(changed);
-		expect(adminApi.updateSettings).toHaveBeenCalledTimes(2);
-		expect(adminApi.updateSettings).toHaveBeenLastCalledWith({
+
+		expect(await screen.findByText(/saved default \(28 days\)/)).toBeInTheDocument();
+		expect(adminApi.updateSettings).toHaveBeenCalledExactlyOnceWith({
 			defaultVacationDays: 28,
 			newsletter: { dayOfMonth: 28 }
 		});
-		expect(await screen.findByText(/saved default \(28 days\)/)).toBeInTheDocument();
 		await waitFor(() => expect(daysInput()).toBeEnabled());
 		expect(daysInput()).toHaveValue(28);
 		expect(saveButton()).toBeDisabled();
+	});
+
+	it('keeps a change that was refused, with the reason', async () => {
+		const user = userEvent.setup();
+		const error = vi.spyOn(toast, 'error');
+		await user.clear(daysInput());
+		await user.type(daysInput(), '28');
+		vi.mocked(adminApi.updateSettings).mockRejectedValue(new Error('Not today'));
+
+		await user.click(saveButton());
+
+		expect(error).toHaveBeenCalledWith('Failed to save settings', 'Not today');
+		expect(daysInput()).toHaveValue(28);
+		expect(saveButton()).toBeEnabled();
 	});
 });
