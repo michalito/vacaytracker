@@ -265,18 +265,17 @@ Database:
 
 ## aidocs/ Reference
 
-The `aidocs/` directory contains detailed implementation documentation:
-- `00-architecture-overview.md` — System architecture diagrams
-- `01-database-schema.md` — SQLite tables and migrations
+The `aidocs/` directory describes the application as it is. Update it together with the code:
+- `00-architecture-overview.md` — The parts, how they work together, design decisions
+- `01-database-schema.md` — Meaning of the tables, migrations
 - `02-api-specification.md` — Complete REST API documentation
-- `03-implementation-roadmap.md` — Feature phases and dependencies
-- `04-backend-tasks.md` — Backend implementation checklist
-- `05-frontend-tasks.md` — Frontend implementation roadmap
-- `06-component-inventory.md` — Component specs (entities, repos, services, handlers)
-- `07-testing-strategy.md` — Testing pyramid and stack (testify, httptest, Vitest)
-- `08-security-checklist.md` — Security guidelines
-- `09-deployment-guide.md` — Production deployment
-- `10-development-workflow.md` — Git workflow and branch strategy
+- `06-component-inventory.md` — What exists where: services, handlers, components, stores
+- `07-testing-strategy.md` — Which kind of test for what, helpers
+- `08-security-checklist.md` — What protects what, known limitations
+- `09-deployment-guide.md` — Installation, settings, update, backup
+- `10-development-workflow.md` — Branches, commits, CI
+
+`03-implementation-roadmap.md`, `04-backend-tasks.md`, `05-frontend-tasks.md`, `docs/features.md` and `docs/go.md` are the plans from before the application was built. They are outdated: do not follow or update them.
 
 ## Important Guidelines
 

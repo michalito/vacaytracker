@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/google/uuid"
-
 	"vacaytracker-api/internal/domain"
 	"vacaytracker-api/internal/repository"
 )
@@ -25,17 +23,8 @@ func NewUserRepository(db querier) *UserRepository {
 	return &UserRepository{db: db}
 }
 
-// generateUserID generates a unique user ID with prefix
-func generateUserID() string {
-	return "usr_" + uuid.New().String()[:8]
-}
-
 // Create inserts a new user into the database
 func (r *UserRepository) Create(ctx context.Context, user *domain.User) error {
-	if user.ID == "" {
-		user.ID = generateUserID()
-	}
-
 	emailPrefsJSON, err := user.EmailPreferences.ToJSONString()
 	if err != nil {
 		return fmt.Errorf("failed to serialize email preferences: %w", err)

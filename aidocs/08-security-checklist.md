@@ -1,556 +1,132 @@
-# 08 - Security Checklist
+# 08 - Security
 
-> Security requirements and OWASP compliance for VacayTracker
+> What protects what, where it is implemented, and which risks remain
 
 ## Table of Contents
 
-1. [Authentication Security](#authentication-security)
-2. [Authorization Security](#authorization-security)
-3. [Input Validation](#input-validation)
-4. [Data Protection](#data-protection)
-5. [API Security](#api-security)
-6. [Frontend Security](#frontend-security)
-7. [Infrastructure Security](#infrastructure-security)
-8. [OWASP Top 10 Compliance](#owasp-top-10-compliance)
+1. [Sign-in and Sessions](#sign-in-and-sessions)
+2. [Who May Do What](#who-may-do-what)
+3. [Limits](#limits)
+4. [Input and Output](#input-and-output)
+5. [Browser](#browser)
+6. [Secrets and Data](#secrets-and-data)
+7. [Logs](#logs)
+8. [Known Limitations](#known-limitations)
+9. [Checklists](#checklists)
 
 ---
 
-## Authentication Security
+## Sign-in and Sessions
 
-### Password Requirements
+`internal/service/auth.go`, `internal/middleware/auth.go`
 
-| Requirement | Implementation | Status |
-|-------------|----------------|--------|
-| **Minimum length** | 6 characters | - [ ] |
-| **Maximum length** | 72 characters (bcrypt limit) | - [ ] |
-| **Hashing algorithm** | bcrypt | - [ ] |
-| **Cost factor** | 10 rounds | - [ ] |
-| **No plaintext storage** | Only hash stored in DB | - [ ] |
-
-### Implementation
-
-```go
-// internal/service/auth.go
-func (s *AuthService) HashPassword(password string) (string, error) {
-    // Validate length before hashing
-    if len(password) < 6 {
-        return "", errors.New("password must be at least 6 characters")
-    }
-    if len(password) > 72 {
-        return "", errors.New("password cannot exceed 72 characters")
-    }
-
-    // bcrypt with cost 10
-    bytes, err := bcrypt.GenerateFromPassword([]byte(password), 10)
-    return string(bytes), err
-}
-```
-
-### JWT Token Security
-
-| Requirement | Implementation | Status |
-|-------------|----------------|--------|
-| **Algorithm** | HS256 (HMAC-SHA256) | - [ ] |
-| **Secret length** | Minimum 32 characters | - [ ] |
-| **Token expiry** | 24 hours | - [ ] |
-| **Claims validation** | Expiry, issuer, subject | - [ ] |
-| **No sensitive data in payload** | Only ID, email, role | - [ ] |
-
-### Implementation
-
-```go
-// Validate JWT secret at startup
-func Load() *Config {
-    cfg := &Config{
-        JWTSecret: mustGetEnv("JWT_SECRET"),
-    }
-
-    if len(cfg.JWTSecret) < 32 {
-        log.Fatal("JWT_SECRET must be at least 32 characters")
-    }
-
-    return cfg
-}
-
-// Generate token with minimal claims
-func (s *AuthService) GenerateToken(user *domain.User) (string, error) {
-    claims := jwt.MapClaims{
-        "sub":   user.ID,           // Subject (user ID)
-        "email": user.Email,         // Email for display
-        "role":  user.Role,          // Role for authorization
-        "exp":   time.Now().Add(24 * time.Hour).Unix(),
-        "iat":   time.Now().Unix(),
-    }
-    // Note: NO password hash, balance, or other sensitive data
-
-    token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-    return token.SignedString([]byte(s.cfg.JWTSecret))
-}
-```
-
-### Checklist
-
-- [ ] JWT secret is at least 32 characters
-- [ ] JWT secret is randomly generated (not hardcoded)
-- [ ] JWT secret is stored in environment variable
-- [ ] Token expiry is enforced (24h)
-- [ ] Invalid tokens return 401 Unauthorized
-- [ ] Expired tokens return 401 Unauthorized
-- [ ] Token validation checks signature algorithm
+| Topic | What happens |
+|-------|--------------|
+| Passwords | bcrypt with cost 10. 6 to 72 characters, and at most 72 bytes, because bcrypt ignores the rest. |
+| Wrong email address or password | The same answer in the same time, so nobody learns who has an account. |
+| Token | JWT, HS256, valid for 24 hours. Other algorithms, issuers and tokens without an expiry are refused. |
+| Content of the token | The user's ID and a fingerprint of the password it was issued for. No role: that comes from the database with every request. |
+| End of a session | At once if the user is deleted or changes their password, for everybody if `JWT_SECRET` changes. Signing out makes the browser forget the token. |
+| Changing the password | Needs the current one. |
 
 ---
 
-## Authorization Security
+## Who May Do What
 
-### Role-Based Access Control
+`internal/server/router.go`, `internal/service/`
 
-| Role | Permissions |
-|------|-------------|
-| **Employee** | View own requests, create requests, cancel own pending requests, view team calendar |
-| **Admin** | All employee permissions + manage all users + approve/reject requests + manage settings |
-
-### Route Protection
-
-| Route Pattern | Required Role | Middleware |
-|---------------|---------------|------------|
-| `/api/auth/login` | None | - |
-| `/api/auth/*` (authenticated) | Any authenticated | RequireAuth |
-| `/api/vacation/*` | Employee or Admin | RequireAuth |
-| `/api/admin/*` | Admin only | RequireAuth + RequireAdmin |
-
-### Implementation
-
-```go
-// Middleware chain for admin routes
-admin := api.Group("/admin")
-admin.Use(m.Auth.RequireAuth())   // First: validate JWT
-admin.Use(m.Auth.RequireAdmin())  // Second: check role
-
-// RequireAdmin middleware
-func (m *AuthMiddleware) RequireAdmin() gin.HandlerFunc {
-    return func(c *gin.Context) {
-        role, exists := c.Get("userRole")
-        if !exists {
-            c.AbortWithStatusJSON(401, dto.ErrorResponse{
-                Code:    "AUTH_TOKEN_MISSING",
-                Message: "Authentication required",
-            })
-            return
-        }
-
-        if role.(domain.Role) != domain.RoleAdmin {
-            c.AbortWithStatusJSON(403, dto.ErrorResponse{
-                Code:    "ADMIN_REQUIRED",
-                Message: "Admin role required",
-            })
-            return
-        }
-
-        c.Next()
-    }
-}
-```
-
-### Business Rule Enforcement
-
-| Rule | Implementation | Status |
-|------|----------------|--------|
-| **Cannot delete self** | Check `userID != currentUserID` | - [ ] |
-| **Cannot delete last admin** | Check admin count > 1 | - [ ] |
-| **Cannot demote last admin** | Check admin count > 1 | - [ ] |
-| **Cannot modify own role** | Check `userID != currentUserID` | - [ ] |
-| **Employee can only cancel own requests** | Check `request.UserID == userID` | - [ ] |
-| **Employee can only view own requests** | Filter by `userID` | - [ ] |
-
-### Checklist
-
-- [ ] All protected routes use RequireAuth middleware
-- [ ] Admin routes use RequireAdmin middleware
-- [ ] Resource ownership is verified before modification
-- [ ] Business rules prevent privilege escalation
-- [ ] Error messages don't reveal sensitive information
+- Everything below `/api` needs a session, except for the login. Everything below `/api/admin` needs an admin. This is decided for the group of routes, so a new route cannot forget it.
+- Employees only see and cancel their own requests.
+- Everybody signed in sees the approved vacations of the team: names and dates, but no reasons and no balances.
+- Admins cannot delete themselves or change their own role, and the last admin cannot be deleted or demoted.
+- The frontend hides what someone may not do. That is a convenience and protects nothing.
 
 ---
 
-## Input Validation
+## Limits
 
-### Request Validation
+`internal/middleware/ratelimit.go`
 
-| Field | Validations | Status |
-|-------|-------------|--------|
-| **Email** | Required, valid format, unique | - [ ] |
-| **Password** | Required, 6-72 chars | - [ ] |
-| **Name** | Required, 1-100 chars | - [ ] |
-| **Role** | Required, enum (admin/employee) | - [ ] |
-| **Start Date** | Required, DD/MM/YYYY format, not in past | - [ ] |
-| **End Date** | Required, DD/MM/YYYY format, >= start date | - [ ] |
-| **Reason** | Optional, max 500 chars | - [ ] |
+| Limit | Counted per | Purpose |
+|-------|-------------|---------|
+| 5 failed logins per minute | Client address (IPv6: network, /64) | Guessing passwords |
+| 100 requests per minute | User | Runaway scripts |
 
-### Implementation (Go Struct Tags)
-
-```go
-// internal/dto/request.go
-type LoginRequest struct {
-    Email    string `json:"email" binding:"required,email"`
-    Password string `json:"password" binding:"required,min=6"`
-}
-
-type CreateUserRequest struct {
-    Email           string  `json:"email" binding:"required,email"`
-    Password        string  `json:"password" binding:"required,min=6,max=72"`
-    Name            string  `json:"name" binding:"required,min=1,max=100"`
-    Role            string  `json:"role" binding:"required,oneof=admin employee"`
-    VacationBalance *int    `json:"vacationBalance" binding:"omitempty,min=0"`
-    StartDate       *string `json:"startDate"` // Custom validation
-}
-```
-
-### SQL Injection Prevention
-
-```go
-// SAFE: Using parameterized queries
-query := "SELECT * FROM users WHERE email = ?"
-db.QueryRow(query, email)
-
-// UNSAFE: String concatenation (NEVER DO THIS)
-query := "SELECT * FROM users WHERE email = '" + email + "'"  // SQL INJECTION!
-```
-
-### Checklist
-
-- [ ] All user inputs are validated
-- [ ] SQL queries use parameterized statements
-- [ ] Email format is validated
-- [ ] Date formats are validated
-- [ ] String lengths are enforced
-- [ ] Enum values are validated
-- [ ] Numeric ranges are validated
+The client address comes from `X-Forwarded-For`, but only if the request came from an address in `TRUSTED_PROXIES`. Otherwise anybody could make up a new address for each attempt. The [deployment guide](./09-deployment-guide.md#the-proxy) explains the setting.
 
 ---
 
-## Data Protection
+## Input and Output
 
-### Sensitive Data Handling
-
-| Data Type | Storage | Transmission | Display |
-|-----------|---------|--------------|---------|
-| **Passwords** | bcrypt hash only | HTTPS only | Never displayed |
-| **JWT Secret** | Environment variable | N/A | Never exposed |
-| **Email** | Plaintext (DB) | HTTPS | Visible to admin |
-| **Vacation balance** | Plaintext (DB) | HTTPS | Visible to user/admin |
-
-### Data Masking
-
-```go
-// User domain - password hash never serialized
-type User struct {
-    ID           string `json:"id"`
-    Email        string `json:"email"`
-    PasswordHash string `json:"-"` // NEVER exposed in JSON
-    Name         string `json:"name"`
-    // ...
-}
-```
-
-### Environment Security
-
-```bash
-# Required secrets (generate securely)
-JWT_SECRET=<random-32-plus-chars>
-ADMIN_PASSWORD=<secure-password>
-
-# Generate secure secret:
-openssl rand -base64 32
-```
-
-### Checklist
-
-- [ ] Password hashes never exposed in API responses
-- [ ] JWT secret stored in environment variable
-- [ ] .env file in .gitignore
-- [ ] Database file has appropriate permissions
-- [ ] Sensitive logs are filtered
-- [ ] Production secrets differ from development
+- **Validation**: Every request has a type with rules in `internal/dto/request.go`. The services check rules that need the database.
+- **SQL**: Only with placeholders. Text from users never becomes part of a statement.
+- **Emails**: `html/template` escapes everything that users enter.
+- **Errors**: The API hides the text of unexpected errors and logs it instead.
+- **Requests from other sites**: The API sends no CORS headers, so browsers do not let other sites read its answers. The session is not a cookie, so other sites cannot use it either (CSRF).
 
 ---
 
-## API Security
+## Browser
 
-### CORS Configuration
+| Header | Pages (`vite.config.ts`, `src/hooks.server.ts`) | API (`internal/middleware/security.go`) |
+|--------|-------|-----|
+| `Content-Security-Policy` | Scripts, fonts, images and requests only from and to the own site. Inline scripts only if SvelteKit wrote them. | Nothing is allowed, the answers are data |
+| `X-Frame-Options`, `frame-ancestors` | No other site may show the application in a frame | The same |
+| `X-Content-Type-Options` | `nosniff` | The same |
+| `Referrer-Policy` | `same-origin` | `no-referrer` |
+| `Cache-Control` | | `no-store` |
+| `Strict-Transport-Security` | Added by certbot | Yes |
 
-```go
-// internal/middleware/cors.go
-func CORS(allowOrigin string) gin.HandlerFunc {
-    return func(c *gin.Context) {
-        origin := c.GetHeader("Origin")
-
-        // Only allow specific origins
-        allowedOrigins := map[string]bool{
-            allowOrigin:               true,
-            "http://localhost:5173":   true, // Dev frontend
-            "http://localhost:3000":   true, // Dev backend
-        }
-
-        if allowedOrigins[origin] {
-            c.Header("Access-Control-Allow-Origin", origin)
-        }
-
-        c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-        c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Accept, Authorization")
-        c.Header("Access-Control-Allow-Credentials", "true")
-        c.Header("Access-Control-Max-Age", "86400")
-
-        if c.Request.Method == "OPTIONS" {
-            c.AbortWithStatus(204)
-            return
-        }
-
-        c.Next()
-    }
-}
-```
-
-### Rate Limiting (Production)
-
-Per client address (`internal/middleware/ratelimit.go`):
-- Login: 5 attempts per minute
-- API: 100 requests per minute
-
-The address is that of the connection. `X-Forwarded-For` only counts if it comes from a proxy in `TRUSTED_PROXIES`, because anyone can send that header (see the reverse proxy section of `09-deployment-guide.md`).
-
-### Security Headers
-
-```go
-// Add in production
-func SecurityHeaders() gin.HandlerFunc {
-    return func(c *gin.Context) {
-        c.Header("X-Content-Type-Options", "nosniff")
-        c.Header("X-Frame-Options", "DENY")
-        c.Header("X-XSS-Protection", "1; mode=block")
-        c.Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-        c.Header("Content-Security-Policy", "default-src 'self'")
-        c.Next()
-    }
-}
-```
-
-### Checklist
-
-- [ ] CORS configured with specific origins
-- [ ] OPTIONS requests handled for preflight
-- [ ] Rate limiting implemented (production)
-- [ ] Security headers set (production)
-- [ ] HTTPS enforced (production)
+The token is in `localStorage`, where every script of the page can read it. That is why no foreign script may run: Svelte escapes what it shows, `{@html}` is not used, and the content security policy is the second line of defence. Previews of emails are shown in a frame with `sandbox`, which runs no scripts at all.
 
 ---
 
-## Frontend Security
+## Secrets and Data
 
-### XSS Prevention
-
-```svelte
-<!-- Svelte automatically escapes by default -->
-<p>{userInput}</p>  <!-- SAFE: escaped -->
-
-<!-- Only use @html with sanitized content -->
-{@html sanitizedHtml}  <!-- DANGEROUS if not sanitized -->
-```
-
-### Token Storage
-
-```typescript
-// Store JWT in localStorage (acceptable for this app)
-// For higher security apps, consider httpOnly cookies
-
-export function setAuthToken(token: string): void {
-    localStorage.setItem('auth_token', token);
-}
-
-export function clearAuthToken(): void {
-    localStorage.removeItem('auth_token');
-}
-
-// Token is sent via Authorization header (not cookies)
-// This prevents CSRF attacks
-```
-
-### Input Sanitization
-
-```typescript
-// Validate on frontend before sending
-function validateEmail(email: string): boolean {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(email);
-}
-
-function validatePassword(password: string): boolean {
-    return password.length >= 6 && password.length <= 72;
-}
-
-function validateDateRange(start: string, end: string): boolean {
-    const startDate = new Date(start);
-    const endDate = new Date(end);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    return startDate >= today && endDate >= startDate;
-}
-```
-
-### Checklist
-
-- [ ] All user inputs validated before API calls
-- [ ] Svelte's default escaping used (no raw HTML)
-- [ ] JWT stored in localStorage, sent via header
-- [ ] Form validation provides user feedback
-- [ ] Error messages don't expose sensitive info
+- Secrets are in `.env`, which Git ignores. `docker-compose.prod.yml` does not start without `JWT_SECRET` and `ADMIN_PASSWORD`, and the API refuses a `JWT_SECRET` with fewer than 32 characters.
+- The development setup has passwords that everybody can read in this repository. Its ports are only published on the own computer.
+- Both containers run as users without privileges. The production ports are only published on the server itself, for the proxy.
+- The database and its backups contain names, email addresses and password hashes. The backup script makes its files readable for their owner only.
+- The welcome email contains the first password in plain text. New users should change it.
 
 ---
 
-## Infrastructure Security
+## Logs
 
-### SQLite Security
-
-```go
-// Enable foreign keys and WAL mode
-dsn := fmt.Sprintf("%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)", dbPath)
-
-// File permissions (Unix)
-// Database file: 600 (rw-------)
-// Data directory: 700 (rwx------)
-```
-
-### Environment Variables
-
-| Variable | Required | Security Level |
-|----------|----------|----------------|
-| `JWT_SECRET` | Yes | High - must be random, 32+ chars |
-| `ADMIN_PASSWORD` | Yes | High - initial admin password |
-| `RESEND_API_KEY` | No | Medium - email service key |
-| `TRUSTED_PROXIES` | Behind a proxy | Medium - who may name the client address for the rate limits |
-| `DB_PATH` | No | Low - file path |
-| `PORT` | No | Low - server port |
-
-### Production Checklist
-
-- [ ] HTTPS enforced (TLS 1.2+)
-- [ ] JWT_SECRET is cryptographically random
-- [ ] Database file has restricted permissions
-- [ ] Logs don't contain sensitive data
-- [ ] Error pages don't leak stack traces
-- [ ] .env files are not deployed
-- [ ] Docker runs as non-root user
+`internal/middleware/logging.go` writes a line with `[SECURITY]` for successful and failed logins, refused requests, exceeded limits and every change by an admin, with the client address and the user. Passwords, tokens and request bodies are never logged.
 
 ---
 
-## OWASP Top 10 Compliance
+## Known Limitations
 
-### A01:2021 - Broken Access Control
-
-| Control | Implementation | Status |
-|---------|----------------|--------|
-| Deny by default | All routes require auth except login | - [ ] |
-| Enforce ownership | Users can only access own resources | - [ ] |
-| Rate limiting | Prevent brute force (production) | - [ ] |
-| CORS | Restrict to known origins | - [ ] |
-
-### A02:2021 - Cryptographic Failures
-
-| Control | Implementation | Status |
-|---------|----------------|--------|
-| Password hashing | bcrypt with cost 10 | - [ ] |
-| TLS in transit | HTTPS enforced (production) | - [ ] |
-| Secure secrets | Environment variables | - [ ] |
-
-### A03:2021 - Injection
-
-| Control | Implementation | Status |
-|---------|----------------|--------|
-| SQL injection | Parameterized queries | - [ ] |
-| NoSQL injection | N/A (SQLite) | N/A |
-| Command injection | No shell commands | N/A |
-
-### A04:2021 - Insecure Design
-
-| Control | Implementation | Status |
-|---------|----------------|--------|
-| Threat modeling | Business rules enforced | - [ ] |
-| Secure defaults | Auth required by default | - [ ] |
-| Input validation | All inputs validated | - [ ] |
-
-### A05:2021 - Security Misconfiguration
-
-| Control | Implementation | Status |
-|---------|----------------|--------|
-| Security headers | Set in production | - [ ] |
-| Error handling | Generic errors to client | - [ ] |
-| Default credentials | Changed on first run | - [ ] |
-
-### A06:2021 - Vulnerable Components
-
-| Control | Implementation | Status |
-|---------|----------------|--------|
-| Dependency audit | `go mod verify`, `npm audit` | - [ ] |
-| Update policy | Regular dependency updates | - [ ] |
-
-### A07:2021 - Authentication Failures
-
-| Control | Implementation | Status |
-|---------|----------------|--------|
-| Password policy | 6+ chars required | - [ ] |
-| Brute force protection | Rate limiting (production) | - [ ] |
-| Session management | JWT with expiry | - [ ] |
-
-### A08:2021 - Software and Data Integrity
-
-| Control | Implementation | Status |
-|---------|----------------|--------|
-| CI/CD security | GitHub Actions with secrets | - [ ] |
-| Dependency integrity | Lock files committed | - [ ] |
-
-### A09:2021 - Security Logging
-
-| Control | Implementation | Status |
-|---------|----------------|--------|
-| Login attempts | Logged with timestamp | - [ ] |
-| Failed auth | Logged without password | - [ ] |
-| Admin actions | Logged with user ID | - [ ] |
-
-### A10:2021 - Server-Side Request Forgery
-
-| Control | Implementation | Status |
-|---------|----------------|--------|
-| External requests | Only to Resend API | - [ ] |
-| URL validation | N/A (no user-supplied URLs) | N/A |
+| Limitation | What helps |
+|------------|------------|
+| Nobody can reset a forgotten password in the application | An admin can delete the user and create them again, which also deletes their requests |
+| Six characters are enough for a password | Tell people to use a long one |
+| The login limit is per address, not per account | Watch the log for `LOGIN_FAILED` |
+| No second factor | |
 
 ---
 
-## Security Review Checklist
+## Checklists
 
-### Pre-Deployment
+### When you change the code
 
-- [ ] All secrets are environment variables
-- [ ] JWT secret is 32+ characters
-- [ ] Password hashing uses bcrypt
-- [ ] All routes have appropriate auth
-- [ ] SQL queries are parameterized
-- [ ] CORS is properly configured
-- [ ] Input validation is complete
-- [ ] Error messages are generic
+- [ ] New routes are in the right group in `router.go`.
+- [ ] A user cannot reach other people's data by changing an ID.
+- [ ] Requests have validation rules, including maximum lengths.
+- [ ] SQL uses placeholders.
+- [ ] Nothing secret is in answers, logs or the repository.
+- [ ] Nothing is loaded from other sites.
 
-### Post-Deployment
+CI looks for known vulnerabilities in the dependencies (`govulncheck`, `npm audit`).
 
-- [ ] HTTPS is enforced
-- [ ] Security headers are set
-- [ ] Rate limiting is active
-- [ ] Logs are monitored
-- [ ] Dependencies are up to date
-- [ ] Backup strategy is in place
+### When you install it
 
----
+Follow the [deployment guide](./09-deployment-guide.md), and in particular:
 
-## Related Documents
-
-- [02-api-specification.md](./02-api-specification.md) - API authentication details
-- [04-backend-tasks.md](./04-backend-tasks.md) - Security implementation
-- [09-deployment-guide.md](./09-deployment-guide.md) - Production security
+- [ ] `JWT_SECRET` and `ADMIN_PASSWORD` are random, and `.env` is only readable for its owner.
+- [ ] The address uses https, and http leads there.
+- [ ] The access log shows the addresses of clients, not of the proxy.
+- [ ] The first admin has changed their password.
+- [ ] Backups are made, copied to another machine, and one has been restored as a test.
