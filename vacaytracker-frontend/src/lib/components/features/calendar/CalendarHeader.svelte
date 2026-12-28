@@ -12,12 +12,6 @@
 	} from '#lib/utils/date.js';
 	import { ChevronLeft, ChevronRight, Calendar, CalendarDays } from 'lucide-svelte';
 
-	interface Props {
-		class?: string;
-	}
-
-	let { class: className = '' }: Props = $props();
-
 	const title = $derived(
 		calendar.viewType === 'month'
 			? formatMonthYear(calendar.currentDate)
@@ -37,7 +31,7 @@
 	});
 </script>
 
-<div class={clsx('flex items-center justify-between flex-wrap gap-3', className)}>
+<div class="flex items-center justify-between flex-wrap gap-3">
 	<!-- Title and navigation -->
 	<div class="flex items-center gap-3">
 		<!-- Fixed width title to prevent layout shift -->

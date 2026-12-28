@@ -144,6 +144,18 @@ func TestNewsletter_NobodyToSendTo(t *testing.T) {
 	})
 }
 
+// February has no 31st: a month before 31 March must not be a day in March
+func TestNewsletter_AtTheEndOfAMonth(t *testing.T) {
+	f := newNewsletterFixture(t, time.Date(2027, time.March, 31, 9, 0, 0, 0, time.UTC))
+	reader, err := f.users.GetByID(context.Background(), "admin")
+	require.NoError(t, err)
+
+	content, err := f.Render(context.Background(), reader)
+
+	require.NoError(t, err)
+	assert.Contains(t, content.Text, "Monthly Summary - February 2027")
+}
+
 func TestNewsletter_Contents(t *testing.T) {
 	now := time.Date(2027, time.January, 31, 9, 0, 0, 0, time.UTC)
 	f := newNewsletterFixture(t, now)

@@ -264,15 +264,18 @@ describe('calendar store', () => {
 				month,
 				year
 			}));
+			calendar.goToNext();
+			calendar.goToNext(); // August 15
 			calendar.setViewType('week');
 			calendar.goToNext();
-			calendar.goToNext(); // Monday June 23 to Sunday June 29
+			calendar.goToNext(); // Monday August 25 to Sunday August 31
 			await calendar.ensureDataForCurrentView();
-			expect(calendar.filteredVacations.map((v) => v.id)).toEqual(['v1', 'v6']);
+			expect(vi.mocked(calendarApi.getMonth).mock.calls).toEqual([[8, 2025]]);
+			expect(calendar.filteredVacations.map((v) => v.id)).toEqual(['v1', 'v8']);
 
-			calendar.goToNext(); // Monday June 30 to Sunday July 6
+			for (let week = 0; week < 4; week++) calendar.goToPrevious(); // July 28 to August 3
 			await calendar.ensureDataForCurrentView();
-			expect(calendar.filteredVacations.map((v) => v.id)).toEqual(['v1', 'v6', 'v7']);
+			expect(calendar.filteredVacations.map((v) => v.id)).toEqual(['v1', 'v7', 'v8']);
 		});
 
 		it('refresh reloads the current month and other months when they are viewed again', async () => {

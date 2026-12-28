@@ -15,10 +15,9 @@
 		vacations: TeamVacation[];
 		variant?: 'week' | 'month';
 		maxEvents?: number;
-		class?: string;
 	}
 
-	let { day, vacations, variant = 'month', maxEvents = 3, class: className = '' }: Props = $props();
+	let { day, vacations, variant = 'month', maxEvents = 3 }: Props = $props();
 
 	const isToday = $derived(day.dateString === clock.today);
 	const visibleVacations = $derived(vacations.slice(0, maxEvents));
@@ -41,8 +40,7 @@
 		variant === 'week' ? 'min-h-[120px]' : 'min-h-[100px]',
 		!day.isCurrentMonth && 'bg-sand-50',
 		isToday && 'ring-2 ring-inset ring-ocean-400 bg-ocean-50/30 rounded-lg',
-		day.isWeekend && day.isCurrentMonth && !isToday && 'bg-sand-50/50',
-		className
+		day.isWeekend && day.isCurrentMonth && !isToday && 'bg-sand-50/50'
 	)}
 >
 	<!-- Day number -->

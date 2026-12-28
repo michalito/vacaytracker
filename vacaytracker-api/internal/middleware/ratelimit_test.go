@@ -117,6 +117,17 @@ func TestFailureMiddleware(t *testing.T) {
 		assert.Equal(t, http.StatusOK, login(router, "2001:db8:1:2::1", http.StatusOK).Code)
 	})
 
+	// Some proxies write IPv4 addresses this way, and all of them are in the same IPv6 network
+	t.Run("counts IPv4 clients in IPv6 notation by address", func(t *testing.T) {
+		const proxy = "172.18.0.1"
+		router := loginRouter(t, NewRateLimiter(2, time.Minute), proxy)
+		login(router, proxy, http.StatusUnauthorized, "::ffff:203.0.113.7")
+		login(router, proxy, http.StatusUnauthorized, "::ffff:203.0.113.7")
+
+		assert.Equal(t, http.StatusTooManyRequests, login(router, proxy, http.StatusOK, "::ffff:203.0.113.7").Code)
+		assert.Equal(t, http.StatusOK, login(router, proxy, http.StatusOK, "::ffff:203.0.113.8").Code)
+	})
+
 	t.Run("a whole office can sign in", func(t *testing.T) {
 		router := loginRouter(t, NewRateLimiter(2, time.Minute))
 		for range 20 {

@@ -8,10 +8,9 @@
 
 	interface Props {
 		users: UserInfo[];
-		class?: string;
 	}
 
-	let { users, class: className = '' }: Props = $props();
+	let { users }: Props = $props();
 
 	// Derive filter display state from store
 	const showAll = $derived(calendar.showAll);
@@ -40,7 +39,7 @@
 	}
 </script>
 
-<div class={clsx('relative', className)}>
+<div class="relative">
 	<Popover.Root>
 		<Popover.Trigger
 			class={clsx(

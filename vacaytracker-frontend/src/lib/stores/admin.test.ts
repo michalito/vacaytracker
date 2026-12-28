@@ -852,6 +852,17 @@ describe('admin store', () => {
 			expect(admin.settings).toEqual(updatedSettings);
 		});
 
+		it('makes up for a fetch that failed', async () => {
+			vi.mocked(adminApi.getSettings).mockRejectedValue(new Error('offline'));
+			await admin.fetchSettings();
+			expect(admin.errors.settings).toBe('offline');
+
+			vi.mocked(adminApi.updateSettings).mockResolvedValue(mockSettings);
+			await admin.updateSettings({ defaultVacationDays: 25 });
+
+			expect(admin.errors.settings).toBeNull();
+		});
+
 		it('ignores a fetch that started before the change', async () => {
 			let answer!: (settings: Settings) => void;
 			vi.mocked(adminApi.getSettings).mockReturnValue(new Promise((r) => (answer = r)));

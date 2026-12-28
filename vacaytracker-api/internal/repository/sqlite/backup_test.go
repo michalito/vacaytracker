@@ -88,4 +88,18 @@ func TestBackup_Refuses(t *testing.T) {
 		assert.NoFileExists(t, target)
 		assert.NoFileExists(t, target+".partial")
 	})
+
+	t.Run("a database with damaged data, without leaving anything behind", func(t *testing.T) {
+		db, path := newDatabase(t)
+		testutil.CreateTestUser(t, sqlite.NewUserRepository(db), "anna", "anna@test.com", "Anna", domain.RoleEmployee, 20)
+		_, err := db.Exec(`
+			ALTER TABLE users ADD COLUMN damaged TEXT;
+			PRAGMA writable_schema = ON;
+			UPDATE sqlite_schema SET sql = replace(sql, 'damaged TEXT', 'damaged TEXT NOT NULL') WHERE name = 'users'`)
+		require.NoError(t, err)
+		target := filepath.Join(dir, "backup.db")
+		assert.ErrorContains(t, sqlite.Backup(ctx, path, target), "the copy is damaged")
+		assert.NoFileExists(t, target)
+		assert.NoFileExists(t, target+".partial")
+	})
 }

@@ -9,19 +9,11 @@
 
 	interface Props {
 		vacation: TeamVacation;
-		showName?: boolean;
 		position?: EventPosition;
 		compact?: boolean;
-		class?: string;
 	}
 
-	let {
-		vacation,
-		showName = true,
-		position = 'single',
-		compact = false,
-		class: className = ''
-	}: Props = $props();
+	let { vacation, position = 'single', compact = false }: Props = $props();
 
 	const color = $derived(getUserColor(vacation.userId));
 	const daysLabel = $derived(vacation.totalDays === 1 ? 'day' : 'days');
@@ -62,15 +54,10 @@
 				compact ? 'text-xs px-2 py-0.5' : 'text-sm px-3 py-1',
 				'truncate cursor-default shadow-sm',
 				'transition-shadow duration-200 hover:shadow-md',
-				'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ocean-500',
-				className
+				'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ocean-500'
 			)}
 		>
-			{#if showName}
-				{vacation.userName}
-			{:else}
-				<span class="sr-only">{vacation.userName}</span>
-			{/if}
+			{vacation.userName}
 		</div>
 	{/snippet}
 </Tooltip>

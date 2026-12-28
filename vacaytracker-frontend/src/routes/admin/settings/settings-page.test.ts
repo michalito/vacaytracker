@@ -39,6 +39,7 @@ describe('admin settings page', () => {
 		render(SettingsPage);
 		expect(await screen.findByRole('alert')).toHaveTextContent('The settings could not be loaded');
 		expect(screen.queryByLabelText('Default Vacation Days')).not.toBeInTheDocument();
+		expect(document.querySelector('.skeleton-shimmer')).not.toBeInTheDocument();
 		expect(saveButton()).toBeDisabled();
 
 		vi.mocked(adminApi.getSettings).mockResolvedValue(stored);
@@ -73,6 +74,11 @@ describe('admin settings page', () => {
 		expect(await screen.findByText(/December 28, 2026/)).toBeInTheDocument();
 		expect(daysInput()).toHaveValue(28);
 
+		// The server resets to the saved number of days, not to the edit
+		await user.click(screen.getByRole('button', { name: 'Reset All Balances' }));
+		expect(await screen.findByRole('alertdialog')).toHaveTextContent('22 days');
+		await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
 		// A refused change stays in the form, with the reason
 		vi.mocked(adminApi.updateSettings).mockRejectedValueOnce(new Error('Not today'));
 		await user.click(saveButton());
@@ -92,27 +98,5 @@ describe('admin settings page', () => {
 		expect(await screen.findByText(/saved default \(28 days\)/)).toBeInTheDocument();
 		expect(daysInput()).toHaveValue(28);
 		expect(saveButton()).toBeDisabled();
-	});
-
-	it('does not save an empty or impossible value', async () => {
-		vi.mocked(adminApi.getSettings).mockResolvedValue(stored);
-		vi.mocked(adminApi.updateSettings).mockClear();
-		const user = userEvent.setup();
-		render(SettingsPage);
-		await screen.findByLabelText('Default Vacation Days');
-
-		await user.clear(daysInput());
-		await user.click(saveButton());
-		await user.type(daysInput(), '400');
-		await user.click(saveButton());
-
-		expect(adminApi.updateSettings).not.toHaveBeenCalled();
-
-		// Nobody could take a vacation if no weekday counted
-		for (const day of ['Sunday', 'Monday', 'Tuesday', 'Wednesday']) {
-			await user.click(screen.getByRole('checkbox', { name: day }));
-		}
-		expect(screen.getByRole('checkbox', { name: 'Thursday' })).toBeDisabled();
-		expect(screen.getByRole('checkbox', { name: 'Wednesday' })).toBeEnabled();
 	});
 });

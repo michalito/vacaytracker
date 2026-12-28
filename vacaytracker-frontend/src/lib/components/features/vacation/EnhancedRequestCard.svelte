@@ -114,7 +114,7 @@
 					{countdown}
 				</span>
 			{/if}
-			<StatusBadge status={statusBadgeVariant} size="sm" />
+			<StatusBadge status={statusBadgeVariant} />
 		</div>
 	</header>
 
