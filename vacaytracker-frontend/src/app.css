@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/nunito';
 
 @theme {
 	/* Beach/Ocean Theme Colors - Brand Palette */
@@ -76,8 +77,7 @@
 	--color-info-light: #dbeafe; /* Blue-100 - for badge backgrounds */
 
 	/* Typography */
-	--font-family-sans: 'Nunito', system-ui, sans-serif;
-	--font-family-display: 'Nunito', var(--font-family-sans);
+	--font-sans: 'Nunito Variable', system-ui, sans-serif;
 
 	/* Border Radius */
 	--radius-sm: 0.375rem;
@@ -92,10 +92,6 @@
 }
 
 /* Base Styles */
-html {
-	font-family: var(--font-family-sans);
-}
-
 body {
 	@apply bg-sand-50 text-ocean-900;
 }
@@ -144,30 +140,6 @@ body {
 	}
 }
 
-/* Slide down animation */
-@keyframes slideDown {
-	from {
-		opacity: 0;
-		transform: translateY(-10px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
-}
-
-/* Scale in animation */
-@keyframes scaleIn {
-	from {
-		opacity: 0;
-		transform: scale(0.95);
-	}
-	to {
-		opacity: 1;
-		transform: scale(1);
-	}
-}
-
 /* Animation classes */
 .animate-fade-in {
 	animation: fadeIn 0.2s ease-out;
@@ -175,32 +147,6 @@ body {
 
 .animate-slide-up {
 	animation: slideUp 0.3s ease-out;
-}
-
-.animate-slide-down {
-	animation: slideDown 0.3s ease-out;
-}
-
-.animate-scale-in {
-	animation: scaleIn 0.2s ease-out;
-}
-
-/* Transition utilities */
-.transition-base {
-	@apply transition-all duration-200 ease-in-out;
-}
-
-.transition-fast {
-	@apply transition-all duration-150 ease-in-out;
-}
-
-.transition-slow {
-	@apply transition-all duration-300 ease-in-out;
-}
-
-/* Hover effects for cards */
-.hover-lift {
-	@apply transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md;
 }
 
 /*

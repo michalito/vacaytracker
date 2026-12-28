@@ -5,6 +5,7 @@
 	import type { CalendarDay } from '#lib/utils/date.js';
 	import { formatDateRangeShort } from '#lib/utils/date.js';
 	import { getUserColor } from '#lib/utils/colors.js';
+	import { clock } from '#lib/stores/clock.svelte.js';
 	import VacationEvent from './VacationEvent.svelte';
 
 	type EventPosition = 'start' | 'middle' | 'end' | 'single';
@@ -19,6 +20,7 @@
 
 	let { day, vacations, variant = 'month', maxEvents = 3, class: className = '' }: Props = $props();
 
+	const isToday = $derived(day.dateString === clock.today);
 	const visibleVacations = $derived(vacations.slice(0, maxEvents));
 	const hiddenCount = $derived(Math.max(0, vacations.length - maxEvents));
 	const hiddenVacations = $derived(vacations.slice(maxEvents));
@@ -38,8 +40,8 @@
 		'bg-white p-2',
 		variant === 'week' ? 'min-h-[120px]' : 'min-h-[100px]',
 		!day.isCurrentMonth && 'bg-sand-50',
-		day.isToday && 'ring-2 ring-inset ring-ocean-400 bg-ocean-50/30 rounded-lg',
-		day.isWeekend && day.isCurrentMonth && !day.isToday && 'bg-sand-50/50',
+		isToday && 'ring-2 ring-inset ring-ocean-400 bg-ocean-50/30 rounded-lg',
+		day.isWeekend && day.isCurrentMonth && !isToday && 'bg-sand-50/50',
 		className
 	)}
 >
@@ -47,8 +49,8 @@
 	<span
 		class={clsx(
 			'inline-flex items-center justify-center w-7 h-7 text-sm rounded-full mb-1',
-			day.isToday && 'bg-ocean-500 text-white font-bold',
-			!day.isToday && day.isCurrentMonth && 'text-ocean-700',
+			isToday && 'bg-ocean-500 text-white font-bold',
+			!isToday && day.isCurrentMonth && 'text-ocean-700',
 			!day.isCurrentMonth && 'text-ocean-400'
 		)}
 	>

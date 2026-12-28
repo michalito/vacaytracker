@@ -11,7 +11,6 @@ function createAuthStore() {
 
 	const isAuthenticated = $derived(user !== null);
 	const isAdmin = $derived(user?.role === 'admin');
-	const isEmployee = $derived(user?.role === 'employee');
 
 	onSessionEnd(() => {
 		// While the session is being restored there is nothing to clean up
@@ -64,9 +63,6 @@ function createAuthStore() {
 		},
 		get isAdmin() {
 			return isAdmin;
-		},
-		get isEmployee() {
-			return isEmployee;
 		},
 		get isLoading() {
 			return isLoading;

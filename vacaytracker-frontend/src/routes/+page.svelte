@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
+	import { asset, resolve } from '$app/paths';
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -120,7 +120,7 @@
 			<!-- Header -->
 			<div class="px-8 pt-8 pb-4 text-center">
 				<div class="flex justify-center mb-3">
-					<img src="/logo.png" alt="VacayTracker" class="w-36 h-36 drop-shadow-lg" />
+					<img src={asset('logo.webp')} alt="VacayTracker" class="w-36 h-36 drop-shadow-lg" />
 				</div>
 				<p class="text-ocean-600">Sign in to manage your vacation</p>
 			</div>

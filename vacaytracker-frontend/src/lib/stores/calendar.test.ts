@@ -3,19 +3,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 // Mock the calendar API -- hoisted above resetModules
 vi.mock('#lib/api/calendar.js', () => ({
 	calendarApi: {
-		getMonth: vi.fn(),
-		getMonths: vi.fn()
+		getMonth: vi.fn()
 	}
 }));
-
-// Mock date utilities -- real implementations are pure functions, but we need
-// getMonthsForWeek to return predictable values when testing week view
-vi.mock('#lib/utils/date.js', async (importOriginal) => {
-	const actual = (await importOriginal()) as Record<string, unknown>;
-	return {
-		...actual
-	};
-});
 
 const mockVacation = (overrides = {}) => ({
 	id: 'v1',
@@ -112,16 +102,6 @@ describe('calendar store', () => {
 			expect(calendar.currentMonth).toBe(6);
 			expect(calendar.currentYear).toBe(2025);
 		});
-
-		it('goToDate sets a specific date', () => {
-			const targetDate = new Date(2025, 11, 25); // Dec 25, 2025
-
-			calendar.goToDate(targetDate);
-
-			expect(calendar.currentMonth).toBe(12);
-			expect(calendar.currentYear).toBe(2025);
-			expect(calendar.currentDate.getDate()).toBe(25);
-		});
 	});
 
 	describe('view switching', () => {
@@ -216,30 +196,6 @@ describe('calendar store', () => {
 			expect(calendar.selectedUserIds.size).toBe(0);
 			expect(calendar.filteredVacations).toHaveLength(0);
 		});
-
-		it('setSelectedUsers sets specific user IDs for filtering', async () => {
-			const vacations = [
-				mockVacation({ id: 'v1', userId: 'u1', userName: 'Alice' }),
-				mockVacation({ id: 'v2', userId: 'u2', userName: 'Bob' }),
-				mockVacation({ id: 'v3', userId: 'u3', userName: 'Charlie' })
-			];
-
-			vi.mocked(calendarApi.getMonth).mockResolvedValue({
-				vacations,
-				month: 6,
-				year: 2025
-			});
-
-			await calendar.ensureDataForCurrentView();
-
-			calendar.setSelectedUsers(['u1', 'u3']);
-
-			expect(calendar.showAll).toBe(false);
-			expect(calendar.selectedUserIds.has('u1')).toBe(true);
-			expect(calendar.selectedUserIds.has('u3')).toBe(true);
-			expect(calendar.selectedUserIds.has('u2')).toBe(false);
-			expect(calendar.filteredVacations).toHaveLength(2);
-		});
 	});
 
 	describe('data fetching', () => {
@@ -308,7 +264,8 @@ describe('calendar store', () => {
 			calendar.goToNext();
 			await calendar.ensureDataForCurrentView(); // July
 			await calendar.fetchCurrentMonth(); // June
-			calendar.setSelectedUsers(['u1', 'u2']);
+			calendar.toggleUserFilter('u1');
+			calendar.toggleUserFilter('u2');
 			vi.mocked(calendarApi.getMonth).mockRejectedValue(new Error('offline'));
 
 			await calendar.removeUser('u1');

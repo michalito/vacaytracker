@@ -40,9 +40,8 @@
 
 	let showPassword = $state(false);
 
-	// Generate stable ID once on component creation
-	const generatedId = crypto.randomUUID().slice(0, 8);
-	const inputId = $derived(id || `input-${generatedId}`);
+	const uid = $props.id();
+	const inputId = $derived(id || `input-${uid}`);
 	const errorId = $derived(`${inputId}-error`);
 
 	const effectiveType = $derived(

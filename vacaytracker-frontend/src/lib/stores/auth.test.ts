@@ -67,7 +67,6 @@ describe('auth store', () => {
 			expect(auth.error).toBeNull();
 			expect(auth.isAuthenticated).toBe(false);
 			expect(auth.isAdmin).toBe(false);
-			expect(auth.isEmployee).toBe(false);
 		});
 	});
 
@@ -155,7 +154,6 @@ describe('auth store', () => {
 			await auth.login('admin@example.com', 'adminpass');
 
 			expect(auth.isAdmin).toBe(true);
-			expect(auth.isEmployee).toBe(false);
 		});
 
 		it('passes a refusal on and stays signed out', async () => {
@@ -232,16 +230,6 @@ describe('auth store', () => {
 			await auth.login('admin@example.com', 'adminpass');
 
 			expect(auth.isAdmin).toBe(true);
-			expect(auth.isEmployee).toBe(false);
-		});
-
-		it('isEmployee is true only for employee role', async () => {
-			const loginResponse: LoginResponse = { token: 'token', user: mockUser };
-			vi.mocked(authApi.login).mockResolvedValue(loginResponse);
-			await auth.login('test@example.com', 'password123');
-
-			expect(auth.isEmployee).toBe(true);
-			expect(auth.isAdmin).toBe(false);
 		});
 	});
 });

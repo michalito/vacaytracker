@@ -36,6 +36,9 @@ users() {
 step 'The pages and the API are behind the proxy'
 expect 200 "$(request GET /)" 'login page'
 grep -q VacayTracker "$answer" || fail 'the login page is something else'
+curl -sS -o /dev/null -D "$answer" "$site/"
+grep -qi "^content-security-policy: .*script-src 'self'" "$answer" || fail 'no content security policy'
+expect 200 "$(request GET /logo.png)" 'logo in the emails'
 expect 200 "$(request GET /health)" 'health check'
 expect 401 "$(request GET /api/auth/me)" 'API without a login'
 

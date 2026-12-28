@@ -10,7 +10,22 @@ export default defineConfig({
 		sveltekit({
 			preprocess: [vitePreprocess()],
 			// Production runs `node build` behind a reverse proxy (see Dockerfile, aidocs/09)
-			adapter: adapter()
+			adapter: adapter(),
+			// Scripts, fonts, images and requests only from and to this site. An injected script could
+			// otherwise read the session token and send it elsewhere. Styles may be inline: Bits UI
+			// positions its layers with them, and the emails in the admin's previews bring their own.
+			csp: {
+				directives: {
+					'default-src': ['self'],
+					'script-src': ['self'],
+					'style-src': ['self', 'unsafe-inline'],
+					'img-src': ['self', 'data:'],
+					'object-src': ['none'],
+					'base-uri': ['none'],
+					'form-action': ['self'],
+					'frame-ancestors': ['none']
+				}
+			}
 		})
 	],
 	server: {

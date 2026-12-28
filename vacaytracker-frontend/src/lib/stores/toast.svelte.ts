@@ -14,6 +14,7 @@ export interface ToastData {
 
 function createToastStore() {
 	let toasts = $state<ToastData[]>([]);
+	let lastId = 0;
 
 	/**
 	 * Add a toast notification.
@@ -29,7 +30,7 @@ function createToastStore() {
 		descOrDuration?: string | number,
 		duration?: number
 	): string {
-		const id = crypto.randomUUID();
+		const id = String(++lastId);
 
 		let description: string | undefined;
 		let closeDelay = 5000;

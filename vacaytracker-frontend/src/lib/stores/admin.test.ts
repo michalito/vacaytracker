@@ -515,7 +515,8 @@ describe('admin store', () => {
 			await admin.fetchPendingRequests();
 			vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
 			vi.mocked(adminApi.deleteUser).mockResolvedValue(undefined);
-			calendar.setSelectedUsers(['1', '2']);
+			calendar.toggleUserFilter('1');
+			calendar.toggleUserFilter('2');
 
 			await admin.deleteUser('1');
 			await settle();

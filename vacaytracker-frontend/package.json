@@ -19,6 +19,7 @@
 		"test:coverage": "vitest run --coverage"
 	},
 	"dependencies": {
+		"@fontsource-variable/nunito": "^6.0.1",
 		"@internationalized/date": "^3.12.4",
 		"bits-ui": "^2.24.3",
 		"clsx": "^2.1.1",

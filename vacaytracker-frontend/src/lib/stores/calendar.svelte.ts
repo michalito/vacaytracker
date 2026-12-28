@@ -158,22 +158,11 @@ function createCalendarStore() {
 		}
 	}
 
-	function goToDate(date: Date): void {
-		currentDate = new Date(date);
-	}
-
 	function setViewType(view: CalendarView): void {
 		viewType = view;
 	}
 
 	// Filtering - simple and clear
-	function setShowAll(value: boolean): void {
-		showAll = value;
-		if (value) {
-			selectedUserIds = new Set();
-		}
-	}
-
 	function toggleUserFilter(userId: string): void {
 		// Always switch to custom filtering mode
 		showAll = false;
@@ -192,11 +181,6 @@ function createCalendarStore() {
 	function selectNone(): void {
 		showAll = false;
 		selectedUserIds = new Set();
-	}
-
-	function setSelectedUsers(userIds: string[]): void {
-		showAll = false;
-		selectedUserIds = new Set(userIds);
 	}
 
 	// Fetch current month (convenience method for dashboard)
@@ -278,13 +262,10 @@ function createCalendarStore() {
 		goToToday,
 		goToPrevious,
 		goToNext,
-		goToDate,
 		setViewType,
-		setShowAll,
 		toggleUserFilter,
 		clearFilters,
 		selectNone,
-		setSelectedUsers,
 		ensureDataForCurrentView,
 		fetchCurrentMonth,
 		refresh,

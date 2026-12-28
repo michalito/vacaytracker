@@ -109,9 +109,13 @@ The `(app)/+layout.svelte` enforces authentication (redirects to `/` if not auth
 - Enter/exit transitions use the `presence-pop` (content) and `presence-fade` (overlays) utilities from `app.css`. Bits sets `data-starting-style`/`data-ending-style` and waits for the transition before unmounting.
 
 **Navigation** uses `page` from `$app/state` (`$app/stores` was removed in SvelteKit 3) and wraps internal hrefs and `goto()` targets in `resolve()` from `$app/paths` (enforced by ESLint):
-- Paths have **no leading slash**: `resolve('dashboard')`, `resolve('admin/users')`, `asset('logo.png')`. Only route IDs start with `/` (`resolve('/')`).
+- Paths have **no leading slash**: `resolve('dashboard')`, `resolve('admin/users')`, `asset('logo.webp')`. Only route IDs start with `/` (`resolve('/')`).
 - `resolve()` is typed to real page routes. To ask "is the user inside a section" (e.g. `/admin`, a layout without its own page), match `page.route.id` instead of building a path.
 - `goto()` rejects destinations that aren't app routes; use `window.location.href` for external URLs.
+
+**Security headers**: The content security policy is in `vite.config.ts` (`csp`), the other headers in `src/hooks.server.ts`. Scripts, fonts, images and requests may only use the application's own origin, so add packages (`@fontsource-variable/nunito`) or files in `static/` instead of links to other sites. The emails link to `static/logo.png`; pages use the sharper `logo.webp`. The originals are in `assets/`.
+
+**Secure contexts**: Over plain `http` browsers lack APIs such as `crypto.randomUUID()` and the clipboard. Use `$props.id()` for element IDs.
 
 **API proxy** in `vite.config.ts`: `/api` requests proxy to `VITE_API_URL || 'http://localhost:3000'`.
 
@@ -227,12 +231,11 @@ Custom animations are defined in `app.css` (fadeIn, slideUp, scaleIn, wave, floa
 ## Date Handling
 
 - **API input format**: DD/MM/YYYY (EU) — the backend `parseDDMMYYYY` parses this
-- **HTML date inputs**: YYYY-MM-DD (ISO) — converted via `toEUFormat()` before API calls
 - **Storage/display format**: YYYY-MM-DD (ISO) in database and frontend state
 - Business days calculation respects the weekend policy (`excludeWeekends` + `excludedDays`). The frontend preview (`calculateBusinessDays`) mirrors the API and gets the policy from `GET /api/settings/public`, which employees can read (`/api/admin/settings` is admin-only).
 - Parse `YYYY-MM-DD` strings with `parseISODate()` (local), compare them as strings, or count days with `daysBetween()`. `new Date('YYYY-MM-DD')` is UTC midnight and shifts the day in non-UTC timezones.
 - Vacation views take the current day from `clock.today` (`#lib/stores/clock.svelte.js`, `YYYY-MM-DD`), not from `new Date()`: it is reactive, so a page left open overnight moves on.
-- Bits UI date pickers use `@internationalized/date` `DateValue` — converted via `dateValueToApiFormat()`
+- Bits UI date pickers use `@internationalized/date` `DateValue` — converted to the API's format via `dateValueToApiFormat()`
 
 ## Environment Variables
 

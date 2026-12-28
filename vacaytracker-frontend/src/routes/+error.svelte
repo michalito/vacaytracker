@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { Umbrella, Home, RefreshCw } from 'lucide-svelte';
@@ -63,7 +65,7 @@
 				<RefreshCw class="w-4 h-4 mr-2" />
 				Go Back
 			</Button>
-			<Button onclick={() => (window.location.href = '/')}>
+			<Button onclick={() => goto(resolve('/'))}>
 				<Home class="w-4 h-4 mr-2" />
 				Go Home
 			</Button>
