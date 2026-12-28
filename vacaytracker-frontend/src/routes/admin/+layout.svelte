@@ -18,7 +18,7 @@
 {#if auth.isAuthenticated && auth.isAdmin}
 	<div class="min-h-screen flex flex-col bg-sand-50 relative">
 		<!-- Decorative Background Elements -->
-		<DecorativeBackground variant="standard" />
+		<DecorativeBackground />
 
 		<!-- Header -->
 		<UnifiedHeader />

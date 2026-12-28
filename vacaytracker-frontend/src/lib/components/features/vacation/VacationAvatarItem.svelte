@@ -19,17 +19,9 @@
 		vacation: TeamVacation;
 		showStatusIndicator?: boolean;
 		showEndDate?: boolean;
-		size?: 'sm' | 'md';
-		class?: string;
 	}
 
-	let {
-		vacation,
-		showStatusIndicator = false,
-		showEndDate = false,
-		size = 'md',
-		class: className = ''
-	}: Props = $props();
+	let { vacation, showStatusIndicator = false, showEndDate = false }: Props = $props();
 
 	let popoverOpen = $state(false);
 
@@ -43,7 +35,7 @@
 	);
 </script>
 
-<div class="flex flex-col items-center {className}">
+<div class="flex flex-col items-center">
 	<Popover.Root bind:open={popoverOpen}>
 		<!-- Hide the hover tooltip while the details popover is open -->
 		<Tooltip.Root delayDuration={300} disabled={popoverOpen}>
@@ -57,7 +49,7 @@
 					>
 						<Avatar
 							name={vacation.userName}
-							{size}
+							size="md"
 							class="transition-transform duration-200 group-hover:scale-105 ring-[3px] ring-white shadow-md"
 						/>
 

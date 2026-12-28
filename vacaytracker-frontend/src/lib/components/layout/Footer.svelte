@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { asset } from '$app/paths';
+
 	const currentYear = new Date().getFullYear();
 </script>
 
@@ -49,7 +51,7 @@
 		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 			<div class="flex flex-col sm:flex-row items-center justify-between gap-2">
 				<div class="flex items-center gap-2">
-					<img src="/logo.png" alt="VacayTracker" class="w-6 h-6 opacity-80" />
+					<img src={asset('logo.webp')} alt="" class="w-6 h-6 opacity-80" />
 					<span class="text-ocean-200 text-sm font-medium">VacayTracker</span>
 				</div>
 				<p class="text-ocean-300 text-sm">

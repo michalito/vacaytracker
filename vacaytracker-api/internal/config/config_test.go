@@ -21,52 +21,6 @@ func TestGetEnv(t *testing.T) {
 	}
 }
 
-func TestGetEnvInt(t *testing.T) {
-	// Test with valid int
-	os.Setenv("TEST_INT", "42")
-	defer os.Unsetenv("TEST_INT")
-
-	if got := getEnvInt("TEST_INT", 0); got != 42 {
-		t.Errorf("getEnvInt() = %v, want %v", got, 42)
-	}
-
-	// Test with invalid int
-	os.Setenv("TEST_INVALID_INT", "not_a_number")
-	defer os.Unsetenv("TEST_INVALID_INT")
-
-	if got := getEnvInt("TEST_INVALID_INT", 100); got != 100 {
-		t.Errorf("getEnvInt() = %v, want %v", got, 100)
-	}
-
-	// Test with non-existing var
-	if got := getEnvInt("NON_EXISTING_INT", 50); got != 50 {
-		t.Errorf("getEnvInt() = %v, want %v", got, 50)
-	}
-}
-
-func TestGetEnvBool(t *testing.T) {
-	// Test with true value
-	os.Setenv("TEST_BOOL_TRUE", "true")
-	defer os.Unsetenv("TEST_BOOL_TRUE")
-
-	if got := getEnvBool("TEST_BOOL_TRUE", false); got != true {
-		t.Errorf("getEnvBool() = %v, want %v", got, true)
-	}
-
-	// Test with false value
-	os.Setenv("TEST_BOOL_FALSE", "false")
-	defer os.Unsetenv("TEST_BOOL_FALSE")
-
-	if got := getEnvBool("TEST_BOOL_FALSE", true); got != false {
-		t.Errorf("getEnvBool() = %v, want %v", got, false)
-	}
-
-	// Test with non-existing var
-	if got := getEnvBool("NON_EXISTING_BOOL", true); got != true {
-		t.Errorf("getEnvBool() = %v, want %v", got, true)
-	}
-}
-
 func TestGetEnvList(t *testing.T) {
 	tests := []struct {
 		value string
@@ -87,23 +41,12 @@ func TestGetEnvList(t *testing.T) {
 	}
 }
 
-func TestConfigHelperMethods(t *testing.T) {
-	// Test IsDevelopment
-	cfg := &Config{Env: "development"}
-	if !cfg.IsDevelopment() {
-		t.Error("IsDevelopment() should return true for development env")
-	}
-	if cfg.IsProduction() {
-		t.Error("IsProduction() should return false for development env")
-	}
-
-	// Test IsProduction
-	cfg = &Config{Env: "production"}
-	if !cfg.IsProduction() {
-		t.Error("IsProduction() should return true for production env")
-	}
-	if cfg.IsDevelopment() {
-		t.Error("IsDevelopment() should return false for production env")
+func TestIsProduction(t *testing.T) {
+	for env, want := range map[string]bool{"production": true, "development": false, "": false} {
+		cfg := &Config{Env: env}
+		if got := cfg.IsProduction(); got != want {
+			t.Errorf("IsProduction() with ENV=%q = %v, want %v", env, got, want)
+		}
 	}
 }
 

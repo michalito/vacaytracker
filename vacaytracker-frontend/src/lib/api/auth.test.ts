@@ -80,7 +80,7 @@ describe('authApi', () => {
 
 	describe('changePassword', () => {
 		it('calls request with PUT /auth/password and correct body', async () => {
-			vi.mocked(request).mockResolvedValue(undefined);
+			vi.mocked(request).mockResolvedValue({ message: 'Password changed', token: 'renewed' });
 
 			await authApi.changePassword('oldPass', 'newPass');
 
@@ -88,6 +88,7 @@ describe('authApi', () => {
 				method: 'PUT',
 				body: JSON.stringify({ currentPassword: 'oldPass', newPassword: 'newPass' })
 			});
+			expect(setAuthToken).toHaveBeenCalledWith('renewed');
 		});
 	});
 

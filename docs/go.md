@@ -1,5 +1,7 @@
 # VacayTracker Backend Implementation Guide (Go)
 
+> **Historical:** This plan was written before the application was built and is not kept up to date. For how it works today, see [the architecture overview](../aidocs/00-architecture-overview.md).
+
 > **Complete technical guide for building the VacayTracker API with Go**
 >
 > **Related Documentation**

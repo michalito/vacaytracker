@@ -128,10 +128,8 @@ func TestUserUpdate(t *testing.T) {
 		{"email", dto.UpdateUserRequest{Email: "moved@test.com"}, func(u *domain.User) { u.Email = "moved@test.com" }},
 		{"unchanged email", dto.UpdateUserRequest{Email: "emp@test.com"}, func(*domain.User) {}},
 		{"role", dto.UpdateUserRequest{Role: "admin"}, func(u *domain.User) { u.Role = domain.RoleAdmin }},
-		{"start date", dto.UpdateUserRequest{StartDate: "2025-03-01"}, func(u *domain.User) {
-			date := "2025-03-01"
-			u.StartDate = &date
-		}},
+		{"start date", dto.UpdateUserRequest{StartDate: new("2025-03-01")}, func(u *domain.User) { u.StartDate = new("2025-03-01") }},
+		{"no start date", dto.UpdateUserRequest{StartDate: new("")}, func(u *domain.User) { u.StartDate = nil }},
 		{"balance", dto.UpdateUserRequest{VacationBalance: intPtr(42)}, func(u *domain.User) { u.VacationBalance = 42 }},
 		{"balance to zero", dto.UpdateUserRequest{VacationBalance: intPtr(0)}, func(u *domain.User) { u.VacationBalance = 0 }},
 	}
@@ -281,11 +279,16 @@ func TestUserResetAllBalances(t *testing.T) {
 	_, err := f.db.Exec("UPDATE settings SET default_vacation_days = 28")
 	require.NoError(t, err)
 
-	employees, balance, err := f.ResetAllBalances(context.Background())
+	before := f.stored(t, "emp").VacationBalance
+
+	_, err = f.ResetAllBalances(context.Background(), 25)
+	assertAppError(t, err, dto.ErrDefaultChanged)
+	assert.Equal(t, before, f.stored(t, "emp").VacationBalance, "the admin has confirmed another number")
+
+	employees, err := f.ResetAllBalances(context.Background(), 28)
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, employees)
-	assert.Equal(t, 28, balance)
 	assert.Equal(t, 28, f.stored(t, "emp").VacationBalance)
 	assert.Equal(t, 10, f.stored(t, "admin").VacationBalance, "admins are not reset")
 }
@@ -363,7 +366,7 @@ func TestUserService_UnexpectedErrorsAreNotAppErrors(t *testing.T) {
 		"GetByID":          func() error { _, err := f.GetByID(ctx, "emp"); return err },
 		"List":             func() error { _, err := f.List(ctx, nil, "", 1, 20); return err },
 		"UpdateBalance":    func() error { _, err := f.UpdateBalance(ctx, "emp", 5, nil); return err },
-		"ResetAllBalances": func() error { _, _, err := f.ResetAllBalances(ctx); return err },
+		"ResetAllBalances": func() error { _, err := f.ResetAllBalances(ctx, 25); return err },
 	}
 
 	for name, call := range calls {

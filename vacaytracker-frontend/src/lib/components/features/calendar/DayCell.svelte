@@ -5,6 +5,7 @@
 	import type { CalendarDay } from '#lib/utils/date.js';
 	import { formatDateRangeShort } from '#lib/utils/date.js';
 	import { getUserColor } from '#lib/utils/colors.js';
+	import { clock } from '#lib/stores/clock.svelte.js';
 	import VacationEvent from './VacationEvent.svelte';
 
 	type EventPosition = 'start' | 'middle' | 'end' | 'single';
@@ -14,17 +15,11 @@
 		vacations: TeamVacation[];
 		variant?: 'week' | 'month';
 		maxEvents?: number;
-		class?: string;
 	}
 
-	let {
-		day,
-		vacations,
-		variant = 'month',
-		maxEvents = 3,
-		class: className = ''
-	}: Props = $props();
+	let { day, vacations, variant = 'month', maxEvents = 3 }: Props = $props();
 
+	const isToday = $derived(day.dateString === clock.today);
 	const visibleVacations = $derived(vacations.slice(0, maxEvents));
 	const hiddenCount = $derived(Math.max(0, vacations.length - maxEvents));
 	const hiddenVacations = $derived(vacations.slice(maxEvents));
@@ -44,17 +39,16 @@
 		'bg-white p-2',
 		variant === 'week' ? 'min-h-[120px]' : 'min-h-[100px]',
 		!day.isCurrentMonth && 'bg-sand-50',
-		day.isToday && 'ring-2 ring-inset ring-ocean-400 bg-ocean-50/30 rounded-lg',
-		day.isWeekend && day.isCurrentMonth && !day.isToday && 'bg-sand-50/50',
-		className
+		isToday && 'ring-2 ring-inset ring-ocean-400 bg-ocean-50/30 rounded-lg',
+		day.isWeekend && day.isCurrentMonth && !isToday && 'bg-sand-50/50'
 	)}
 >
 	<!-- Day number -->
 	<span
 		class={clsx(
 			'inline-flex items-center justify-center w-7 h-7 text-sm rounded-full mb-1',
-			day.isToday && 'bg-ocean-500 text-white font-bold',
-			!day.isToday && day.isCurrentMonth && 'text-ocean-700',
+			isToday && 'bg-ocean-500 text-white font-bold',
+			!isToday && day.isCurrentMonth && 'text-ocean-700',
 			!day.isCurrentMonth && 'text-ocean-400'
 		)}
 	>
@@ -93,9 +87,11 @@
 							</div>
 							<div class="max-h-48 overflow-y-auto">
 								{#each hiddenVacations as vacation (vacation.id)}
-									{@const color = getUserColor(vacation.userId)}
+									{const color = $derived(getUserColor(vacation.userId))}
 									<div class="px-3 py-2 flex items-start gap-2 hover:bg-ocean-50 transition-colors">
-										<span class={clsx('w-2 h-2 rounded-full mt-1.5 flex-shrink-0', color.background)}></span>
+										<span
+											class={clsx('w-2 h-2 rounded-full mt-1.5 flex-shrink-0', color.background)}
+										></span>
 										<div class="min-w-0 flex-1">
 											<div class="text-sm font-medium text-ocean-800 truncate">
 												{vacation.userName}

@@ -3,13 +3,7 @@ import { isStateConflict } from '#lib/api/client.js';
 import { auth } from '#lib/stores/auth.svelte.js';
 import { calendar } from '#lib/stores/calendar.svelte.js';
 import { vacation } from '#lib/stores/vacation.svelte.js';
-import type {
-	User,
-	Settings,
-	VacationRequest,
-	PaginationInfo,
-	NewsletterPreview
-} from '#lib/types/index.js';
+import type { User, Settings, VacationRequest, PaginationInfo } from '#lib/types/index.js';
 import { createSequence } from '#lib/utils/sequence.js';
 
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
@@ -38,8 +32,6 @@ function createAdminStore() {
 		users: null,
 		settings: null
 	});
-	let newsletterPreview = $state<NewsletterPreview | null>(null);
-	let isSendingNewsletter = $state(false);
 
 	// When the data was loaded; null from the start of a fetch until it succeeds. Not reactive on
 	// purpose: fetch* functions are commands, and an $effect that calls one must not re-run just
@@ -57,6 +49,7 @@ function createAdminStore() {
 
 	const usersSequence = createSequence();
 	const pendingSequence = createSequence();
+	const settingsSequence = createSequence();
 
 	// The last query sent, and the key of the one that `users`, `pagination` and `totalBalance`
 	// answer; null while they are empty. The cache may only answer that exact query.
@@ -149,14 +142,18 @@ function createAdminStore() {
 			return;
 		}
 
+		const isLatest = settingsSequence.next();
+		cachedAt.settings = null;
 		errors.settings = null;
 		try {
-			settings = await adminApi.getSettings();
+			const response = await adminApi.getSettings();
+			if (!isLatest()) return;
+			settings = response;
 			cachedAt.settings = Date.now();
 		} catch (e) {
+			if (!isLatest()) return;
 			console.error('Failed to fetch settings:', e);
 			errors.settings = e instanceof Error ? e.message : 'Failed to fetch settings';
-			settings = null;
 		}
 	}
 
@@ -257,38 +254,31 @@ function createAdminStore() {
 		}
 	}
 
-	async function resetAllBalances() {
-		const result = await adminApi.resetAllBalances();
-		refreshUsers();
-		return result;
-	}
-
-	async function updateSettings(data: Parameters<typeof adminApi.updateSettings>[0]) {
-		settings = await adminApi.updateSettings(data);
-		return settings;
-	}
-
-	async function fetchNewsletterPreview() {
+	async function resetAllBalances(expectedDefault: number) {
 		try {
-			newsletterPreview = await adminApi.getNewsletterPreview();
-			return newsletterPreview;
+			const result = await adminApi.resetAllBalances(expectedDefault);
+			refreshUsers();
+			return result;
 		} catch (e) {
-			console.error('Failed to fetch newsletter preview:', e);
-			newsletterPreview = null;
+			// Another admin has changed the default
+			if (isStateConflict(e)) await fetchSettings({ force: true });
 			throw e;
 		}
 	}
 
+	async function updateSettings(data: Parameters<typeof adminApi.updateSettings>[0]) {
+		const updated = await adminApi.updateSettings(data);
+		settings = updated;
+		// Something else, like sending the newsletter, may have changed them in the meantime
+		fetchSettings({ force: true });
+		return updated;
+	}
+
 	async function sendNewsletter() {
-		isSendingNewsletter = true;
-		try {
-			const response = await adminApi.sendNewsletter();
-			// Refresh settings to get updated lastSentAt
-			await fetchSettings();
-			return response;
-		} finally {
-			isSendingNewsletter = false;
-		}
+		const response = await adminApi.sendNewsletter();
+		// They include when the newsletter was last sent
+		await fetchSettings({ force: true });
+		return response;
 	}
 
 	return {
@@ -313,12 +303,6 @@ function createAdminStore() {
 		get errors() {
 			return errors;
 		},
-		get newsletterPreview() {
-			return newsletterPreview;
-		},
-		get isSendingNewsletter() {
-			return isSendingNewsletter;
-		},
 		fetchUsers,
 		refreshUsers,
 		fetchPendingRequests,
@@ -329,7 +313,6 @@ function createAdminStore() {
 		updateBalance,
 		resetAllBalances,
 		updateSettings,
-		fetchNewsletterPreview,
 		sendNewsletter,
 		reviewRequest
 	};

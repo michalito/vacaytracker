@@ -32,11 +32,11 @@
 
 | Category | Count | Base Path |
 |----------|-------|-----------|
-| Public | 2 | `/`, `/api/auth/` |
-| Authenticated | 3 | `/api/auth/` |
+| Public | 2 | `/health`, `/api/auth/login` |
+| Authenticated | 4 | `/api/auth/`, `/api/settings/public` |
 | Employee | 5 | `/api/vacation/` |
-| Admin | 10 | `/api/admin/` |
-| **Total** | **20** | - |
+| Admin | 15 | `/api/admin/` |
+| **Total** | **26** | - |
 
 ---
 
@@ -46,7 +46,7 @@
 
 ```
 Base URL:       http://localhost:3000 (development)
-                https://vacaytracker.app (production)
+                APP_URL, e.g. https://vacay.example.com (production)
 Content-Type:   application/json
 Accept:         application/json
 ```
@@ -64,7 +64,9 @@ Accept:         application/json
 | Header | Description |
 |--------|-------------|
 | `Content-Type` | Always `application/json` |
-| `X-Request-ID` | Unique request identifier for debugging |
+| `Cache-Control` | Always `no-store` |
+| `X-RateLimit-Limit`, `X-RateLimit-Remaining` | Requests allowed per minute, and how many are left (see [Rate Limits](#rate-limits)) |
+| `Retry-After` | With status 429: seconds until requests are accepted again |
 
 ---
 
@@ -79,21 +81,24 @@ Accept:         application/json
     "typ": "JWT"
   },
   "payload": {
+    "iss": "vacaytracker",
     "sub": "user_uuid",
-    "email": "user@example.com",
-    "role": "employee|admin",
-    "name": "User Name",
+    "pwk": "identifies the password the session began with",
     "exp": 1234567890,
-    "iat": 1234567890
+    "iat": 1234567890,
+    "nbf": 1234567890
   }
 }
 ```
+
+The token says who the user is, not what they may do. The API reads the user from the database for
+every request, so a demoted admin loses access and a deleted user is signed out at once.
 
 ### Token Lifecycle
 
 | Event | Duration |
 |-------|----------|
-| Token Expiry | 24 hours from issue |
+| Token Expiry | 24 hours from issue, or when the user changes their password or is deleted |
 | Refresh Strategy | Re-login required (no refresh tokens) |
 
 ### Authorization Header Format
@@ -137,7 +142,20 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 | `404` | Not Found (resource doesn't exist) |
 | `409` | Conflict (duplicate entry, or the resource is no longer in the required state) |
 | `422` | Unprocessable Entity (business rule violation) |
+| `429` | Too Many Requests |
 | `500` | Internal Server Error |
+
+### Rate Limits
+
+| Requests | Limit | Counted per |
+|----------|-------|-------------|
+| Failed logins | 5 per minute | Client address |
+| All other endpoints except `/health` | 100 per minute | User |
+
+A login that succeeds does not count, so an office that shares one address can sign in at the same
+time of day. Its `X-RateLimit-Remaining` still counts the attempt itself, because the headers are
+sent before the outcome is known. Behind a reverse proxy the client address depends on
+`TRUSTED_PROXIES`.
 
 ---
 
@@ -190,7 +208,7 @@ Content-Type: application/json
 
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
-| `email` | string | Yes | Valid email format |
+| `email` | string | Yes | Valid email format, case does not matter |
 | `password` | string | Yes | Min 6, max 72 characters |
 
 **Response (200 OK):**
@@ -231,6 +249,7 @@ Content-Type: application/json
 |------|--------|-----------|
 | `INVALID_CREDENTIALS` | 401 | Unknown email or wrong password |
 | `VALIDATION_ERROR` | 400 | Missing/invalid fields |
+| `RATE_LIMIT_EXCEEDED` | 429 | Too many failed logins from this address |
 
 **Implementation File:** `internal/handler/auth.go`
 
@@ -275,9 +294,8 @@ Authorization: Bearer <token>
 | Code | Status | Condition |
 |------|--------|-----------|
 | `AUTH_TOKEN_MISSING` | 401 | No Authorization header |
-| `AUTH_TOKEN_INVALID` | 401 | Malformed token |
+| `AUTH_TOKEN_INVALID` | 401 | Malformed token, or its user was deleted or has changed their password |
 | `AUTH_TOKEN_EXPIRED` | 401 | Token has expired |
-| `USER_NOT_FOUND` | 404 | The user has been deleted |
 
 **Implementation File:** `internal/handler/auth.go`
 
@@ -285,7 +303,8 @@ Authorization: Bearer <token>
 
 ### PUT /api/auth/password
 
-Change current user's password.
+Change current user's password. This ends all of the user's sessions; the one that asked continues
+with the new token in the response.
 
 **Auth Required:** Yes (any role)
 
@@ -307,12 +326,13 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `currentPassword` | string | Yes | Must match current |
-| `newPassword` | string | Yes | Min 6 characters, max 72 bytes |
+| `newPassword` | string | Yes | Min 6 characters, max 72 bytes, no line breaks |
 
 **Response (200 OK):**
 ```json
 {
-  "message": "Password changed successfully"
+  "message": "Password changed successfully",
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
 }
 ```
 
@@ -320,7 +340,7 @@ Content-Type: application/json
 
 | Code | Status | Condition |
 |------|--------|-----------|
-| `INVALID_CREDENTIALS` | 401 | Current password wrong |
+| `WRONG_PASSWORD` | 422 | Current password wrong |
 | `VALIDATION_ERROR` | 400 | New password too short/long |
 
 **Implementation File:** `internal/handler/auth.go`
@@ -400,7 +420,7 @@ Authorization: Bearer <token>
 | Field | Type | Description |
 |-------|------|-------------|
 | `defaultVacationDays` | number | Balance given to new employees |
-| `vacationResetMonth` | number | Month (1-12) when balances reset |
+| `vacationResetMonth` | number | Month (1-12) in which an admin wants to reset the balances. Only a note: nothing happens by itself |
 | `weekendPolicy.excludeWeekends` | boolean | Whether `excludedDays` are skipped when counting days |
 | `weekendPolicy.excludedDays` | number[] | Weekdays not counted (0 = Sunday … 6 = Saturday) |
 
@@ -751,7 +771,7 @@ Content-Type: application/json
   "name": "New User",
   "role": "employee",
   "vacationBalance": 25,
-  "startDate": "15/01/2024"
+  "startDate": "2024-01-15"
 }
 ```
 
@@ -759,12 +779,12 @@ Content-Type: application/json
 
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
-| `email` | string | Yes | Valid email, unique |
-| `password` | string | Yes | Min 6 characters, max 72 bytes |
+| `email` | string | Yes | Valid email that browsers accept in the login form, so without quotes or letters outside ASCII; unique |
+| `password` | string | Yes | Min 6 characters, max 72 bytes, no line breaks |
 | `name` | string | Yes | Min 1, max 100 chars |
 | `role` | string | Yes | `admin` or `employee` |
 | `vacationBalance` | number | No | Whole number, 0-365. Default: the `defaultVacationDays` setting |
-| `startDate` | string | No | DD/MM/YYYY format |
+| `startDate` | string | No | YYYY-MM-DD |
 
 **Response (201 Created):**
 ```json
@@ -852,16 +872,16 @@ Content-Type: application/json
 }
 ```
 
-**Request Schema (all fields optional):**
+**Request Schema (all fields optional):** Send only what should change. Everything else could take back what another admin has changed in the meantime.
 
 | Field | Type | Validation |
 |-------|------|------------|
-| `email` | string | Valid email, unique |
+| `email` | string | As in [POST /api/admin/users](#post-apiadminusers) |
 | `name` | string | Min 1, max 100 chars |
 | `role` | string | `admin` or `employee` |
 | `vacationBalance` | number | Whole number, 0-365. Leave it out unless it should change |
 | `expectedBalance` | number | Only together with `vacationBalance`; see [PUT /api/admin/users/:id/balance](#put-apiadminusersidbalance) |
-| `startDate` | string | DD/MM/YYYY format |
+| `startDate` | string | YYYY-MM-DD, or empty to remove the date |
 
 **Response (200 OK):**
 ```json
@@ -978,6 +998,17 @@ Set every employee's balance to the `defaultVacationDays` setting.
 
 **Auth Required:** Yes (Admin only)
 
+**Request:**
+```json
+{
+  "expectedDefault": 25
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `expectedDefault` | number | Yes | The `defaultVacationDays` the admin has seen |
+
 **Response (200 OK):**
 ```json
 {
@@ -993,6 +1024,13 @@ Set every employee's balance to the `defaultVacationDays` setting.
 - Vacations approved before the reset but taken after it are **not** deducted again
 - Admins keep their balance
 - Only this endpoint resets balances. The `vacationResetMonth` setting does not trigger it
+- A reset cannot be undone, so it is refused if the setting is not the number the admin has seen
+
+**Error Responses:**
+
+| Code | HTTP Status | Condition |
+|------|-------------|-----------|
+| `DEFAULT_CHANGED` | 409 | `defaultVacationDays` is not `expectedDefault` (`details`: `current`) |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1154,17 +1192,17 @@ Content-Type: application/json
 }
 ```
 
-**Request Schema:**
+**Request Schema (all fields optional):** Send only what should change, as for [PUT /api/admin/users/:id](#put-apiadminusersid).
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `weekendPolicy.excludeWeekends` | boolean | Exclude weekends from day count |
-| `weekendPolicy.excludedDays` | number[] | Days to exclude (0=Sun, 6=Sat) |
+| `weekendPolicy.excludedDays` | number[] | Up to 6 different days to exclude (0=Sun, 6=Sat) |
 | `newsletter.enabled` | boolean | Enable newsletter feature |
 | `newsletter.frequency` | string | `weekly` or `monthly` |
 | `newsletter.dayOfMonth` | number | Day to send (1-28) |
 | `defaultVacationDays` | number | Default balance for new users |
-| `vacationResetMonth` | number | Month to reset balances (1-12) |
+| `vacationResetMonth` | number | Month (1-12) in which an admin wants to reset the balances. Only a note: nothing happens by itself |
 
 **Response (200 OK):**
 ```json
@@ -1189,36 +1227,102 @@ Content-Type: application/json
 
 ---
 
-### POST /api/admin/newsletter/send
+### GET /api/admin/newsletter/preview
 
-Manually trigger newsletter send.
+Today's newsletter as the requesting admin would get it, and who is subscribed to it. Sends nothing.
 
 **Auth Required:** Yes (Admin only)
-
-**Request:**
-```http
-POST /api/admin/newsletter/send HTTP/1.1
-Host: localhost:3000
-Authorization: Bearer <token>
-Content-Type: application/json
-
-{
-  "preview": false
-}
-```
-
-**Request Schema:**
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `preview` | boolean | No | If true, sends only to admins |
 
 **Response (200 OK):**
 ```json
 {
-  "message": "Newsletter sent successfully",
+  "subject": "VacayTracker Monthly Summary",
+  "htmlBody": "<!DOCTYPE html>...",
+  "textBody": "VacayTracker Monthly Summary - December 2026...",
+  "recipients": ["anna@example.com"],
+  "recipientCount": 1
+}
+```
+
+The newsletter contains the numbers of the previous month's requests, the approved vacations from today until the end of next month, and the employees with 5 days or fewer left.
+
+**Implementation File:** `internal/handler/admin.go`
+
+---
+
+### POST /api/admin/newsletter/send
+
+Send the newsletter now to everyone with the `weeklyDigest` email preference, whether or not its schedule is enabled. The schedule does not send another one on the same day.
+
+**Auth Required:** Yes (Admin only)
+
+**Request:** no body
+
+**Response (200 OK):**
+```json
+{
+  "success": true,
   "recipientCount": 45,
-  "sentAt": "2024-01-10T16:45:00Z"
+  "message": "The newsletter is on its way to 45 recipients"
+}
+```
+
+The emails are sent in the background, so the response does not tell whether they arrive. Without subscribers nothing is sent and `recipientCount` is 0.
+
+**Errors:**
+
+| Code | Status | Condition |
+|------|--------|-----------|
+| `EMAIL_NOT_CONFIGURED` | 422 | `RESEND_API_KEY` or `EMAIL_FROM_ADDRESS` is missing |
+
+**Implementation File:** `internal/handler/admin.go`
+
+---
+
+### POST /api/admin/email/preview
+
+An email as the requesting admin would get it, with made-up data (the newsletter with today's). Sends nothing.
+
+**Auth Required:** Yes (Admin only)
+
+**Request:**
+```json
+{
+  "template": "request_approved"
+}
+```
+
+`template` is one of `welcome`, `request_submitted`, `request_approved`, `request_rejected`, `admin_notification` and `newsletter`.
+
+**Response (200 OK):**
+```json
+{
+  "template": "request_approved",
+  "subject": "Vacation Request Approved!",
+  "htmlBody": "<!DOCTYPE html>...",
+  "textBody": "Great news, Captain!..."
+}
+```
+
+**Implementation File:** `internal/handler/admin.go`
+
+---
+
+### POST /api/admin/email/test
+
+Send the email of the preview to the requesting admin, and to nobody else. Unlike other emails it is sent right away, so the response tells whether Resend accepted it.
+
+**Auth Required:** Yes (Admin only)
+
+**Request:** as for the preview
+
+**Response (200 OK):**
+```json
+{
+  "success": true,
+  "template": "request_approved",
+  "sentTo": "admin@example.com",
+  "message": "Test email sent to admin@example.com"
 }
 ```
 
@@ -1226,8 +1330,8 @@ Content-Type: application/json
 
 | Code | Status | Condition |
 |------|--------|-----------|
-| `EMAIL_SERVICE_UNAVAILABLE` | 503 | Resend API error |
-| `NEWSLETTER_DISABLED` | 422 | Newsletter feature disabled |
+| `EMAIL_NOT_CONFIGURED` | 422 | `RESEND_API_KEY` or `EMAIL_FROM_ADDRESS` is missing |
+| `EMAIL_FAILED` | 502 | Resend refused the email (the message says why) or could not be reached |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1267,6 +1371,7 @@ Content-Type: application/json
 |------|-------------|---------|
 | `ALREADY_EXISTS` | 409 | Duplicate resource, e.g. a registered email |
 | `BALANCE_CHANGED` | 409 | The balance has changed to `current` in the meantime (`details`: `current`) |
+| `DEFAULT_CHANGED` | 409 | The default has changed to `current` days in the meantime (`details`: `current`) |
 | `OVERLAPPING_REQUEST` | 409 | Request overlaps with an existing vacation |
 | `REQUEST_ALREADY_PROCESSED` | 409 | This request has already been processed |
 | `CANNOT_CANCEL_APPROVED` | 409 | Approved requests cannot be cancelled |
@@ -1277,6 +1382,8 @@ Content-Type: application/json
 | Code | HTTP Status | Message |
 |------|-------------|---------|
 | `INSUFFICIENT_BALANCE` | 422 | Insufficient vacation balance (`details`: `requested`, `available`) |
+| `WRONG_PASSWORD` | 422 | Current password is incorrect |
+| `EMAIL_NOT_CONFIGURED` | 422 | Email is not configured on the server |
 
 ### Rate Limiting Errors (429)
 
@@ -1284,11 +1391,12 @@ Content-Type: application/json
 |------|-------------|---------|
 | `RATE_LIMIT_EXCEEDED` | 429 | Too many requests |
 
-### Server Errors (500)
+### Server Errors (5xx)
 
 | Code | HTTP Status | Message |
 |------|-------------|---------|
 | `INTERNAL_ERROR` | 500 | An internal error occurred (the cause is only logged) |
+| `EMAIL_FAILED` | 502 | Why Resend did not take a test email |
 
 ---
 
@@ -1324,61 +1432,9 @@ func ErrRequestNotFoundError() *AppError {
 
 ### Route Registration
 
-```go
-// cmd/server/main.go
-func setupRoutes(r *gin.Engine, h *Handlers, m *Middleware) {
-    // Public routes
-    r.GET("/health", h.Health.Check)
-
-    api := r.Group("/api")
-    {
-        // Auth routes (public)
-        auth := api.Group("/auth")
-        {
-            auth.POST("/login", h.Auth.Login)
-        }
-
-        // Authenticated routes
-        authenticated := api.Group("/")
-        authenticated.Use(m.Auth.RequireAuth())
-        {
-            authenticated.GET("/auth/me", h.Auth.Me)
-            authenticated.PUT("/auth/password", h.Auth.ChangePassword)
-            authenticated.PUT("/auth/email-preferences", h.Auth.UpdateEmailPrefs)
-
-            // Employee routes
-            vacation := authenticated.Group("/vacation")
-            {
-                vacation.POST("/request", h.Vacation.Create)
-                vacation.GET("/requests", h.Vacation.List)
-                vacation.GET("/requests/:id", h.Vacation.Get)
-                vacation.DELETE("/requests/:id", h.Vacation.Cancel)
-                vacation.GET("/team", h.Vacation.Team)
-            }
-        }
-
-        // Admin routes
-        admin := api.Group("/admin")
-        admin.Use(m.Auth.RequireAuth(), m.Auth.RequireAdmin())
-        {
-            admin.GET("/users", h.Admin.ListUsers)
-            admin.POST("/users", h.Admin.CreateUser)
-            admin.GET("/users/:id", h.Admin.GetUser)
-            admin.PUT("/users/:id", h.Admin.UpdateUser)
-            admin.DELETE("/users/:id", h.Admin.DeleteUser)
-            admin.PUT("/users/:id/balance", h.Admin.UpdateBalance)
-            admin.POST("/users/reset-balances", h.Admin.ResetBalances)
-
-            admin.GET("/vacation/pending", h.Admin.ListPending)
-            admin.PUT("/vacation/:id/review", h.Admin.Review)
-
-            admin.GET("/settings", h.Admin.GetSettings)
-            admin.PUT("/settings", h.Admin.UpdateSettings)
-            admin.POST("/newsletter/send", h.Admin.SendNewsletter)
-        }
-    }
-}
-```
+All routes are in `internal/server/router.go`. Everything except `/health` and the login belongs to
+the group that requires a signed-in user; a test fails for any other route that answers without a
+token.
 
 ---
 

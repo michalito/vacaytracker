@@ -6,13 +6,6 @@
 	import { Settings, LogOut, ChevronDown } from 'lucide-svelte';
 
 	let menuOpen = $state(false);
-
-	function handleLogout() {
-		auth.logout();
-		// Reload instead of `goto`: the stores are module singletons, and the next person to sign in
-		// on this tab must not see this user's cached requests
-		window.location.assign(resolve('/'));
-	}
 </script>
 
 <div class="relative">
@@ -67,7 +60,7 @@
 				<!-- Logout -->
 				<div class="py-1">
 					<DropdownMenu.Item
-						onSelect={handleLogout}
+						onSelect={auth.logout}
 						class="flex items-center gap-3 w-full px-4 py-2 text-error transition-all duration-200 cursor-pointer
 							data-[highlighted]:bg-red-50/80"
 					>

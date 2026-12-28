@@ -85,15 +85,42 @@ describe('UserModal', () => {
 	});
 
 	it('adopts a company default that arrives after the create form opened', async () => {
-		// Settings not loaded yet: the page passes undefined, so the prop falls back to 25
+		// Settings not loaded yet: the page passes undefined
 		const { rerender } = render(UserModalHarness, {
 			props: { open: true, user: null, defaultVacationDays: undefined }
 		});
-		expect((await balanceInput()).valueAsNumber).toBe(25);
+		expect(await balanceInput()).toHaveValue(null);
 
 		await rerender({ defaultVacationDays: 30 });
 
 		await waitFor(async () => expect((await balanceInput()).valueAsNumber).toBe(30));
+	});
+
+	it('rejects an emptied balance while the company default is unknown', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: null } });
+		await user.type(await nameInput(), 'Bob');
+		await user.type(screen.getByLabelText(/Email/), 'bob@example.com');
+		await user.type(screen.getByLabelText(/^Password/), 'password123');
+
+		// An emptied field is still a mistake
+		await user.type(await balanceInput(), '1{Backspace}');
+		await user.click(screen.getByRole('button', { name: 'Create User' }));
+		expect(await screen.findByText('Enter a whole number between 0 and 365')).toBeInTheDocument();
+		expect(admin.createUser).not.toHaveBeenCalled();
+	});
+
+	it('creates a user without a balance if the company default could not be loaded', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: null } });
+		await user.type(await nameInput(), 'Bob');
+		await user.type(screen.getByLabelText(/Email/), 'bob@example.com');
+		await user.type(screen.getByLabelText(/^Password/), 'password123');
+		await user.click(screen.getByRole('button', { name: 'Create User' }));
+
+		const [form] = vi.mocked(admin.createUser).mock.lastCall!;
+		expect(form.name).toBe('Bob');
+		expect(form.vacationBalance).toBeUndefined();
 	});
 
 	it('keeps a balance the admin typed when the company default arrives later', async () => {
@@ -122,7 +149,8 @@ describe('UserModal', () => {
 		expect(admin.updateUser).not.toHaveBeenCalled();
 	});
 
-	it('saves trimmed values and closes', async () => {
+	// Sending the rest would take back what another admin has changed since the form was opened
+	it('saves only what was changed, trimmed, and closes', async () => {
 		const user = userEvent.setup();
 		const onClosed = vi.fn();
 		render(UserModal, { props: { open: true, user: alice, onClosed } });
@@ -132,11 +160,42 @@ describe('UserModal', () => {
 		await user.type(input, '  Alice Brown  ');
 		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
-		expect(admin.updateUser).toHaveBeenCalledWith(
-			'u1',
-			expect.objectContaining({ name: 'Alice Brown', email: 'alice@example.com' })
-		);
+		expect(admin.updateUser).toHaveBeenCalledWith('u1', { name: 'Alice Brown' });
 		await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+	});
+
+	it('does not mistake an incomplete date for a removed one', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: alice } });
+
+		// Browsers report an empty value while a part of the date is missing; jsdom has no such state
+		const date = await screen.findByLabelText<HTMLInputElement>('Start Date');
+		await user.clear(date);
+		Object.defineProperty(date, 'validity', { value: { badInput: true } });
+		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		expect(await screen.findByText('Enter a complete date or clear the field')).toBeInTheDocument();
+		expect(admin.updateUser).not.toHaveBeenCalled();
+	});
+
+	it('does not send a name with spaces around it that the admin left alone', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: { ...alice, name: ' Alice ' } } });
+
+		await user.clear(await screen.findByLabelText('Start Date'));
+		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		expect(admin.updateUser).toHaveBeenCalledWith('u1', { startDate: '' });
+	});
+
+	it('can remove the start date', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: alice } });
+
+		await user.clear(await screen.findByLabelText('Start Date'));
+		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		expect(admin.updateUser).toHaveBeenCalledWith('u1', { startDate: '' });
 	});
 
 	// An approval may have deducted days since the form was opened

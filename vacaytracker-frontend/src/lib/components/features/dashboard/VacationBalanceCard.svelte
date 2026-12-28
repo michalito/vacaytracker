@@ -144,9 +144,9 @@
 				<div class="w-3 h-3 rounded-full {legendColors.available}"></div>
 				<div class="flex items-center gap-2">
 					<Palmtree class="w-4 h-4 {iconColors.available}" />
-					<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right"
-						>{available}</span
-					>
+					<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right">
+						{available}
+					</span>
 					<span class="text-ocean-500 text-sm">days available</span>
 				</div>
 			</div>
@@ -157,9 +157,9 @@
 					<div class="w-3 h-3 rounded-full {legendColors.upcoming}"></div>
 					<div class="flex items-center gap-2">
 						<Plane class="w-4 h-4 {iconColors.upcoming}" />
-						<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right"
-							>{upcoming}</span
-						>
+						<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right">
+							{upcoming}
+						</span>
 						<span class="text-ocean-500 text-sm">days upcoming</span>
 					</div>
 				</div>
@@ -171,9 +171,9 @@
 					<div class="w-3 h-3 rounded-full {legendColors.used}"></div>
 					<div class="flex items-center gap-2">
 						<CheckCircle class="w-4 h-4 {iconColors.used}" />
-						<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right"
-							>{used}</span
-						>
+						<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right">
+							{used}
+						</span>
 						<span class="text-ocean-500 text-sm">days used this year</span>
 					</div>
 				</div>

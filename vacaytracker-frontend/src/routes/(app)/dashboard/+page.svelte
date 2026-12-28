@@ -23,14 +23,13 @@
 		if (auth.isAdmin) loadAdmin();
 	});
 
-	// The team overview shows the current month, which can change while the page is open
-	const currentMonth = $derived(clock.today.slice(0, 7));
+	// The team overview moves on with the day, which can change while the page is open
 	$effect(() => {
-		if (currentMonth) untrack(() => calendar.fetchCurrentMonth());
+		if (clock.today) untrack(() => calendar.fetchOverview());
 	});
 
 	const teamError = $derived(
-		calendar.currentMonthError ??
+		calendar.overviewError ??
 			(auth.isAdmin ? (admin.errors.pendingRequests ?? admin.errors.users) : null)
 	);
 
@@ -50,7 +49,7 @@
 
 	// What did load is still cached, so this only repeats what failed
 	function retryTeam() {
-		calendar.fetchCurrentMonth();
+		calendar.fetchOverview();
 		if (auth.isAdmin) loadAdmin();
 	}
 </script>
@@ -80,13 +79,13 @@
 
 	<!-- Admin Section (only for admins) -->
 	{#if auth.isAdmin}
-		<AdminSection isLoading={isLoadingAdmin} teamVacations={calendar.currentMonthVacations} />
+		<AdminSection isLoading={isLoadingAdmin} teamVacations={calendar.nextSevenDaysVacations} />
 	{/if}
 
 	<!-- Employee Section (for everyone) -->
 	<EmployeeSection
 		teamVacations={calendar.currentMonthVacations}
-		isLoadingTeam={!calendar.currentMonthVacations && !calendar.currentMonthError}
+		isLoadingTeam={!calendar.currentMonthVacations && !calendar.overviewError}
 		onRequestVacation={() => (isRequestModalOpen = true)}
 	/>
 </div>

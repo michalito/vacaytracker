@@ -1,5 +1,7 @@
 # 04 - Backend Tasks
 
+> **Historical:** This plan was written before the application was built and is not kept up to date. For how it works today, see [the architecture overview](./00-architecture-overview.md).
+
 > Complete Go implementation checklist with code examples
 
 ## Table of Contents

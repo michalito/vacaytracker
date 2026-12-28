@@ -1,507 +1,135 @@
 package middleware
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"vacaytracker-api/internal/domain"
+	"vacaytracker-api/internal/dto"
 	"vacaytracker-api/internal/service"
 	"vacaytracker-api/internal/testutil"
 )
 
 const testJWTSecret = "test-secret-key-for-middleware-tests-32chars!"
 
-// newTestAuthService creates an AuthService backed by a mock user repo.
-func newTestAuthService() *service.AuthService {
-	mockRepo := &testutil.MockUserRepository{}
-	return service.NewAuthService(mockRepo, testJWTSecret)
+// serve sends a GET request through the middleware to a handler that answers 200
+func serve(header http.Header, middleware ...gin.HandlerFunc) *httptest.ResponseRecorder {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(middleware...)
+	router.GET("/test", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"id": GetUserID(c), "role": GetUserRole(c)})
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header = header
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
 }
 
-// generateValidToken creates a valid JWT for the given user via the real AuthService.
-func generateValidToken(t *testing.T, user *domain.User) string {
+func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
-	authService := newTestAuthService()
-	token, err := authService.GenerateToken(user)
-	require.NoError(t, err)
-	return token
+	var body dto.ErrorResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	return body.Code
 }
 
-// generateExpiredToken creates a JWT whose expiry is in the past.
-func generateExpiredToken(t *testing.T) string {
-	t.Helper()
-	claims := service.JWTClaims{
-		UserID: "usr_expired",
-		Email:  "expired@example.com",
-		Name:   "Expired User",
-		Role:   domain.RoleEmployee,
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-1 * time.Hour)),
-			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * time.Hour)),
-			NotBefore: jwt.NewNumericDate(time.Now().Add(-2 * time.Hour)),
-			Issuer:    "vacaytracker",
-			Subject:   "usr_expired",
+func TestAuthMiddleware(t *testing.T) {
+	user := &domain.User{ID: "usr_1", Role: domain.RoleEmployee}
+	auth := service.NewAuthService(&testutil.MockUserRepository{
+		GetByIDFn: func(_ context.Context, id string) (*domain.User, error) {
+			if id == "usr_broken" {
+				return nil, errors.New("disk I/O error")
+			}
+			if id != user.ID {
+				return nil, nil
+			}
+			return user, nil
 		},
+	}, testJWTSecret)
+	token := func(id string) string {
+		token, err := auth.GenerateToken(&domain.User{ID: id})
+		require.NoError(t, err)
+		return token
 	}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	signed, err := token.SignedString([]byte(testJWTSecret))
-	require.NoError(t, err)
-	return signed
-}
 
-// ─── AuthMiddleware Tests ───
-
-func TestAuthMiddleware_MissingAuthorizationHeader(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	authService := newTestAuthService()
-
-	router := gin.New()
-	router.Use(AuthMiddleware(authService))
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "AUTH_TOKEN_MISSING", body["code"])
-}
-
-func TestAuthMiddleware_InvalidFormat_NoBearerPrefix(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	authService := newTestAuthService()
-
-	router := gin.New()
-	router.Use(AuthMiddleware(authService))
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req.Header.Set("Authorization", "Token some-token-value")
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "AUTH_TOKEN_INVALID", body["code"])
-}
-
-func TestAuthMiddleware_InvalidToken(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	authService := newTestAuthService()
-
-	router := gin.New()
-	router.Use(AuthMiddleware(authService))
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req.Header.Set("Authorization", "Bearer totally-invalid-jwt-string")
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "AUTH_TOKEN_INVALID", body["code"])
-}
-
-func TestAuthMiddleware_ValidToken(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	authService := newTestAuthService()
-
-	testUser := &domain.User{
-		ID:    "usr_test123",
-		Email: "test@example.com",
-		Name:  "Test User",
-		Role:  domain.RoleEmployee,
+	tests := []struct {
+		name       string
+		header     string
+		wantStatus int
+		wantCode   string
+	}{
+		{"no header", "", http.StatusUnauthorized, dto.ErrAuthTokenMissing},
+		{"another scheme", "Token " + token("usr_1"), http.StatusUnauthorized, dto.ErrAuthTokenInvalid},
+		{"no token", "Bearer", http.StatusUnauthorized, dto.ErrAuthTokenInvalid},
+		{"not a token", "Bearer made-up", http.StatusUnauthorized, dto.ErrAuthTokenInvalid},
+		{"a user who no longer exists", "Bearer " + token("usr_2"), http.StatusUnauthorized, dto.ErrAuthTokenInvalid},
+		{"a failing database", "Bearer " + token("usr_broken"), http.StatusInternalServerError, dto.ErrInternal},
+		{"a valid token", "Bearer " + token("usr_1"), http.StatusOK, ""},
+		{"the scheme in lower case", "bearer " + token("usr_1"), http.StatusOK, ""},
 	}
-	token := generateValidToken(t, testUser)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := serve(http.Header{"Authorization": {tt.header}}, AuthMiddleware(auth, APIRateLimiter()))
 
-	var capturedUserID, capturedEmail, capturedName string
-	var capturedRole domain.Role
-
-	router := gin.New()
-	router.Use(AuthMiddleware(authService))
-	router.GET("/test", func(c *gin.Context) {
-		capturedUserID = GetUserID(c)
-		capturedEmail = GetUserEmail(c)
-		nameVal, _ := c.Get(ContextKeyName)
-		capturedName, _ = nameVal.(string)
-		capturedRole = GetUserRole(c)
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "usr_test123", capturedUserID)
-	assert.Equal(t, "test@example.com", capturedEmail)
-	assert.Equal(t, "Test User", capturedName)
-	assert.Equal(t, domain.RoleEmployee, capturedRole)
-}
-
-func TestAuthMiddleware_ExpiredToken(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	authService := newTestAuthService()
-
-	expiredToken := generateExpiredToken(t)
-
-	router := gin.New()
-	router.Use(AuthMiddleware(authService))
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req.Header.Set("Authorization", "Bearer "+expiredToken)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "AUTH_TOKEN_EXPIRED", body["code"])
-}
-
-func TestAuthMiddleware_BearerCaseInsensitive(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	authService := newTestAuthService()
-
-	testUser := &domain.User{
-		ID:    "usr_case",
-		Email: "case@example.com",
-		Name:  "Case User",
-		Role:  domain.RoleAdmin,
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			if tt.wantCode != "" {
+				assert.Equal(t, tt.wantCode, errorCode(t, rec))
+			} else {
+				assert.JSONEq(t, `{"id":"usr_1","role":"employee"}`, rec.Body.String())
+			}
+		})
 	}
-	token := generateValidToken(t, testUser)
-
-	router := gin.New()
-	router.Use(AuthMiddleware(authService))
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	// Use lowercase "bearer"
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req.Header.Set("Authorization", "bearer "+token)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusOK, rec.Code)
 }
 
-// ─── AdminMiddleware Tests ───
-
-func TestAdminMiddleware_NoRoleInContext(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.Use(AdminMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "AUTH_TOKEN_MISSING", body["code"])
-}
-
-func TestAdminMiddleware_EmployeeRole(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	// Simulate AuthMiddleware having set the role
-	router.Use(func(c *gin.Context) {
-		c.Set(ContextKeyRole, domain.RoleEmployee)
-		c.Next()
-	})
-	router.Use(AdminMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusForbidden, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "ADMIN_REQUIRED", body["code"])
-}
-
-func TestAdminMiddleware_AdminRole(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.Use(func(c *gin.Context) {
-		c.Set(ContextKeyRole, domain.RoleAdmin)
-		c.Next()
-	})
-	router.Use(AdminMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusOK, rec.Code)
-}
-
-// ─── EmployeeMiddleware Tests ───
-
-func TestEmployeeMiddleware_NoRoleInContext(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.Use(EmployeeMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "AUTH_TOKEN_MISSING", body["code"])
-}
-
-func TestEmployeeMiddleware_AdminRole(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.Use(func(c *gin.Context) {
-		c.Set(ContextKeyRole, domain.RoleAdmin)
-		c.Next()
-	})
-	router.Use(EmployeeMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusForbidden, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "FORBIDDEN", body["code"])
-}
-
-func TestEmployeeMiddleware_EmployeeRole(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	router.Use(func(c *gin.Context) {
-		c.Set(ContextKeyRole, domain.RoleEmployee)
-		c.Next()
-	})
-	router.Use(EmployeeMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusOK, rec.Code)
-}
-
-// ─── Helper Function Tests ───
-
-func TestGetUserID_Present(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Set(ContextKeyUserID, "usr_abc123")
-
-	assert.Equal(t, "usr_abc123", GetUserID(c))
-}
-
-func TestGetUserID_Missing(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-
-	assert.Equal(t, "", GetUserID(c))
-}
-
-func TestGetUserRole_Present(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Set(ContextKeyRole, domain.RoleAdmin)
-
-	assert.Equal(t, domain.RoleAdmin, GetUserRole(c))
-}
-
-func TestGetUserRole_Missing(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-
-	assert.Equal(t, domain.Role(""), GetUserRole(c))
-}
-
-func TestIsAdmin_True(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Set(ContextKeyRole, domain.RoleAdmin)
-
-	assert.True(t, IsAdmin(c))
-}
-
-func TestIsAdmin_False(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Set(ContextKeyRole, domain.RoleEmployee)
-
-	assert.False(t, IsAdmin(c))
-}
-
-func TestIsEmployee_True(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Set(ContextKeyRole, domain.RoleEmployee)
-
-	assert.True(t, IsEmployee(c))
-}
-
-func TestIsEmployee_False(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Set(ContextKeyRole, domain.RoleAdmin)
-
-	assert.False(t, IsEmployee(c))
-}
-
-func TestGetUserEmail_Present(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Set(ContextKeyEmail, "user@example.com")
-
-	assert.Equal(t, "user@example.com", GetUserEmail(c))
-}
-
-func TestGetUserEmail_Missing(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-
-	assert.Equal(t, "", GetUserEmail(c))
-}
-
-func TestGetClaims_Present(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	expected := &service.JWTClaims{
-		UserID: "usr_claims",
-		Email:  "claims@example.com",
-		Name:   "Claims User",
-		Role:   domain.RoleEmployee,
+func TestAuthMiddleware_CountsRequestsPerUser(t *testing.T) {
+	loaded := 0
+	auth := service.NewAuthService(&testutil.MockUserRepository{
+		GetByIDFn: func(_ context.Context, id string) (*domain.User, error) {
+			loaded++
+			return &domain.User{ID: id}, nil
+		},
+	}, testJWTSecret)
+	middleware := AuthMiddleware(auth, NewRateLimiter(2, time.Minute))
+	request := func(id string) *httptest.ResponseRecorder {
+		token, err := auth.GenerateToken(&domain.User{ID: id})
+		require.NoError(t, err)
+		return serve(http.Header{"Authorization": {"Bearer " + token}}, middleware)
 	}
-	c.Set(ContextKeyClaims, expected)
 
-	result := GetClaims(c)
-	require.NotNil(t, result)
-	assert.Equal(t, "usr_claims", result.UserID)
-	assert.Equal(t, "claims@example.com", result.Email)
+	assert.Equal(t, http.StatusOK, request("anna").Code)
+	assert.Equal(t, http.StatusOK, request("anna").Code)
+
+	refused := request("anna")
+	assert.Equal(t, http.StatusTooManyRequests, refused.Code)
+	assert.Equal(t, dto.ErrRateLimitExceeded, errorCode(t, refused))
+	assert.Equal(t, 2, loaded, "a refused request must not reach the database")
+
+	assert.Equal(t, http.StatusOK, request("ben").Code, "a colleague at the same address has their own limit")
 }
 
-func TestGetClaims_Missing(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+func TestAdminMiddleware(t *testing.T) {
+	as := func(role domain.Role) gin.HandlerFunc {
+		return func(c *gin.Context) { testutil.SetAuthContext(c, "usr_1", role) }
+	}
 
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
+	assert.Equal(t, http.StatusOK, serve(nil, as(domain.RoleAdmin), AdminMiddleware()).Code)
 
-	assert.Nil(t, GetClaims(c))
-}
-
-func TestAdminMiddleware_WrongType(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	router := gin.New()
-	// Set role as a plain string instead of domain.Role — type assertion should fail
-	router.Use(func(c *gin.Context) {
-		c.Set(ContextKeyRole, "admin")
-		c.Next()
-	})
-	router.Use(AdminMiddleware())
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusForbidden, rec.Code)
-
-	var body map[string]interface{}
-	err := json.Unmarshal(rec.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "ADMIN_REQUIRED", body["code"])
+	for _, rec := range []*httptest.ResponseRecorder{
+		serve(nil, as(domain.RoleEmployee), AdminMiddleware()),
+		serve(nil, AdminMiddleware()), // not signed in
+	} {
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Equal(t, dto.ErrAdminRequired, errorCode(t, rec))
+	}
 }

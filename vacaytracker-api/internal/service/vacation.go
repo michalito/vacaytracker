@@ -113,7 +113,9 @@ func (s *VacationService) ListTeam(ctx context.Context, month, year int) ([]*dom
 		return nil, dto.ErrValidationError("invalid year")
 	}
 
-	return s.vacationRepo.ListTeam(ctx, month, year)
+	firstDay := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+	lastDay := firstDay.AddDate(0, 1, -1)
+	return s.vacationRepo.ListTeam(ctx, firstDay.Format(time.DateOnly), lastDay.Format(time.DateOnly))
 }
 
 // ============================================
@@ -319,20 +321,10 @@ func calculateBusinessDays(start, end time.Time, policy domain.WeekendPolicy) in
 	}
 
 	count := 0
-	current := start
-
-	// Create a map of excluded weekdays for faster lookup
-	excluded := make(map[time.Weekday]bool)
-	for _, day := range policy.ExcludedDays {
-		excluded[time.Weekday(day)] = true
-	}
-
-	for !current.After(end) {
-		if !excluded[current.Weekday()] {
+	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
+		if !policy.IsDayExcluded(day.Weekday()) {
 			count++
 		}
-		current = current.AddDate(0, 0, 1)
 	}
-
 	return count
 }

@@ -1,43 +1,59 @@
-# VacayTracker Production Docker Compose
-# Usage: docker compose -f docker-compose.prod.yml up --build
+# VacayTracker for a server, behind a reverse proxy that runs on the same server
+# Usage: docker compose -f docker-compose.prod.yml up -d --build
+# The settings come from .env, see aidocs/09-deployment-guide.md
 
 services:
   api:
     build: ./vacaytracker-api
     ports:
-      # Only for the reverse proxy on this server: whoever reaches the API directly skips its TLS
+      # Only for the reverse proxy: whoever reaches the API directly skips its TLS
       - "127.0.0.1:3001:3000"
     environment:
       - PORT=3000
-      - TZ=${TZ:-UTC}  # decides which day is "today" for new requests
+      - TZ=${TZ:-UTC}
       - ENV=production
+      - APP_URL=${APP_URL:?Set APP_URL in .env to the address people open}
       - DB_PATH=/app/data/vacaytracker.db
-      - JWT_SECRET=${JWT_SECRET}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
-      - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@company.com}
-      - ADMIN_NAME=${ADMIN_NAME:-Captain Admin}
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-}
+      - ADMIN_NAME=${ADMIN_NAME:-}
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
+      - EMAIL_FROM_ADDRESS=${EMAIL_FROM_ADDRESS:-}
+      - EMAIL_FROM_NAME=${EMAIL_FROM_NAME:-}
       # Whose X-Forwarded-For header to believe, see aidocs/09-deployment-guide.md
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-172.30.0.1}
     volumes:
       - vacaytracker-data:/app/data
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/health"]
       interval: 10s
       timeout: 5s
       retries: 3
+    # The API needs up to 20 seconds to finish requests and send waiting emails
+    stop_grace_period: 30s
     restart: unless-stopped
+    logging:
+      driver: local # limits the size, unlike the default
 
   frontend:
     build: ./vacaytracker-frontend
     ports:
-      - "3000:3000"  # Random host port -> container 3000
-    # adapter-node (SvelteKit 3) no longer reads ORIGIN; the origin comes from the Host header.
-    # Behind a TLS-terminating proxy, add PROTOCOL_HEADER=x-forwarded-proto (and HOST_HEADER if
-    # the proxy rewrites Host). A fixed origin, if ever needed, goes in `paths.origin` in vite.config.ts.
+      - "127.0.0.1:3000:3000"
+    environment:
+      # The proxy ends TLS, so only this header knows that people use https
+      - PROTOCOL_HEADER=x-forwarded-proto
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
     depends_on:
       api:
         condition: service_healthy
     restart: unless-stopped
+    logging:
+      driver: local
 
 # A fixed network, because the API trusts its gateway: that is the address a reverse proxy on this
 # server connects from. Docker could pick another one each time it recreates the network.

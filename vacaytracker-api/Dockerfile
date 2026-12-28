@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.23-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 WORKDIR /build
 
@@ -9,22 +9,22 @@ RUN go mod download
 
 # Copy source and build
 COPY . .
-RUN CGO_ENABLED=0 go build -ldflags="-w -s" -o server ./cmd/server
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-w -s" -o server ./cmd/server
 
 # Runtime stage
-FROM alpine:latest
+FROM alpine:3.25
 
+# Certificates to reach Resend, and the time zones TZ can name
 RUN apk --no-cache add ca-certificates tzdata
 
 WORKDIR /app
 
-# Copy binary, migrations, and static assets
 COPY --from=builder /build/server .
-COPY --from=builder /build/migrations ./migrations
-COPY --from=builder /build/static ./static
 
-# Create data directory for SQLite
-RUN mkdir -p /app/data
+# The ID is fixed because the files in the data volume belong to it, also after the next build. A
+# new volume takes over the owner of this directory.
+RUN adduser -D -H -u 10001 vacay && mkdir data && chown vacay:vacay data
+USER vacay
 
 EXPOSE 3000
 

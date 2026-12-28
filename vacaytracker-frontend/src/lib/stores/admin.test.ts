@@ -3,7 +3,6 @@ import type {
 	User,
 	VacationRequest,
 	Settings,
-	NewsletterPreview,
 	OwnVacationListResponse,
 	UserListResponse
 } from '#lib/types/index.js';
@@ -419,13 +418,20 @@ describe('admin store', () => {
 			expect(admin.errors.settings).toBeNull();
 		});
 
-		it('handles error and sets settings to null', async () => {
+		it('keeps the settings when a refresh fails, and tries again next time', async () => {
+			vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
+			await admin.fetchSettings();
 			vi.mocked(adminApi.getSettings).mockRejectedValue(new Error('Failed to fetch settings'));
 
-			await admin.fetchSettings();
+			await admin.fetchSettings({ force: true });
 
 			expect(admin.errors.settings).toBe('Failed to fetch settings');
-			expect(admin.settings).toBeNull();
+			expect(admin.settings).toEqual(mockSettings);
+
+			vi.mocked(adminApi.getSettings).mockResolvedValue({ ...mockSettings, vacationResetMonth: 7 });
+			await admin.fetchSettings();
+			expect(admin.settings?.vacationResetMonth).toBe(7);
+			expect(admin.errors.settings).toBeNull();
 		});
 	});
 
@@ -509,7 +515,8 @@ describe('admin store', () => {
 			await admin.fetchPendingRequests();
 			vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [], total: 0 });
 			vi.mocked(adminApi.deleteUser).mockResolvedValue(undefined);
-			calendar.setSelectedUsers(['1', '2']);
+			calendar.toggleUserFilter('1');
+			calendar.toggleUserFilter('2');
 
 			await admin.deleteUser('1');
 			await settle();
@@ -691,7 +698,7 @@ describe('admin store', () => {
 				usersAnswer(mockUser({ vacationBalance: 25 }))
 			);
 
-			await admin.resetAllBalances();
+			await admin.resetAllBalances(25);
 			await settle();
 			beforeReset.resolve(usersAnswer(mockUser({ vacationBalance: 3 })));
 			await loading;
@@ -708,10 +715,23 @@ describe('admin store', () => {
 				usersAnswer(mockUser({ vacationBalance: 25 }))
 			);
 
-			await expect(admin.resetAllBalances()).resolves.toEqual(result);
+			await expect(admin.resetAllBalances(25)).resolves.toEqual(result);
 			await settle();
 
 			expect(admin.users[0].vacationBalance).toBe(25);
+		});
+
+		it('loads the new default when another admin has changed it', async () => {
+			vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
+			await admin.fetchSettings();
+			const changed = { ...mockSettings, defaultVacationDays: 30 };
+			vi.mocked(adminApi.getSettings).mockResolvedValue(changed);
+			const refusal = new ApiException('DEFAULT_CHANGED', 'changed to 30', 409, { current: 30 });
+			vi.mocked(adminApi.resetAllBalances).mockRejectedValue(refusal);
+
+			await expect(admin.resetAllBalances(25)).rejects.toBe(refusal);
+
+			expect(admin.settings).toEqual(changed);
 		});
 	});
 
@@ -837,6 +857,7 @@ describe('admin store', () => {
 			};
 
 			vi.mocked(adminApi.updateSettings).mockResolvedValue(updatedSettings);
+			vi.mocked(adminApi.getSettings).mockResolvedValue(updatedSettings);
 
 			const result = await admin.updateSettings({ defaultVacationDays: 30 });
 
@@ -844,44 +865,68 @@ describe('admin store', () => {
 			expect(result).toEqual(updatedSettings);
 			expect(admin.settings).toEqual(updatedSettings);
 		});
+
+		it('makes up for a fetch that failed', async () => {
+			vi.mocked(adminApi.getSettings).mockRejectedValue(new Error('offline'));
+			await admin.fetchSettings();
+			expect(admin.errors.settings).toBe('offline');
+
+			vi.mocked(adminApi.updateSettings).mockResolvedValue(mockSettings);
+			vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
+			await admin.updateSettings({ defaultVacationDays: 25 });
+
+			expect(admin.errors.settings).toBeNull();
+		});
+
+		it('ignores a fetch that started before the change', async () => {
+			const old = Promise.withResolvers<Settings>();
+			vi.mocked(adminApi.getSettings).mockReturnValueOnce(old.promise);
+			const fetching = admin.fetchSettings();
+			const updated = { ...mockSettings, defaultVacationDays: 30 };
+			vi.mocked(adminApi.updateSettings).mockResolvedValue(updated);
+			vi.mocked(adminApi.getSettings).mockResolvedValue(updated);
+			await admin.updateSettings({ defaultVacationDays: 30 });
+
+			old.resolve(mockSettings);
+			await fetching;
+
+			expect(admin.settings).toEqual(updated);
+		});
+
+		it('keeps the date of a newsletter that was sent while saving', async () => {
+			const answer = Promise.withResolvers<Settings>();
+			vi.mocked(adminApi.updateSettings).mockReturnValue(answer.promise);
+			const saving = admin.updateSettings({ defaultVacationDays: 25 });
+			const newsletter = { ...mockSettings.newsletter, lastSentAt: '2026-12-28T12:00:00Z' };
+			vi.mocked(adminApi.sendNewsletter).mockResolvedValue({
+				success: true,
+				recipientCount: 1,
+				message: ''
+			});
+			vi.mocked(adminApi.getSettings).mockResolvedValue({ ...mockSettings, newsletter });
+			await admin.sendNewsletter();
+
+			answer.resolve(mockSettings); // read before the newsletter was sent
+			await saving;
+			await settle();
+
+			expect(admin.settings?.newsletter).toEqual(newsletter);
+		});
 	});
 
-	describe('newsletter', () => {
-		it('sendNewsletter calls API, refreshes settings, and manages isSendingNewsletter flag', async () => {
-			const sendResponse = {
-				success: true,
-				recipientCount: 5,
-				message: 'Sent to 5 recipients'
-			};
-
-			vi.mocked(adminApi.sendNewsletter).mockResolvedValue(sendResponse);
-			vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
-
-			const result = await admin.sendNewsletter();
-
-			expect(adminApi.sendNewsletter).toHaveBeenCalledTimes(1);
-			// sendNewsletter should also refresh settings afterwards
-			expect(adminApi.getSettings).toHaveBeenCalledTimes(1);
-			expect(result).toEqual(sendResponse);
-			expect(admin.isSendingNewsletter).toBe(false);
+	it('sendNewsletter shows when the newsletter was last sent', async () => {
+		vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
+		await admin.fetchSettings();
+		const answer = { success: true, recipientCount: 5, message: 'On its way' };
+		vi.mocked(adminApi.sendNewsletter).mockResolvedValue(answer);
+		const lastSentAt = '2026-12-28T09:00:00Z';
+		vi.mocked(adminApi.getSettings).mockResolvedValue({
+			...mockSettings,
+			newsletter: { ...mockSettings.newsletter, lastSentAt }
 		});
 
-		it('fetchNewsletterPreview populates newsletterPreview', async () => {
-			const preview: NewsletterPreview = {
-				subject: 'Weekly Update',
-				htmlBody: '<h1>Hello</h1>',
-				textBody: 'Hello',
-				recipients: ['a@test.com', 'b@test.com'],
-				recipientCount: 2
-			};
+		expect(await admin.sendNewsletter()).toEqual(answer);
 
-			vi.mocked(adminApi.getNewsletterPreview).mockResolvedValue(preview);
-
-			const result = await admin.fetchNewsletterPreview();
-
-			expect(adminApi.getNewsletterPreview).toHaveBeenCalledTimes(1);
-			expect(result).toEqual(preview);
-			expect(admin.newsletterPreview).toEqual(preview);
-		});
+		expect(admin.settings?.newsletter.lastSentAt).toBe(lastSentAt);
 	});
 });

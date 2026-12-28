@@ -8,24 +8,17 @@ import {
 	addDays,
 	addWeeks,
 	addMonths,
-	isSameDay,
 	getMonday,
 	getWeekDays,
-	getWeekBoundaries,
-	getMonthBoundaries,
 	getCalendarGridDays,
-	getWeekNumber,
-	getMonthsForWeek,
+	getMonthsBetween,
 	formatDateShort,
 	formatDateMedium,
 	formatDateLong,
 	formatDateRangeShort,
-	toApiDateFormat,
-	fromApiDateFormat,
 	isOngoing,
 	daysBetween,
 	dateValueToApiFormat,
-	dateValueToISO,
 	calculateBusinessDays,
 	getWeekday,
 	isExcludedDay,
@@ -206,36 +199,16 @@ describe('addMonths', () => {
 		expect(result.getMonth()).toBe(10); // November
 	});
 
+	it('stays within a month that is shorter', () => {
+		expect(formatDateISO(addMonths(new Date(2025, 0, 31), 1))).toBe('2025-02-28');
+		expect(formatDateISO(addMonths(new Date(2024, 2, 31), -1))).toBe('2024-02-29');
+		expect(formatDateISO(addMonths(new Date(2025, 11, 31), 2))).toBe('2026-02-28');
+	});
+
 	it('does not mutate the original date', () => {
 		const date = new Date(2025, 5, 10);
 		addMonths(date, 3);
 		expect(date.getMonth()).toBe(5);
-	});
-});
-
-describe('isSameDay', () => {
-	it('returns true for the same day', () => {
-		const a = new Date(2025, 5, 15, 10, 30);
-		const b = new Date(2025, 5, 15, 22, 0);
-		expect(isSameDay(a, b)).toBe(true);
-	});
-
-	it('returns false for different days in the same month', () => {
-		const a = new Date(2025, 5, 15);
-		const b = new Date(2025, 5, 16);
-		expect(isSameDay(a, b)).toBe(false);
-	});
-
-	it('returns false for same day number in different months', () => {
-		const a = new Date(2025, 5, 15);
-		const b = new Date(2025, 6, 15);
-		expect(isSameDay(a, b)).toBe(false);
-	});
-
-	it('returns false for same day and month in different years', () => {
-		const a = new Date(2025, 5, 15);
-		const b = new Date(2026, 5, 15);
-		expect(isSameDay(a, b)).toBe(false);
 	});
 });
 
@@ -324,56 +297,6 @@ describe('getWeekDays', () => {
 	});
 });
 
-describe('getWeekBoundaries', () => {
-	it('returns Monday to Sunday range', () => {
-		// June 4, 2025 is a Wednesday
-		const date = new Date(2025, 5, 4);
-		const { start, end } = getWeekBoundaries(date);
-		expect(start.getDay()).toBe(1); // Monday
-		expect(end.getDay()).toBe(0); // Sunday
-	});
-
-	it('start is 6 days before end', () => {
-		const date = new Date(2025, 5, 4);
-		const { start, end } = getWeekBoundaries(date);
-		const diff = (end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24);
-		expect(diff).toBe(6);
-	});
-
-	it('returns correct dates for a known week', () => {
-		// June 4, 2025 (Wednesday) => Mon Jun 2 - Sun Jun 8
-		const date = new Date(2025, 5, 4);
-		const { start, end } = getWeekBoundaries(date);
-		expect(formatDateISO(start)).toBe('2025-06-02');
-		expect(formatDateISO(end)).toBe('2025-06-08');
-	});
-});
-
-describe('getMonthBoundaries', () => {
-	it('returns correct start and end for June 2025', () => {
-		const { start, end } = getMonthBoundaries(2025, 6);
-		expect(formatDateISO(start)).toBe('2025-06-01');
-		expect(formatDateISO(end)).toBe('2025-06-30');
-	});
-
-	it('returns correct end for February in a leap year', () => {
-		const { start, end } = getMonthBoundaries(2024, 2);
-		expect(formatDateISO(start)).toBe('2024-02-01');
-		expect(formatDateISO(end)).toBe('2024-02-29');
-	});
-
-	it('returns correct end for February in a non-leap year', () => {
-		const { end } = getMonthBoundaries(2025, 2);
-		expect(formatDateISO(end)).toBe('2025-02-28');
-	});
-
-	it('returns correct boundaries for December', () => {
-		const { start, end } = getMonthBoundaries(2025, 12);
-		expect(formatDateISO(start)).toBe('2025-12-01');
-		expect(formatDateISO(end)).toBe('2025-12-31');
-	});
-});
-
 describe('getCalendarGridDays', () => {
 	it('returns exactly 42 days (6 weeks)', () => {
 		const days = getCalendarGridDays(2025, 6);
@@ -411,57 +334,26 @@ describe('getCalendarGridDays', () => {
 	});
 });
 
-describe('getWeekNumber', () => {
-	it('returns week 1 for January 1, 2024 (Monday)', () => {
-		// Jan 1, 2024 is a Monday => ISO week 1
-		const date = new Date(2024, 0, 1);
-		expect(getWeekNumber(date)).toBe(1);
+describe('getMonthsBetween', () => {
+	it('returns one month for days within it', () => {
+		expect(getMonthsBetween(new Date(2025, 5, 1), new Date(2025, 5, 30))).toEqual([
+			{ month: 6, year: 2025 }
+		]);
 	});
 
-	it('returns week 1 for December 31, 2024 (Tuesday of week 1 of 2025)', () => {
-		// Dec 31, 2024 is a Tuesday => ISO week 1 of 2025
-		const date = new Date(2024, 11, 31);
-		expect(getWeekNumber(date)).toBe(1);
+	it('returns both months when the last day is the first of the next one', () => {
+		expect(getMonthsBetween(new Date(2025, 5, 30), new Date(2025, 6, 1))).toEqual([
+			{ month: 6, year: 2025 },
+			{ month: 7, year: 2025 }
+		]);
 	});
 
-	it('returns week 52 for December 28, 2025 (Sunday)', () => {
-		// Dec 28, 2025 is a Sunday => last day of ISO week 52
-		const date = new Date(2025, 11, 28);
-		expect(getWeekNumber(date)).toBe(52);
-	});
-
-	it('returns week 1 for December 29, 2025 (Monday of week 1 of 2026)', () => {
-		// Dec 29, 2025 is a Monday => ISO week 1 of 2026
-		const date = new Date(2025, 11, 29);
-		expect(getWeekNumber(date)).toBe(1);
-	});
-});
-
-describe('getMonthsForWeek', () => {
-	it('returns a single month for a week fully within one month', () => {
-		// June 4, 2025 => week Mon Jun 2 - Sun Jun 8 (all in June)
-		const date = new Date(2025, 5, 4);
-		const months = getMonthsForWeek(date);
-		expect(months).toHaveLength(1);
-		expect(months[0]).toEqual({ month: 6, year: 2025 });
-	});
-
-	it('returns two months for a week spanning a month boundary', () => {
-		// June 30, 2025 => week Mon Jun 30 - Sun Jul 6
-		const date = new Date(2025, 5, 30);
-		const months = getMonthsForWeek(date);
-		expect(months).toHaveLength(2);
-		expect(months[0]).toEqual({ month: 6, year: 2025 });
-		expect(months[1]).toEqual({ month: 7, year: 2025 });
-	});
-
-	it('returns two months for a week spanning a year boundary', () => {
-		// Dec 31, 2025 is a Wednesday => week Mon Dec 29 - Sun Jan 4, 2026
-		const date = new Date(2025, 11, 31);
-		const months = getMonthsForWeek(date);
-		expect(months).toHaveLength(2);
-		expect(months[0]).toEqual({ month: 12, year: 2025 });
-		expect(months[1]).toEqual({ month: 1, year: 2026 });
+	it('crosses the end of a year', () => {
+		expect(getMonthsBetween(new Date(2025, 11, 31), new Date(2026, 1, 1))).toEqual([
+			{ month: 12, year: 2025 },
+			{ month: 1, year: 2026 },
+			{ month: 2, year: 2026 }
+		]);
 	});
 });
 
@@ -535,26 +427,6 @@ describe('formatDateRangeShort', () => {
 	});
 });
 
-describe('toApiDateFormat', () => {
-	it('converts YYYY-MM-DD to DD/MM/YYYY', () => {
-		expect(toApiDateFormat('2025-06-15')).toBe('15/06/2025');
-	});
-
-	it('preserves zero-padding', () => {
-		expect(toApiDateFormat('2025-01-05')).toBe('05/01/2025');
-	});
-});
-
-describe('fromApiDateFormat', () => {
-	it('converts DD/MM/YYYY to YYYY-MM-DD', () => {
-		expect(fromApiDateFormat('15/06/2025')).toBe('2025-06-15');
-	});
-
-	it('pads single digit day and month', () => {
-		expect(fromApiDateFormat('5/1/2025')).toBe('2025-01-05');
-	});
-});
-
 describe('isOngoing', () => {
 	const vacation = { startDate: '2025-06-10', endDate: '2025-06-20' };
 
@@ -598,18 +470,6 @@ describe('dateValueToApiFormat', () => {
 	it('handles December 31st', () => {
 		const dateValue = new CalendarDate(2025, 12, 31);
 		expect(dateValueToApiFormat(dateValue)).toBe('31/12/2025');
-	});
-});
-
-describe('dateValueToISO', () => {
-	it('converts a CalendarDate to YYYY-MM-DD string', () => {
-		const dateValue = new CalendarDate(2025, 6, 15);
-		expect(dateValueToISO(dateValue)).toBe('2025-06-15');
-	});
-
-	it('handles single digit month and day', () => {
-		const dateValue = new CalendarDate(2025, 1, 5);
-		expect(dateValueToISO(dateValue)).toBe('2025-01-05');
 	});
 });
 

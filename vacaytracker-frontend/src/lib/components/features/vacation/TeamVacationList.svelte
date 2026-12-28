@@ -10,11 +10,9 @@
 	interface Props {
 		vacations: TeamVacation[];
 		isLoading?: boolean;
-		maxCurrentlyOut?: number;
-		maxUpcoming?: number;
 	}
 
-	let { vacations, isLoading = false, maxCurrentlyOut = 5, maxUpcoming = 4 }: Props = $props();
+	let { vacations, isLoading = false }: Props = $props();
 
 	// Categorize vacations into "Currently Out" and "Upcoming"
 	const today = $derived(clock.today);
@@ -64,7 +62,7 @@
 			title="Currently Out"
 			vacations={currentlyOut}
 			variant="current"
-			maxVisible={maxCurrentlyOut}
+			maxVisible={5}
 			emptyMessage="No one is currently on vacation"
 		/>
 
@@ -73,7 +71,7 @@
 			title="Upcoming"
 			vacations={upcoming}
 			variant="upcoming"
-			maxVisible={maxUpcoming}
+			maxVisible={4}
 			emptyMessage="No upcoming vacations this month"
 		/>
 

@@ -7,12 +7,9 @@
 
 	interface Props {
 		status: StatusVariant;
-		size?: 'sm' | 'md';
-		showLabel?: boolean;
-		class?: string;
 	}
 
-	let { status, size = 'sm', showLabel = true, class: className = '' }: Props = $props();
+	let { status }: Props = $props();
 
 	// Status configuration using semantic traffic light colors
 	const statusConfig: Record<
@@ -63,33 +60,14 @@
 	};
 
 	const config = $derived(statusConfig[status]);
-
-	const sizeStyles = {
-		sm: {
-			container: 'px-2 py-1 gap-1.5',
-			icon: 'w-3.5 h-3.5',
-			text: 'text-xs'
-		},
-		md: {
-			container: 'px-2.5 py-1.5 gap-2',
-			icon: 'w-4 h-4',
-			text: 'text-sm'
-		}
-	};
-
-	const sizeConfig = $derived(sizeStyles[size]);
 </script>
 
 <span
 	class={clsx(
-		'inline-flex items-center font-medium rounded-md border transition-colors',
-		config.bgClass,
-		sizeConfig.container,
-		className
+		'inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded-md border transition-colors',
+		config.bgClass
 	)}
 >
-	<config.icon class={clsx(sizeConfig.icon, config.iconClass)} />
-	{#if showLabel}
-		<span class={clsx(sizeConfig.text, config.textClass)}>{config.label}</span>
-	{/if}
+	<config.icon class={clsx('w-3.5 h-3.5', config.iconClass)} />
+	<span class={config.textClass}>{config.label}</span>
 </span>

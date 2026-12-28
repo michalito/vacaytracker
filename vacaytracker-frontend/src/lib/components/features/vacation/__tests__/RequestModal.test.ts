@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -6,6 +6,9 @@ vi.mock('#lib/stores/vacation.svelte.js', () => ({
 	vacation: { createRequest: vi.fn() }
 }));
 
+import { auth } from '#lib/stores/auth.svelte.js';
+import { vacation } from '#lib/stores/vacation.svelte.js';
+import type { User, VacationRequest } from '#lib/types/index.js';
 import RequestModal from '../RequestModal.svelte';
 
 function reasonField() {
@@ -68,7 +71,7 @@ describe('RequestModal', () => {
 		);
 	});
 
-	describe('business-day preview', () => {
+	describe('with a date range', () => {
 		beforeEach(() => {
 			// Fake only Date so user-event timers keep working; Monday 1 June 2026
 			vi.useFakeTimers({ toFake: ['Date'] });
@@ -98,6 +101,31 @@ describe('RequestModal', () => {
 			const row = screen.getByText('Days Requested:').parentElement;
 			return row?.textContent?.replace(/\s+/g, ' ').trim();
 		}
+
+		it('keeps the dates while the request is sent', async () => {
+			vi.spyOn(auth, 'user', 'get').mockReturnValue({ vacationBalance: 10 } as User);
+			const answer = Promise.withResolvers<VacationRequest>();
+			vi.mocked(vacation.createRequest).mockReturnValue(answer.promise);
+			const user = userEvent.setup();
+			render(RequestModal, { props: { open: true } });
+			await pickRange('2026-06-08', '2026-06-12');
+			const [startDay] = document.querySelectorAll<HTMLElement>('[data-segment="day"]');
+			await fireEvent.keyDown(startDay, { key: 'ArrowUp' });
+			expect(startDay).toHaveTextContent('09');
+
+			// Unlike browsers, user-event sends no keys to anything in a disabled fieldset
+			await user.click(screen.getByRole('button', { name: 'Submit Request' }));
+			await fireEvent.keyDown(startDay, { key: 'ArrowUp' });
+			expect(startDay).toHaveTextContent('09');
+			expect(vacation.createRequest).toHaveBeenCalledExactlyOnceWith({
+				startDate: '09/06/2026',
+				endDate: '12/06/2026',
+				reason: undefined
+			});
+
+			answer.resolve({ status: 'pending' } as VacationRequest);
+			await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+		});
 
 		it('counts days with the company policy instead of a hard-coded weekend', async () => {
 			// Only Fridays are non-working for this company

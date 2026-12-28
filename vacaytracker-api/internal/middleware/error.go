@@ -1,63 +1,29 @@
 package middleware
 
 import (
+	"errors"
 	"log"
-	"net/http"
-	"runtime/debug"
 
 	"github.com/gin-gonic/gin"
 
 	"vacaytracker-api/internal/dto"
 )
 
-// ErrorMiddleware handles panics and converts them to proper error responses
-func ErrorMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		defer func() {
-			if err := recover(); err != nil {
-				// Log the panic with stack trace
-				log.Printf("Panic recovered: %v\n%s", err, debug.Stack())
-
-				// Return internal server error
-				c.AbortWithStatusJSON(http.StatusInternalServerError, dto.ErrorResponse{
-					Code:    dto.ErrInternal,
-					Message: "An internal error occurred",
-				})
-			}
-		}()
-
-		c.Next()
-
-		// Handle any errors set during request processing
-		if len(c.Errors) > 0 {
-			// Get the last error
-			err := c.Errors.Last()
-
-			// Check if it's an AppError
-			if appErr, ok := err.Err.(*dto.AppError); ok {
-				c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-				return
-			}
-
-			// Log unknown errors
-			log.Printf("Unhandled error: %v", err.Err)
-
-			// Return generic error
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "An internal error occurred",
-			})
-		}
+// AbortWithError answers with an error and stops the request. An *dto.AppError is sent as it is;
+// the client only sees a generic message for anything else, so the cause is logged here.
+func AbortWithError(c *gin.Context, err error) {
+	var appErr *dto.AppError
+	if !errors.As(err, &appErr) {
+		log.Printf("ERROR: %s %s: %v", c.Request.Method, c.FullPath(), err)
+		appErr = dto.ErrInternalError()
 	}
+	c.AbortWithStatusJSON(appErr.HTTPStatus, appErr.ToResponse())
 }
 
-// RequestLoggerMiddleware logs request information
-func RequestLoggerMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		// Process request
-		c.Next()
-
-		// Log request details (already handled by gin.Logger())
-		// This middleware can be extended for custom logging
-	}
+// RecoveryMiddleware answers a request that panicked like any other unexpected error. Gin logs
+// the panic.
+func RecoveryMiddleware() gin.HandlerFunc {
+	return gin.CustomRecovery(func(c *gin.Context, _ any) {
+		AbortWithError(c, dto.ErrInternalError())
+	})
 }

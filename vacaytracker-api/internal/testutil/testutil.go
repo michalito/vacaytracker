@@ -3,7 +3,6 @@ package testutil
 import (
 	"context"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -24,10 +23,7 @@ func SetupTestDB(t *testing.T) *sqlite.DB {
 	db, err := sqlite.New(dbPath)
 	require.NoError(t, err)
 
-	// Find migrations directory relative to project root
-	migrationsDir := findMigrationsDir(t)
-	err = db.RunMigrations(migrationsDir)
-	require.NoError(t, err)
+	require.NoError(t, db.RunMigrations())
 
 	t.Cleanup(func() {
 		db.Close()
@@ -45,24 +41,6 @@ func FailWrites(t *testing.T, db *sqlite.DB, write string) {
 	t.Helper()
 	_, err := db.Exec("CREATE TRIGGER fail_writes BEFORE " + write + " BEGIN SELECT RAISE(ABORT, '" + WriteFailure + "'); END")
 	require.NoError(t, err)
-}
-
-// findMigrationsDir locates the migrations directory by walking up from this file's location.
-func findMigrationsDir(t *testing.T) string {
-	t.Helper()
-	_, filename, _, ok := runtime.Caller(0)
-	require.True(t, ok, "failed to get caller info")
-
-	// Walk up from internal/testutil/ to project root
-	projectRoot := filepath.Dir(filepath.Dir(filepath.Dir(filename)))
-	migrationsDir := filepath.Join(projectRoot, "migrations")
-	return migrationsDir
-}
-
-// SetupTestRouter creates a Gin router in test mode.
-func SetupTestRouter() *gin.Engine {
-	gin.SetMode(gin.TestMode)
-	return gin.New()
 }
 
 // CreateTestUser creates a user in the database and returns it.
@@ -109,10 +87,8 @@ func CreateTestVacation(t *testing.T, repo *sqlite.VacationRepository, id, userI
 	return req
 }
 
-// SetAuthContext sets authentication context values on a Gin context.
-func SetAuthContext(c *gin.Context, userID, email, name string, role domain.Role) {
+// SetAuthContext signs a user in for a handler test, like middleware.AuthMiddleware does
+func SetAuthContext(c *gin.Context, userID string, role domain.Role) {
 	c.Set("userID", userID)
-	c.Set("email", email)
-	c.Set("name", name)
-	c.Set("role", string(role))
+	c.Set("role", role)
 }

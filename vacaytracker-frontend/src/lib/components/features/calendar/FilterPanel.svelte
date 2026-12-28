@@ -8,10 +8,9 @@
 
 	interface Props {
 		users: UserInfo[];
-		class?: string;
 	}
 
-	let { users, class: className = '' }: Props = $props();
+	let { users }: Props = $props();
 
 	// Derive filter display state from store
 	const showAll = $derived(calendar.showAll);
@@ -40,7 +39,7 @@
 	}
 </script>
 
-<div class={clsx('relative', className)}>
+<div class="relative">
 	<Popover.Root>
 		<Popover.Trigger
 			class={clsx(
@@ -77,9 +76,7 @@
 						onclick={handleSelectAll}
 						class={clsx(
 							'flex-1 px-3 py-1.5 text-sm font-medium rounded-md transition-all duration-200 cursor-pointer',
-							showAll
-								? 'bg-white text-ocean-700 shadow-sm'
-								: 'text-ocean-500 hover:text-ocean-700'
+							showAll ? 'bg-white text-ocean-700 shadow-sm' : 'text-ocean-500 hover:text-ocean-700'
 						)}
 					>
 						All
@@ -102,18 +99,15 @@
 				{:else}
 					<div class="max-h-48 overflow-y-auto space-y-1">
 						{#each users as user (user.id)}
-							{@const color = getUserColor(user.id)}
-							{@const isSelected = showAll || selectedUserIds.has(user.id)}
+							{const color = $derived(getUserColor(user.id))}
+							{const isSelected = $derived(showAll || selectedUserIds.has(user.id))}
 							<label
 								class={clsx(
 									'w-full flex items-center gap-2 p-2 rounded cursor-pointer transition-colors',
 									isSelected ? 'bg-ocean-50' : 'hover:bg-sand-50 opacity-60'
 								)}
 							>
-								<Checkbox
-									checked={isSelected}
-									onchange={() => handleToggleUser(user.id)}
-								/>
+								<Checkbox checked={isSelected} onchange={() => handleToggleUser(user.id)} />
 								<span class={clsx('w-3 h-3 rounded-full flex-shrink-0', color.background)}></span>
 								<span class="text-sm text-ocean-700 truncate">{user.name}</span>
 							</label>

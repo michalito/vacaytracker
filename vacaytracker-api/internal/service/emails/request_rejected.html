@@ -1,0 +1,28 @@
+{{define "preheader"}}Your vacation request needs attention. Please review the details inside.{{end}}
+{{define "heading"}}Request Update{{end}}
+{{define "accent"}}#ef4444{{end}}
+{{define "accent-light"}}#f87171{{end}}
+
+{{define "content"}}
+<p style="margin: 0 0 20px; color: #374151; font-size: 16px; line-height: 1.6;">
+    Hi <strong style="color: #00384F;">{{.UserName}}</strong>,
+</p>
+<p style="margin: 0 0 24px; color: #374151; font-size: 16px; line-height: 1.6;">
+    Unfortunately, your vacation request could not be approved at this time.
+</p>
+<div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 0 0 24px;">
+    <div style="display: inline-block; padding: 4px 12px; background-color: #fef2f2; color: #991b1b; font-size: 12px; font-weight: 600; border-radius: 20px; margin-bottom: 12px;">Not Approved</div>
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+        {{template "dates" .}}
+    </table>
+</div>
+{{if .Reason}}
+<div style="background-color: #f9fafb; border-radius: 12px; padding: 16px 20px; margin: 0 0 24px;">
+    <p style="margin: 0 0 8px; color: #0D83A2; font-size: 14px; font-weight: 600;">Reason</p>
+    <p style="margin: 0; color: #374151; font-size: 14px; line-height: 1.5;">{{.Reason}}</p>
+</div>
+{{end}}
+<p style="margin: 0 0 28px; color: #6b7280; font-size: 14px; line-height: 1.6;">
+    Please contact your manager if you have questions or would like to submit a new request for different dates.
+</p>
+{{end}}

@@ -29,9 +29,9 @@
 	// Spa/Resort palette: [available (dynamic), upcoming (caribbean), used (stone)]
 	// Segment order matches legend: Available → Upcoming → Used (clockwise from 12 o'clock)
 	const themeShades: Record<Theme, [string, string, string]> = {
-		healthy: ['text-mint-400', 'text-caribbean-400', 'text-stone-300'],      // >50% - Soft Mint
-		warning: ['text-sunshine-400', 'text-caribbean-400', 'text-stone-300'],  // 20-50% - Sunshine
-		critical: ['text-salmon-400', 'text-caribbean-400', 'text-stone-300']    // <20% - Soft Coral
+		healthy: ['text-mint-400', 'text-caribbean-400', 'text-stone-300'], // >50% - Soft Mint
+		warning: ['text-sunshine-400', 'text-caribbean-400', 'text-stone-300'], // 20-50% - Sunshine
+		critical: ['text-salmon-400', 'text-caribbean-400', 'text-stone-300'] // <20% - Soft Coral
 	};
 
 	const radius = $derived((size - strokeWidth) / 2);

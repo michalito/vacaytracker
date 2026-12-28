@@ -15,6 +15,8 @@ var (
 	ErrNotPending = errors.New("no pending vacation request with this ID")
 	// ErrInsufficientBalance means the user is missing or has fewer days than requested
 	ErrInsufficientBalance = errors.New("vacation balance too low")
+	// ErrPasswordChanged means the user is missing or has another password by now
+	ErrPasswordChanged = errors.New("password has changed in the meantime")
 )
 
 // Repositories is a set of repositories that share one database transaction
@@ -44,6 +46,8 @@ type UserPage struct {
 }
 
 // UserRepository defines user data access operations
+//
+// Email addresses are kept as they were entered but compared without regard to case.
 type UserRepository interface {
 	Create(ctx context.Context, user *domain.User) error
 	GetByID(ctx context.Context, id string) (*domain.User, error)
@@ -54,7 +58,8 @@ type UserRepository interface {
 	// UpdateProfile saves the email, name, role and start date. The balance and the email
 	// preferences have their own methods, so a profile edit cannot overwrite them.
 	UpdateProfile(ctx context.Context, user *domain.User) error
-	UpdatePassword(ctx context.Context, id, passwordHash string) error
+	// UpdatePassword replaces the password hash the caller has read, or returns ErrPasswordChanged
+	UpdatePassword(ctx context.Context, id, currentHash, newHash string) error
 	UpdateEmailPreferences(ctx context.Context, id string, prefs domain.EmailPreferences) error
 	// UpdateVacationBalance sets the balance to an absolute value (admin correction)
 	UpdateVacationBalance(ctx context.Context, id string, balance int) error
@@ -75,7 +80,9 @@ type VacationRepository interface {
 	GetByID(ctx context.Context, id string) (*domain.VacationRequest, error)
 	ListByUser(ctx context.Context, userID string, status *domain.VacationStatus, year *int) ([]*domain.VacationRequest, error)
 	ListPending(ctx context.Context) ([]*domain.VacationRequest, error)
-	ListTeam(ctx context.Context, month, year int) ([]*domain.TeamVacation, error)
+	// ListTeam returns the approved vacations of all users that share at least one day with the
+	// given range (YYYY-MM-DD)
+	ListTeam(ctx context.Context, from, to string) ([]*domain.TeamVacation, error)
 	// Review records the decision on a pending request, or returns ErrNotPending
 	Review(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error
 	// DeletePending deletes a pending request, or returns ErrNotPending. A review is final:
@@ -84,7 +91,9 @@ type VacationRepository interface {
 	// HasOverlap checks if a user has a request with one of the statuses that shares at least
 	// one day with the given range
 	HasOverlap(ctx context.Context, userID, startDate, endDate string, statuses ...domain.VacationStatus) (bool, error)
-	GetMonthlyStats(ctx context.Context, year, month int) (*MonthlyStats, error)
+	// GetMonthlyStats counts the requests that were submitted in the month that begins at the
+	// given time. The time zone of that time decides when the month ends.
+	GetMonthlyStats(ctx context.Context, month time.Time) (*MonthlyStats, error)
 }
 
 // SettingsRepository defines settings data access operations
@@ -94,11 +103,11 @@ type SettingsRepository interface {
 	UpdateLastNewsletterSent(ctx context.Context, sentAt time.Time) error
 }
 
-// MonthlyStats holds aggregated vacation request statistics for a specific month
+// MonthlyStats tells what became of the requests that were submitted in a month
 type MonthlyStats struct {
 	TotalSubmitted int
 	TotalApproved  int
 	TotalRejected  int
 	TotalPending   int
-	TotalDaysUsed  int
+	DaysApproved   int
 }

@@ -50,7 +50,7 @@
 				class="presence-pop w-48 bg-white/95 backdrop-blur-md rounded-xl shadow-xl border border-white/40 py-1 z-50"
 			>
 				{#each adminNavItems as navItem (navItem.path)}
-					{@const active = isActive(resolve(navItem.path))}
+					{const active = $derived(isActive(resolve(navItem.path)))}
 					<DropdownMenu.Item>
 						{#snippet child({ props })}
 							<a

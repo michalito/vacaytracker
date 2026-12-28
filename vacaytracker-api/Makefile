@@ -1,4 +1,4 @@
-.PHONY: build run test test-coverage lint clean migrate
+.PHONY: build run test test-coverage lint clean deps help
 
 BINARY_NAME=vacaytracker-api
 BUILD_DIR=./bin
@@ -10,7 +10,7 @@ build:
 
 ## run: Run the application
 run:
-	go run ./cmd/server/main.go
+	go run ./cmd/server
 
 ## test: Run all tests
 test:
@@ -21,18 +21,16 @@ test-coverage:
 	go test -v -coverprofile=coverage.out ./...
 	go tool cover -html=coverage.out -o coverage.html
 
-## lint: Run linter
+## lint: Check the format, go vet and staticcheck
 lint:
-	golangci-lint run ./...
+	@test -z "$$(gofmt -l . | tee /dev/stderr)"
+	go vet ./...
+	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
 ## clean: Clean build artifacts
 clean:
 	rm -rf $(BUILD_DIR)
 	rm -f coverage.out coverage.html
-
-## migrate: Run database migrations
-migrate:
-	go run ./cmd/server/main.go -migrate
 
 ## deps: Download dependencies
 deps:

@@ -1,0 +1,34 @@
+{{define "content" -}}
+VacayTracker Monthly Summary - {{.Period}}
+
+Ahoy, {{.UserName}}!
+
+Here's your monthly vacation summary from VacayTracker.
+
+=== MONTHLY STATISTICS ===
+Requests Submitted: {{.Stats.TotalSubmitted}}
+Approved: {{.Stats.TotalApproved}}
+Rejected: {{.Stats.TotalRejected}}
+Pending: {{.Stats.TotalPending}}
+Days Approved: {{.Stats.DaysApproved}}
+{{- if .Upcoming}}
+
+=== UPCOMING VACATIONS ===
+Team members on vacation until {{.UpcomingUntil}}:
+{{- range .Upcoming}}
+- {{.UserName}}: {{.StartDate}} - {{.EndDate}} ({{template "days" .TotalDays}})
+{{- end}}
+{{- end}}
+{{- if .LowBalance}}
+
+=== LOW BALANCE REMINDER ===
+The following team members have low vacation balances:
+{{- range .LowBalance}}
+- {{.Name}}: {{template "days" .VacationBalance}} remaining
+{{- end}}
+{{- end}}
+{{- end}}
+
+{{define "footer-note"}}
+You're receiving this because you opted in to digest emails.
+{{- end}}

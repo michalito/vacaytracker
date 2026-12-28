@@ -10,16 +10,9 @@
 		maxVisible?: number;
 		variant?: 'spread' | 'stacked';
 		showEndDates?: boolean;
-		class?: string;
 	}
 
-	let {
-		vacations,
-		maxVisible = 5,
-		variant = 'spread',
-		showEndDates = false,
-		class: className = ''
-	}: Props = $props();
+	let { vacations, maxVisible = 5, variant = 'spread', showEndDates = false }: Props = $props();
 
 	const visibleVacations = $derived(vacations.slice(0, maxVisible));
 	const hiddenVacations = $derived(vacations.slice(maxVisible));
@@ -30,29 +23,19 @@
 	);
 </script>
 
-<div class="{containerClasses} {className}">
+<div class={containerClasses}>
 	{#each visibleVacations as vacation, index (vacation.id)}
-		{@const zIndex = visibleVacations.length - index + 1}
+		{const zIndex = $derived(visibleVacations.length - index + 1)}
 		{#if variant === 'stacked'}
 			<div
 				class="stacked-avatar-wrapper rounded-full"
 				style="z-index: {zIndex}; margin-left: {index === 0 ? '0' : '-12px'};"
 			>
-				<VacationAvatarItem
-					{vacation}
-					showStatusIndicator={false}
-					showEndDate={false}
-					size="md"
-				/>
+				<VacationAvatarItem {vacation} showStatusIndicator={false} showEndDate={false} />
 			</div>
 		{:else}
 			<div>
-				<VacationAvatarItem
-					{vacation}
-					showStatusIndicator={true}
-					showEndDate={showEndDates}
-					size="md"
-				/>
+				<VacationAvatarItem {vacation} showStatusIndicator={true} showEndDate={showEndDates} />
 			</div>
 		{/if}
 	{/each}
@@ -87,7 +70,9 @@
 						</div>
 						<div class="max-h-48 overflow-y-auto">
 							{#each hiddenVacations as vacation (vacation.id)}
-								<div class="px-3 py-2 flex items-center gap-2 hover:bg-ocean-50/50 transition-colors">
+								<div
+									class="px-3 py-2 flex items-center gap-2 hover:bg-ocean-50/50 transition-colors"
+								>
 									<Avatar name={vacation.userName} size="sm" />
 									<div class="min-w-0 flex-1">
 										<p class="text-sm font-medium text-ocean-800 truncate">{vacation.userName}</p>

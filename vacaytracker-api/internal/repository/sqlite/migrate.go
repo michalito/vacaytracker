@@ -3,15 +3,17 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"sort"
+	"io/fs"
+	"log"
 	"strings"
+
+	"vacaytracker-api/migrations"
 )
 
 // RunMigrations executes all pending database migrations
-func (db *DB) RunMigrations(migrationsDir string) error {
+func (db *DB) RunMigrations() error {
 	// Create schema_migrations table if it doesn't exist
 	if err := db.createMigrationsTable(); err != nil {
 		return fmt.Errorf("failed to create migrations table: %w", err)
@@ -23,10 +25,22 @@ func (db *DB) RunMigrations(migrationsDir string) error {
 		return fmt.Errorf("failed to get applied migrations: %w", err)
 	}
 
-	// Get list of migration files
-	files, err := getMigrationFiles(migrationsDir)
+	// Glob sorts by name, and the names begin with a number
+	files, err := fs.Glob(migrations.Files, "*.sql")
 	if err != nil {
 		return fmt.Errorf("failed to get migration files: %w", err)
+	}
+
+	// Every database of VacayTracker that has tables has had the first migration. The migrations
+	// would take the tables of another application for their own.
+	if !applied[extractVersion(files[0])] {
+		empty, err := db.isEmpty()
+		if err != nil {
+			return fmt.Errorf("failed to look for tables: %w", err)
+		}
+		if !empty {
+			return errors.New("the database belongs to another application")
+		}
 	}
 
 	// Execute pending migrations
@@ -36,11 +50,11 @@ func (db *DB) RunMigrations(migrationsDir string) error {
 			continue // Already applied
 		}
 
-		if err := db.executeMigration(migrationsDir, file, version); err != nil {
+		if err := db.executeMigration(file, version); err != nil {
 			return fmt.Errorf("failed to execute migration %s: %w", file, err)
 		}
 
-		fmt.Printf("Applied migration: %s\n", file)
+		log.Printf("Applied migration: %s", file)
 	}
 
 	return nil
@@ -56,6 +70,18 @@ func (db *DB) createMigrationsTable() error {
 	`
 	_, err := db.Exec(query)
 	return err
+}
+
+// isEmpty tells whether the database only has the schema_migrations table
+func (db *DB) isEmpty() (bool, error) {
+	var empty bool
+	err := db.QueryRow(`
+		SELECT NOT EXISTS (
+			SELECT 1 FROM sqlite_schema
+			WHERE type = 'table' AND name <> 'schema_migrations'
+		)
+	`).Scan(&empty)
+	return empty, err
 }
 
 // getAppliedMigrations returns a map of already applied migration versions
@@ -78,46 +104,17 @@ func (db *DB) getAppliedMigrations() (map[string]bool, error) {
 	return applied, rows.Err()
 }
 
-// getMigrationFiles returns a sorted list of .sql files in the migrations directory
-func getMigrationFiles(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-
-	var files []string
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		if strings.HasSuffix(entry.Name(), ".sql") {
-			files = append(files, entry.Name())
-		}
-	}
-
-	// Sort by filename (numeric prefix like 001_, 002_)
-	sort.Strings(files)
-
-	return files, nil
-}
-
 // extractVersion extracts the version from a migration filename
 // e.g., "001_init.sql" -> "001"
 func extractVersion(filename string) string {
-	// Remove .sql extension
-	name := strings.TrimSuffix(filename, ".sql")
-	// Split by underscore and take first part
-	parts := strings.SplitN(name, "_", 2)
-	if len(parts) > 0 {
-		return parts[0]
-	}
-	return name
+	version, _, _ := strings.Cut(strings.TrimSuffix(filename, ".sql"), "_")
+	return version
 }
 
 // executeMigration executes a single migration file within a transaction
-func (db *DB) executeMigration(dir, filename, version string) error {
+func (db *DB) executeMigration(filename, version string) error {
 	// Read migration file
-	content, err := os.ReadFile(filepath.Join(dir, filename))
+	content, err := fs.ReadFile(migrations.Files, filename)
 	if err != nil {
 		return fmt.Errorf("failed to read migration file: %w", err)
 	}

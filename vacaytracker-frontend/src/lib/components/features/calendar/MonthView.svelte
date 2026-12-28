@@ -8,10 +8,9 @@
 		year: number;
 		month: number;
 		vacations: TeamVacation[];
-		class?: string;
 	}
 
-	let { year, month, vacations, class: className = '' }: Props = $props();
+	let { year, month, vacations }: Props = $props();
 
 	const calendarDays = $derived(getCalendarGridDays(year, month));
 	const weekDayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -24,9 +23,7 @@
 	}
 </script>
 
-<div
-	class={clsx('bg-white rounded-lg shadow-md border border-sand-200 overflow-hidden', className)}
->
+<div class="bg-white rounded-lg shadow-md border border-sand-200 overflow-hidden">
 	<!-- Header row with day labels -->
 	<div class="grid grid-cols-7 gap-px bg-sand-200">
 		{#each weekDayLabels as label, i (label)}

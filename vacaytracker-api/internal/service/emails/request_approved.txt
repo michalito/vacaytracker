@@ -1,0 +1,8 @@
+{{define "content" -}}
+Great news, {{.UserName}}!
+
+Your vacation request has been approved. Time to start planning your getaway!
+
+Approved Vacation:
+{{template "dates" .}}
+{{- end}}

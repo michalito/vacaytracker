@@ -26,7 +26,7 @@
 			<!-- Logo -->
 			<a href={resolve('dashboard')} class="flex items-center gap-2 group">
 				<img
-					src={asset('logo.png')}
+					src={asset('logo.webp')}
 					alt=""
 					class="w-8 h-8 transition-transform group-hover:scale-105"
 				/>
@@ -36,7 +36,7 @@
 			<!-- Navigation -->
 			<nav aria-label="Main" class="hidden md:flex items-center gap-1">
 				{#each navItems as item (item.path)}
-					{@const active = isActive(resolve(item.path), item.exact)}
+					{const active = $derived(isActive(resolve(item.path), item.exact))}
 					<a
 						href={resolve(item.path)}
 						aria-current={active ? 'page' : undefined}
@@ -67,7 +67,7 @@
 	<nav aria-label="Main" class="md:hidden border-t border-white/40 bg-white/50 backdrop-blur-sm">
 		<div class="flex justify-around py-2">
 			{#each navItems as item (item.path)}
-				{@const active = isActive(resolve(item.path), item.exact)}
+				{const active = $derived(isActive(resolve(item.path), item.exact))}
 				<a
 					href={resolve(item.path)}
 					aria-current={active ? 'page' : undefined}
@@ -84,7 +84,7 @@
 			{/each}
 			{#if auth.isAdmin}
 				<!-- /admin is a layout without its own page, so match on the route ID -->
-				{@const adminActive = page.route.id?.startsWith('/admin/') ?? false}
+				{const adminActive = $derived(page.route.id?.startsWith('/admin/') ?? false)}
 				<a
 					href={resolve('admin/users')}
 					aria-current={adminActive ? 'page' : undefined}

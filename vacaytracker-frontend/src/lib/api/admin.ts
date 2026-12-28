@@ -4,6 +4,7 @@ import type {
 	UserListResponse,
 	VacationRequest,
 	Settings,
+	SettingsForm,
 	CreateUserForm,
 	UpdateUserForm,
 	NewsletterPreview,
@@ -12,6 +13,7 @@ import type {
 	EmailTemplateType,
 	EmailPreviewResponse
 } from '#lib/types/index.js';
+import type { Changes } from '#lib/utils/changes.js';
 
 export const adminApi = {
 	// Users
@@ -60,13 +62,19 @@ export const adminApi = {
 		});
 	},
 
-	resetAllBalances: (): Promise<{
+	/** Refused if `expectedDefault` is no longer the default number of days */
+	resetAllBalances: (
+		expectedDefault: number
+	): Promise<{
 		success: boolean;
 		usersUpdated: number;
 		newBalance: number;
 		message: string;
 	}> => {
-		return request('/admin/users/reset-balances', { method: 'POST' });
+		return request('/admin/users/reset-balances', {
+			method: 'POST',
+			body: JSON.stringify({ expectedDefault })
+		});
 	},
 
 	// Vacation Management
@@ -90,7 +98,7 @@ export const adminApi = {
 		return request('/admin/settings');
 	},
 
-	updateSettings: (data: Partial<Settings>): Promise<Settings> => {
+	updateSettings: (data: Changes<SettingsForm>): Promise<Settings> => {
 		return request('/admin/settings', {
 			method: 'PUT',
 			body: JSON.stringify(data)

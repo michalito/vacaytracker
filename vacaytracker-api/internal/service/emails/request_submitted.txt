@@ -1,0 +1,10 @@
+{{define "content" -}}
+Hi {{.UserName}},
+
+Your vacation request has been submitted and is pending approval.
+
+Request Details:
+{{template "dates" .}}
+
+You'll receive another email once your request has been reviewed.
+{{- end}}

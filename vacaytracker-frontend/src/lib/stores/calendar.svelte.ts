@@ -1,7 +1,14 @@
 import { calendarApi } from '#lib/api/calendar.js';
 import { clock } from '#lib/stores/clock.svelte.js';
 import type { TeamVacation } from '#lib/types/index.js';
-import { addWeeks, addMonths, getMonthsForWeek, parseISODate } from '#lib/utils/date.js';
+import {
+	addDays,
+	addMonths,
+	addWeeks,
+	getMonday,
+	getMonthsBetween,
+	parseISODate
+} from '#lib/utils/date.js';
 import { createSequence } from '#lib/utils/sequence.js';
 
 export type CalendarView = 'week' | 'month';
@@ -30,9 +37,9 @@ function createCalendarStore() {
 	let monthCache = $state<Map<string, CachedMonth>>(new Map());
 	let isLoading = $state(false);
 	let error = $state<string | null>(null);
-	let currentMonthError = $state<string | null>(null);
+	let overviewError = $state<string | null>(null);
 	const viewSequence = createSequence();
-	const currentMonthSequence = createSequence();
+	const overviewSequence = createSequence();
 	// Numbers the fetches and refreshes in the order they started
 	let lastOrder = 0;
 	let refreshOrder = 0;
@@ -61,13 +68,9 @@ function createCalendarStore() {
 			return monthCache.get(key)?.vacations ?? [];
 		}
 
-		// Week view might span two months; a vacation crossing the boundary appears in both
-		const byId = new Map<string, TeamVacation>(
-			getMonthsForWeek(currentDate)
-				.flatMap((m) => monthCache.get(getCacheKey(m.month, m.year))?.vacations ?? [])
-				.map((v) => [v.id, v])
+		return mergeMonths(
+			getViewedWeekMonths().map((m) => monthCache.get(getCacheKey(m.month, m.year)))
 		);
-		return [...byId.values()];
 	});
 
 	// Filtered vacations based on showAll flag and selectedUserIds
@@ -86,9 +89,36 @@ function createCalendarStore() {
 		return monthCache.get(key)?.vacations ?? null;
 	});
 
+	// Vacations of the months with the next seven days, which are two at the end of a month
+	// (for dashboard); null if one of them has not been loaded
+	const nextSevenDaysVacations = $derived.by(() => {
+		const months = getNextSevenDaysMonths().map((m) =>
+			monthCache.get(getCacheKey(m.month, m.year))
+		);
+		return months.includes(undefined) ? null : mergeMonths(months);
+	});
+
 	// Cache helpers
 	function getCacheKey(month: number, year: number): string {
 		return `${year}-${month}`;
+	}
+
+	function getViewedWeekMonths() {
+		const monday = getMonday(currentDate);
+		return getMonthsBetween(monday, addDays(monday, 6));
+	}
+
+	function getNextSevenDaysMonths() {
+		const today = parseISODate(clock.today);
+		return getMonthsBetween(today, addDays(today, 7));
+	}
+
+	// A vacation that crosses the end of a month appears in both
+	function mergeMonths(months: (CachedMonth | undefined)[]): TeamVacation[] {
+		const byId = new Map<string, TeamVacation>(
+			months.flatMap((cached) => cached?.vacations ?? []).map((v) => [v.id, v])
+		);
+		return [...byId.values()];
 	}
 
 	function isCacheValid(key: string): boolean {
@@ -126,9 +156,7 @@ function createCalendarStore() {
 			if (viewType === 'month') {
 				await fetchMonth(currentMonth, currentYear);
 			} else {
-				// Week view might span two months
-				const months = getMonthsForWeek(currentDate);
-				await Promise.all(months.map((m) => fetchMonth(m.month, m.year)));
+				await Promise.all(getViewedWeekMonths().map((m) => fetchMonth(m.month, m.year)));
 			}
 		} catch (e) {
 			if (isLatest()) error = e instanceof Error ? e.message : 'Failed to load calendar data';
@@ -158,22 +186,11 @@ function createCalendarStore() {
 		}
 	}
 
-	function goToDate(date: Date): void {
-		currentDate = new Date(date);
-	}
-
 	function setViewType(view: CalendarView): void {
 		viewType = view;
 	}
 
 	// Filtering - simple and clear
-	function setShowAll(value: boolean): void {
-		showAll = value;
-		if (value) {
-			selectedUserIds = new Set();
-		}
-	}
-
 	function toggleUserFilter(userId: string): void {
 		// Always switch to custom filtering mode
 		showAll = false;
@@ -194,33 +211,27 @@ function createCalendarStore() {
 		selectedUserIds = new Set();
 	}
 
-	function setSelectedUsers(userIds: string[]): void {
-		showAll = false;
-		selectedUserIds = new Set(userIds);
-	}
-
-	// Fetch current month (convenience method for dashboard)
-	async function fetchCurrentMonth(): Promise<void> {
-		const isLatest = currentMonthSequence.next();
-		currentMonthError = null;
+	// Fetch what the dashboard shows: the current month and the next seven days
+	async function fetchOverview(): Promise<void> {
+		const isLatest = overviewSequence.next();
+		overviewError = null;
 		try {
-			const now = new Date();
-			await fetchMonth(now.getMonth() + 1, now.getFullYear());
+			await Promise.all(getNextSevenDaysMonths().map((m) => fetchMonth(m.month, m.year)));
 		} catch (e) {
 			if (!isLatest()) return;
 			console.error('Failed to fetch the team calendar:', e);
-			currentMonthError = e instanceof Error ? e.message : 'Failed to fetch the team calendar';
+			overviewError = e instanceof Error ? e.message : 'Failed to fetch the team calendar';
 		}
 	}
 
-	// Call when the approved vacations changed. Refetches the dashboard's month now and every
+	// Call when the approved vacations changed. Refetches the dashboard's months now and every
 	// other cached month the next time it is viewed; the old data stays visible until then.
 	async function refresh(): Promise<void> {
 		refreshOrder = ++lastOrder;
 		monthCache = new Map(
 			[...monthCache].map(([key, cached]) => [key, { ...cached, fetchedAt: 0 }])
 		);
-		await fetchCurrentMonth();
+		await fetchOverview();
 	}
 
 	// Call when a user was deleted, and their vacations with them
@@ -270,23 +281,23 @@ function createCalendarStore() {
 		get currentMonthVacations() {
 			return currentMonthVacations;
 		},
-		get currentMonthError() {
-			return currentMonthError;
+		get nextSevenDaysVacations() {
+			return nextSevenDaysVacations;
+		},
+		get overviewError() {
+			return overviewError;
 		},
 
 		// Actions
 		goToToday,
 		goToPrevious,
 		goToNext,
-		goToDate,
 		setViewType,
-		setShowAll,
 		toggleUserFilter,
 		clearFilters,
 		selectNone,
-		setSelectedUsers,
 		ensureDataForCurrentView,
-		fetchCurrentMonth,
+		fetchOverview,
 		refresh,
 		removeUser
 	};

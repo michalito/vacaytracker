@@ -30,7 +30,7 @@
 	<Tooltip.Trigger>
 		{#snippet child({ props })}
 			<!-- Bits adds type="button" for its default <button>; the consumer chooses the element -->
-			{@const { type: _type, ...triggerProps } = props}
+			{const { type: _type, ...triggerProps } = $derived(props)}
 			{@render childSnippet({ props: triggerProps })}
 		{/snippet}
 	</Tooltip.Trigger>

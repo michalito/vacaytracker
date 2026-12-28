@@ -1,732 +1,183 @@
-# VacayTracker Architecture Overview
+# 00 - Architecture Overview
 
-> **Purpose:** Comprehensive system architecture documentation for AI agent implementation
-> **Audience:** Claude/AI agents executing implementation tasks
-> **Format:** Self-contained, explicit, actionable
+> What the parts of VacayTracker are, how they work together, and why
 
----
+Conventions for writing code are in [CLAUDE.md](../CLAUDE.md). This document explains the design behind them.
 
 ## Table of Contents
 
-1. [System Overview](#1-system-overview)
-2. [Technology Stack](#2-technology-stack)
-3. [Architecture Diagrams](#3-architecture-diagrams)
-4. [Component Relationships](#4-component-relationships)
-5. [Data Flow](#5-data-flow)
-6. [Directory Structures](#6-directory-structures)
-7. [Key Design Decisions](#7-key-design-decisions)
-8. [Cross-Reference Guide](#8-cross-reference-guide)
+1. [What It Does](#what-it-does)
+2. [Technology](#technology)
+3. [System](#system)
+4. [Backend](#backend)
+5. [Frontend](#frontend)
+6. [What Happens When](#what-happens-when)
+7. [Design Decisions](#design-decisions)
+8. [Documentation](#documentation)
 
 ---
 
-## 1. System Overview
+## What It Does
 
-### 1.1 Application Description
+Employees request vacation, admins approve or reject it, and everybody sees who is away.
 
-VacayTracker is an employee vacation tracking application with:
-- **Role-based access control** (Admin/Employee)
-- **Email notifications** via Resend API
-- **Team calendar visualization**
-- **Beach/vacation theme** throughout UI
-
-### 1.2 Core Features
-
-| Feature | Employee | Admin |
-|---------|----------|-------|
-| View vacation balance | Yes | Yes (all employees) |
-| Submit vacation requests | Yes | No |
-| Approve/reject requests | No | Yes |
-| View team calendar | Yes | Yes |
-| Manage users | No | Yes |
-| Configure settings | No | Yes |
-| Receive notifications | Yes | Yes |
-
-### 1.3 User Roles
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                         USER ROLES                               │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                   │
-│   ADMIN (Captain)                    EMPLOYEE (Crew Member)       │
-│   ───────────────                    ─────────────────────        │
-│   • Full system access               • Submit vacation requests   │
-│   • Approve/reject requests          • View own balance           │
-│   • Manage all users                 • View team calendar         │
-│   • Configure settings               • Change own password        │
-│   • Reset vacation days              • Manage email preferences   │
-│   • Send newsletters                                              │
-│                                                                   │
-└─────────────────────────────────────────────────────────────────┘
-```
+| | Employee (Crew) | Admin (Captain) |
+|---|---|---|
+| Request and cancel vacation, see the own balance | Yes | Yes |
+| See the team calendar | Yes | Yes |
+| Choose which emails to get, change the own password | Yes | Yes |
+| Approve and reject requests | No | Yes |
+| Manage users and balances | No | Yes |
+| Change settings, send the newsletter | No | Yes |
 
 ---
 
-## 2. Technology Stack
+## Technology
 
-### 2.1 Frontend Stack
+| Part | Technology |
+|------|------------|
+| Frontend | Svelte 5 (runes), SvelteKit 3 with adapter-node, Vite, TypeScript, Tailwind CSS 4, Bits UI |
+| Backend | Go, Gin, SQLite through `modernc.org/sqlite` (no CGo), `golang-jwt/jwt`, bcrypt |
+| Email | Resend |
+| Operation | Docker Compose, nginx on the server |
 
-| Technology | Version | Purpose |
-|------------|---------|---------|
-| **Svelte** | 5.x | UI framework with runes-based reactivity |
-| **SvelteKit** | 2.49.x | Full-stack framework (routing, SSR) |
-| **Bits UI** | 2.x | Headless accessible components (compound API) |
-| **Tailwind CSS** | 4.x | Utility-first styling with `@theme` |
-| **TypeScript** | 5.x | Type safety |
-| **Vite** | 6.x | Build tool and dev server |
-| **Lucide Svelte** | latest | Icon library |
-
-### 2.2 Backend Stack
-
-| Technology | Version | Purpose |
-|------------|---------|---------|
-| **Go** | 1.23+ | Core runtime |
-| **Gin** | 1.10+ | HTTP routing and middleware |
-| **SQLite** | - | Embedded database |
-| **modernc.org/sqlite** | 1.34+ | CGo-free SQLite driver |
-| **golang-jwt/jwt** | v5 | JWT authentication |
-| **golang.org/x/crypto** | - | bcrypt password hashing |
-| **resend-go** | v2+ | Transactional emails |
-| **godotenv** | 1.5+ | Environment variables |
-| **go-playground/validator** | v10 | Input validation |
-| **google/uuid** | 1.6+ | ID generation |
-
-### 2.3 Infrastructure
-
-| Component | Technology | Purpose |
-|-----------|------------|---------|
-| **Database** | SQLite (WAL mode) | Data persistence |
-| **Containerization** | Docker | Deployment |
-| **Development** | Docker Compose | Local environment |
-| **Email Service** | Resend API | Transactional emails |
+Exact versions: `vacaytracker-api/go.mod` and `vacaytracker-frontend/package.json`.
 
 ---
 
-## 3. Architecture Diagrams
-
-### 3.1 High-Level System Architecture
+## System
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                           VACAYTRACKER SYSTEM                                │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-                                    ┌──────────────┐
-                                    │   Browser    │
-                                    │   (Client)   │
-                                    └──────┬───────┘
-                                           │
-                                           │ HTTPS
-                                           │
-                            ┌──────────────▼───────────────┐
-                            │      FRONTEND (SvelteKit)     │
-                            │      Port 5173 (dev)          │
-                            │      ─────────────────────    │
-                            │  • Svelte 5 components        │
-                            │  • Client-side routing        │
-                            │  • Auth state management      │
-                            │  • API client                 │
-                            └──────────────┬───────────────┘
-                                           │
-                                           │ HTTP/JSON
-                                           │ Authorization: Bearer <JWT>
-                                           │
-                            ┌──────────────▼───────────────┐
-                            │       BACKEND (Go/Gin)        │
-                            │       Port 3000               │
-                            │       ─────────────────────   │
-                            │  • REST API handlers          │
-                            │  • JWT authentication         │
-                            │  • Business logic services    │
-                            │  • Data access repositories   │
-                            └──────────────┬───────────────┘
-                                           │
-                      ┌────────────────────┼────────────────────┐
-                      │                    │                    │
-                      ▼                    ▼                    ▼
-             ┌────────────────┐   ┌────────────────┐   ┌────────────────┐
-             │    SQLite      │   │  Resend API    │   │   Scheduler    │
-             │   Database     │   │  (Email)       │   │  (Newsletter)  │
-             │ ────────────── │   │ ────────────── │   │ ────────────── │
-             │ • Users        │   │ • Welcome      │   │ • Monthly      │
-             │ • Vacations    │   │ • Status       │   │   summary      │
-             │ • Settings     │   │ • Reset        │   │                │
-             └────────────────┘   └────────────────┘   └────────────────┘
+              https                      http, only on the server
+ Browser ───────────────► nginx ──┬──► Frontend (Node)   pages, scripts, images
+                                  │
+                                  └──► API (Go) ──┬──► SQLite, one file in a Docker volume
+                                     /api, /health└──► Resend (emails)
 ```
 
-### 3.2 Backend Layer Architecture
+The browser loads the pages from the frontend and then talks to the API directly, under the same address. The frontend server does not call the API itself, and knows nothing about who is signed in. In development Vite takes the place of nginx and passes `/api` on.
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                         BACKEND ARCHITECTURE (Go)                            │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-    HTTP Request
-         │
-         ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              MIDDLEWARE LAYER                                │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐        │
-│  │    CORS     │  │    Auth     │  │   Admin     │  │   Error     │        │
-│  │  Middleware │  │  Middleware │  │  Middleware │  │  Middleware │        │
-│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘        │
-└─────────────────────────────────────────────────────────────────────────────┘
-         │
-         ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              HANDLER LAYER                                   │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐        │
-│  │    Auth     │  │    User     │  │  Vacation   │  │   Admin     │        │
-│  │   Handler   │  │   Handler   │  │   Handler   │  │   Handler   │        │
-│  │ ─────────── │  │ ─────────── │  │ ─────────── │  │ ─────────── │        │
-│  │ POST /login │  │ PUT /pass   │  │ GET /vac    │  │ CRUD /users │        │
-│  │ GET /me     │  │ PUT /prefs  │  │ POST /vac   │  │ PUT /review │        │
-│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘        │
-└─────────────────────────────────────────────────────────────────────────────┘
-         │
-         ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              SERVICE LAYER                                   │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐        │
-│  │    Auth     │  │    User     │  │  Vacation   │  │   Email     │        │
-│  │   Service   │  │   Service   │  │   Service   │  │   Service   │        │
-│  │ ─────────── │  │ ─────────── │  │ ─────────── │  │ ─────────── │        │
-│  │ Login       │  │ Create      │  │ Create      │  │ SendApprove │        │
-│  │ ValidateJWT │  │ Update      │  │ Review      │  │ SendReject  │        │
-│  │ HashPass    │  │ Delete      │  │ CalcDays    │  │ SendWelcome │        │
-│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘        │
-└─────────────────────────────────────────────────────────────────────────────┘
-         │
-         ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                            REPOSITORY LAYER                                  │
-│  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐              │
-│  │ UserRepository  │  │VacationRepository│ │SettingsRepository│             │
-│  │ ─────────────── │  │ ─────────────── │  │ ─────────────── │              │
-│  │ Create          │  │ Create          │  │ Get             │              │
-│  │ GetByID         │  │ GetByID         │  │ Update          │              │
-│  │ GetByUsername   │  │ GetByUserID     │  │                 │              │
-│  │ GetAll          │  │ GetAll          │  │                 │              │
-│  │ Update          │  │ GetPending      │  │                 │              │
-│  │ Delete          │  │ Update          │  │                 │              │
-│  └─────────────────┘  └─────────────────┘  └─────────────────┘              │
-└─────────────────────────────────────────────────────────────────────────────┘
-         │
-         ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              DATABASE LAYER                                  │
-│                     ┌─────────────────────────────┐                          │
-│                     │         SQLite              │                          │
-│                     │     (modernc.org/sqlite)    │                          │
-│                     │ ─────────────────────────── │                          │
-│                     │ • WAL mode enabled          │                          │
-│                     │ • Foreign keys ON           │                          │
-│                     │ • Single-writer (1 conn)    │                          │
-│                     └─────────────────────────────┘                          │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
-
-### 3.3 Frontend Component Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                       FRONTEND ARCHITECTURE (Svelte)                         │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              ROUTES LAYER                                    │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐        │
-│  │   / (Login) │  │  /employee  │  │   /admin    │  │  /settings  │        │
-│  │   +page     │  │   +layout   │  │   +layout   │  │   +page     │        │
-│  │             │  │   +page     │  │   +page     │  │             │        │
-│  │             │  │   /history  │  │   /users    │  │             │        │
-│  │             │  │   /settings │  │   /calendar │  │             │        │
-│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘        │
-└─────────────────────────────────────────────────────────────────────────────┘
-         │
-         ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                           FEATURE COMPONENTS                                 │
-│  ┌───────────────────┐  ┌───────────────────┐  ┌───────────────────┐       │
-│  │       Auth        │  │     Vacation      │  │       Admin       │       │
-│  │ ───────────────── │  │ ───────────────── │  │ ───────────────── │       │
-│  │ • LoginForm       │  │ • RequestModal    │  │ • StatsCard       │       │
-│  │                   │  │ • RequestTabs     │  │ • UserCard        │       │
-│  │                   │  │ • Timeline        │  │ • ResetModal      │       │
-│  │                   │  │ • Calendar        │  │                   │       │
-│  └───────────────────┘  └───────────────────┘  └───────────────────┘       │
-└─────────────────────────────────────────────────────────────────────────────┘
-         │
-         ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                             BASE UI COMPONENTS                               │
-│  ┌────────┐  ┌────────┐  ┌────────┐  ┌────────┐  ┌────────┐  ┌────────┐   │
-│  │ Button │  │ Input  │  │  Card  │  │ Badge  │  │ Avatar │  │Progress│   │
-│  │        │  │        │  │        │  │        │  │        │  │  Ring  │   │
-│  └────────┘  └────────┘  └────────┘  └────────┘  └────────┘  └────────┘   │
-└─────────────────────────────────────────────────────────────────────────────┘
-         │
-         ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              STATE LAYER                                     │
-│  ┌─────────────────────────────┐  ┌─────────────────────────────┐          │
-│  │         Auth Store          │  │        Toast Store          │          │
-│  │ ─────────────────────────── │  │ ─────────────────────────── │          │
-│  │ • user: User | null         │  │ • toasts: Toast[]           │          │
-│  │ • token: string | null      │  │ • add(type, message)        │          │
-│  │ • isAuthenticated           │  │ • remove(id)                │          │
-│  │ • isAdmin / isEmployee      │  │ • success/error/warning     │          │
-│  │ • setSession() / logout()   │  │                             │          │
-│  └─────────────────────────────┘  └─────────────────────────────┘          │
-└─────────────────────────────────────────────────────────────────────────────┘
-         │
-         ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                              API LAYER                                       │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐        │
-│  │   client    │  │   authApi   │  │ vacationApi │  │   usersApi  │        │
-│  │ ─────────── │  │ ─────────── │  │ ─────────── │  │ ─────────── │        │
-│  │ get/post    │  │ login       │  │ getRequests │  │ getAll      │        │
-│  │ put/delete  │  │ getMe       │  │ create      │  │ create      │        │
-│  │ auth header │  │             │  │ cancel      │  │ update      │        │
-│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘        │
-└─────────────────────────────────────────────────────────────────────────────┘
-```
+There is one API process. It also sends the waiting emails and the newsletter, and counts requests for the limits, all in memory. A second process would send newsletters twice and count half.
 
 ---
 
-## 4. Component Relationships
-
-### 4.1 Backend Dependency Graph
+## Backend
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                    BACKEND COMPONENT DEPENDENCIES                            │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-main.go
-    │
-    ├──► config.Config
-    │
-    ├──► sqlite.DB ──────────────────────────────────────────┐
-    │                                                         │
-    ├──► UserRepository ◄─────────────────────────────────────┤
-    │         │                                               │
-    │         ├──► AuthService ──► AuthMiddleware             │
-    │         │         │                                     │
-    │         │         ├──► AuthHandler                      │
-    │         │         │                                     │
-    │         ├──► UserService ──► UserHandler                │
-    │         │         │                                     │
-    │         │         └──► AdminHandler ◄──┐                │
-    │         │                              │                │
-    ├──► VacationRepository ◄────────────────┤                │
-    │         │                              │                │
-    │         └──► VacationService ──────────┤                │
-    │                   │                    │                │
-    │                   └──► VacationHandler │                │
-    │                                        │                │
-    ├──► SettingsRepository ◄────────────────┤                │
-    │         │                              │                │
-    │         └──► VacationService (settings)│                │
-    │                                        │                │
-    └──► EmailService ◄──────────────────────┘                │
-              │                                               │
-              └── (handlers call for notifications)           │
-                                                              │
-              All repositories depend on ──────────────────────┘
+Request
+  │
+  ▼
+middleware   logs, panics, security headers, session, role, limits
+  ▼
+handler      reads the request, calls services, writes the answer
+  ▼
+service      business rules, transactions, emails
+  ▼
+repository   SQL
+  ▼
+SQLite
 ```
 
-### 4.2 Frontend Component Hierarchy
+| Package | Contains |
+|---------|----------|
+| `cmd/server` | Entry point: runs the API, `server migrate` or `server backup <file>` |
+| `internal/server` | Puts everything together (`server.go`), routes (`router.go`), start and shutdown |
+| `internal/config` | Settings from the environment |
+| `internal/middleware` | Sessions, roles, limits, logs, security headers |
+| `internal/handler` | One type per group of routes |
+| `internal/service` | Business rules, emails and their templates, newsletter |
+| `internal/repository` | Interfaces, and their implementation for SQLite |
+| `internal/domain` | Users, requests, settings |
+| `internal/dto` | Shapes of requests and answers, errors of the API |
+| `internal/resend` | Client for the Resend API |
+| `migrations` | SQL files, embedded in the program |
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                   FRONTEND COMPONENT HIERARCHY                               │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-+layout.svelte (Root)
-    │
-    ├── ToastProvider
-    │
-    └── +page.svelte (Login) ──► LoginForm
-                                    │
-                                    ├── Tabs (Bits UI)
-                                    ├── Input
-                                    └── Button
-
-/employee/+layout.svelte ──► Header, Sidebar
-    │
-    ├── +page.svelte (Dashboard)
-    │       │
-    │       ├── VacationBalanceCard ──► MultiSegmentRing
-    │       ├── RequestModal ──► Dialog (Bits UI)
-    │       │       │               ├── Input (date)
-    │       │       │               ├── Button
-    │       │       │               └── Textarea
-    │       └── RequestTabs ──► EnhancedRequestCard
-    │                           └── StatusBadge
-    │
-    └── /settings/+page.svelte
-            ├── Input (password)
-            └── Button
-
-/admin/+layout.svelte ──► Header, Sidebar
-    │
-    ├── +page.svelte (Dashboard)
-    │       │
-    │       ├── StatsCard[]
-    │       ├── PendingRequests
-    │       └── Timeline
-    │
-    ├── /users/+page.svelte
-    │       │
-    │       ├── UserCard[]
-    │       │       └── Avatar, Badge, Button
-    │       └── UserModal (add/edit)
-    │               ├── Input[]
-    │               ├── Select (Bits UI)
-    │               └── Button
-    │
-    ├── /calendar/+page.svelte
-    │       └── Calendar (Bits UI)
-    │
-    └── /settings/+page.svelte
-            ├── Toggle (weekend policy)
-            ├── ResetModal
-            └── NewsletterSettings
-```
+Every layer only knows the one below it. Services get repositories as interfaces, so that a transaction can hand them others that are bound to it.
 
 ---
 
-## 5. Data Flow
-
-### 5.1 Authentication Flow
+## Frontend
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                         AUTHENTICATION FLOW                                  │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-1. LOGIN REQUEST
-   ┌──────────┐     POST /api/auth/login      ┌──────────┐
-   │  Client  │ ──────────────────────────────►│  Server  │
-   │          │    {username, password}        │          │
-   └──────────┘                                └────┬─────┘
-                                                    │
-                                                    ▼
-                                        ┌───────────────────┐
-                                        │   AuthService     │
-                                        │   ───────────────  │
-                                        │ 1. GetByUsername   │
-                                        │ 2. bcrypt.Compare  │
-                                        │ 3. Generate JWT    │
-                                        └─────────┬─────────┘
-                                                  │
-                                                  ▼
-   ┌──────────┐     {token, user}          ┌──────────┐
-   │  Client  │ ◄──────────────────────────│  Server  │
-   │          │                            │          │
-   └────┬─────┘                            └──────────┘
-        │
-        ▼
-   ┌────────────────────────────┐
-   │   Store token in           │
-   │   sessionStorage           │
-   │   Update auth store        │
-   │   Redirect to dashboard    │
-   └────────────────────────────┘
-
-2. AUTHENTICATED REQUESTS
-   ┌──────────┐     GET /api/vacation         ┌──────────┐
-   │  Client  │ ──────────────────────────────►│  Server  │
-   │          │  Authorization: Bearer <jwt>   │          │
-   └──────────┘                                └────┬─────┘
-                                                    │
-                                                    ▼
-                                        ┌───────────────────┐
-                                        │  AuthMiddleware   │
-                                        │  ────────────────  │
-                                        │ 1. Extract token   │
-                                        │ 2. Validate JWT    │
-                                        │ 3. Set claims ctx  │
-                                        └─────────┬─────────┘
-                                                  │
-                                             ┌────┴────┐
-                                             ▼         ▼
-                                         Valid      Invalid
-                                           │           │
-                                           ▼           ▼
-                                      Continue     401 Error
-                                      to Handler   Response
+routes       pages, layouts that check who may see them
+  ▼
+components   features/ (vacation, admin, calendar ...) built from ui/
+  ▼
+stores       data that several pages share, and every change to it
+  ▼
+api          one function per endpoint, session token, errors
 ```
 
-### 5.2 Vacation Request Flow
+| Route | Page | For |
+|-------|------|-----|
+| `/` | Login | Everybody |
+| `/dashboard` | Balance, own requests, team; for admins also pending requests | Signed-in users |
+| `/calendar` | Team calendar by week and month | Signed-in users |
+| `/settings` | Password and email preferences | Signed-in users |
+| `/admin/users`, `/admin/balances`, `/admin/settings` | Administration | Admins |
 
-```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                        VACATION REQUEST FLOW                                 │
-└─────────────────────────────────────────────────────────────────────────────┘
-
-1. EMPLOYEE SUBMITS REQUEST
-   ┌────────────┐                              ┌────────────┐
-   │  Employee  │  POST /api/vacation          │   Server   │
-   │   Client   │ ────────────────────────────►│            │
-   │            │  {startDate, endDate,        │            │
-   │            │   reason}                    │            │
-   └────────────┘                              └─────┬──────┘
-                                                     │
-                                     ┌───────────────▼───────────────┐
-                                     │      VacationService          │
-                                     │ ───────────────────────────── │
-                                     │ 1. Parse & validate dates     │
-                                     │ 2. Check overlap (HasOverlap) │
-                                     │ 3. Get weekend settings       │
-                                     │ 4. Calculate business days    │
-                                     │ 5. Check sufficient balance   │
-                                     │ 6. Create pending request     │
-                                     └───────────────┬───────────────┘
-                                                     │
-                                     ┌───────────────▼───────────────┐
-                                     │       EmailService            │
-                                     │ (async, non-blocking)         │
-                                     │ ───────────────────────────── │
-                                     │ Notify all admins with        │
-                                     │ vacationRequestNotifications  │
-                                     │ preference enabled            │
-                                     └───────────────────────────────┘
-
-2. ADMIN REVIEWS REQUEST
-   ┌────────────┐                              ┌────────────┐
-   │   Admin    │  PUT /api/admin/vacation/    │   Server   │
-   │   Client   │      :id/review              │            │
-   │            │ ────────────────────────────►│            │
-   │            │  {status: "approved"}        │            │
-   └────────────┘                              └─────┬──────┘
-                                                     │
-                                     ┌───────────────▼───────────────┐
-                                     │      VacationService          │
-                                     │ ───────────────────────────── │
-                                     │ 1. Get request by ID          │
-                                     │ 2. Check status is pending    │
-                                     │ 3. Update status, reviewer    │
-                                     │ 4. If approved:               │
-                                     │    - Update user.usedDays     │
-                                     └───────────────┬───────────────┘
-                                                     │
-                                     ┌───────────────▼───────────────┐
-                                     │       EmailService            │
-                                     │ ───────────────────────────── │
-                                     │ Notify employee with          │
-                                     │ vacationStatusUpdates         │
-                                     │ preference enabled            │
-                                     └───────────────────────────────┘
-```
+The layouts only decide what is shown. What someone may do is decided by the API, for every request.
 
 ---
 
-## 6. Directory Structures
+## What Happens When
 
-### 6.1 Backend Directory Structure
+### Someone signs in
 
-```
-C:\code\vacayv2\vacaytracker-api\
-├── cmd/
-│   └── server/
-│       └── main.go                    # Application entry point
-├── internal/
-│   ├── config/
-│   │   └── config.go                  # Configuration loading from env
-│   ├── domain/
-│   │   ├── user.go                    # User entity, Role enum
-│   │   ├── vacation.go                # VacationRequest entity, Status enum
-│   │   └── settings.go                # Settings entity
-│   ├── repository/
-│   │   ├── repository.go              # Repository interfaces
-│   │   └── sqlite/
-│   │       ├── sqlite.go              # DB connection, migration
-│   │       ├── user.go                # UserRepository implementation
-│   │       ├── vacation.go            # VacationRepository implementation
-│   │       └── settings.go            # SettingsRepository implementation
-│   ├── service/
-│   │   ├── auth.go                    # AuthService (JWT, password)
-│   │   ├── user.go                    # UserService (CRUD, preferences)
-│   │   ├── vacation.go                # VacationService (requests, balance)
-│   │   └── email.go                   # EmailService (Resend integration)
-│   ├── handler/
-│   │   ├── handler.go                 # Handler dependencies struct
-│   │   ├── auth.go                    # POST /login, GET /me
-│   │   ├── user.go                    # PUT /password, PUT /preferences
-│   │   ├── vacation.go                # Employee vacation endpoints
-│   │   ├── admin.go                   # Admin endpoints
-│   │   └── health.go                  # GET /health
-│   ├── middleware/
-│   │   ├── auth.go                    # JWT validation, role checking
-│   │   ├── cors.go                    # CORS configuration
-│   │   └── error.go                   # Error recovery, logging
-│   └── dto/
-│       ├── request.go                 # Request DTOs with validation
-│       ├── response.go                # Response DTOs
-│       └── errors.go                  # Error types and codes
-├── migrations/
-│   └── 001_init.sql                   # Initial database schema
-├── data/
-│   └── .gitkeep                       # Database directory
-├── .env.example                       # Environment template
-├── go.mod                             # Go module definition
-├── go.sum                             # Dependency checksums
-├── Makefile                           # Build commands
-└── README.md                          # Backend documentation
-```
+1. `POST /api/auth/login` checks the password and returns a token that is valid for 24 hours. It names the user and the password it was issued for, but no role.
+2. The browser keeps the token in `localStorage` and sends it with every request.
+3. For every request, `AuthMiddleware` loads the user from the database. A new role applies at once, and the session ends at once if the user was deleted or changed their password.
+4. When the API refuses the token, the frontend forgets it and loads the login page.
 
-### 6.2 Frontend Directory Structure
+### Someone requests vacation
 
-```
-C:\code\vacayv2\vacaytracker\
-├── src/
-│   ├── lib/
-│   │   ├── components/
-│   │   │   ├── ui/                    # Base UI primitives
-│   │   │   │   ├── Button.svelte
-│   │   │   │   ├── Input.svelte
-│   │   │   │   ├── Card.svelte
-│   │   │   │   ├── Badge.svelte
-│   │   │   │   ├── Avatar.svelte
-│   │   │   │   ├── MultiSegmentRing.svelte
-│   │   │   │   ├── Modal.svelte        # Shared Bits UI Dialog shell
-│   │   │   │   ├── ConfirmDialog.svelte # Shared Bits UI AlertDialog
-│   │   │   │   ├── ToastProvider.svelte
-│   │   │   │   └── index.ts           # Barrel export
-│   │   │   ├── layout/                # Layout components
-│   │   │   │   ├── Header.svelte
-│   │   │   │   ├── Sidebar.svelte
-│   │   │   │   ├── PageHeader.svelte
-│   │   │   │   └── index.ts
-│   │   │   └── features/              # Domain components
-│   │   │       ├── auth/
-│   │   │       │   └── LoginForm.svelte
-│   │   │       ├── dashboard/
-│   │   │       │   └── VacationBalanceCard.svelte
-│   │   │       ├── vacation/
-│   │   │       │   ├── RequestModal.svelte
-│   │   │       │   ├── RequestTabs.svelte
-│   │   │       │   ├── EnhancedRequestCard.svelte
-│   │   │       │   ├── Timeline.svelte
-│   │   │       │   └── Calendar.svelte
-│   │   │       └── admin/
-│   │   │           ├── UserCard.svelte
-│   │   │           ├── StatsCard.svelte
-│   │   │           └── ResetModal.svelte
-│   │   ├── stores/                    # Global state
-│   │   │   ├── auth.svelte.ts         # Auth state with runes
-│   │   │   └── toast.svelte.ts        # Toast notifications
-│   │   ├── api/                       # API client
-│   │   │   ├── client.ts              # Base API client
-│   │   │   ├── auth.ts                # Auth endpoints
-│   │   │   ├── vacation.ts            # Vacation endpoints
-│   │   │   └── users.ts               # User endpoints
-│   │   ├── types/                     # TypeScript types
-│   │   │   └── index.ts
-│   │   └── utils/                     # Utilities
-│   │       ├── date.ts                # Date formatting
-│   │       └── format.ts              # Number formatting
-│   ├── routes/
-│   │   ├── +layout.svelte             # Root layout
-│   │   ├── +page.svelte               # Login page
-│   │   ├── employee/
-│   │   │   ├── +layout.svelte         # Employee layout
-│   │   │   ├── +layout.server.ts      # Auth guard
-│   │   │   ├── +page.svelte           # Dashboard
-│   │   │   ├── +page.server.ts        # Load data
-│   │   │   ├── history/
-│   │   │   │   └── +page.svelte
-│   │   │   └── settings/
-│   │   │       └── +page.svelte
-│   │   └── admin/
-│   │       ├── +layout.svelte
-│   │       ├── +layout.server.ts      # Admin auth guard
-│   │       ├── +page.svelte           # Admin dashboard
-│   │       ├── users/
-│   │       │   └── +page.svelte
-│   │       ├── calendar/
-│   │       │   └── +page.svelte
-│   │       └── settings/
-│   │           └── +page.svelte
-│   ├── app.css                        # Tailwind v4 with @theme
-│   ├── app.html                       # HTML template
-│   └── app.d.ts                       # Type declarations
-├── static/                            # Static assets
-├── tests/                             # Test files
-├── vite.config.ts                     # Vite + SvelteKit config (sveltekit() plugin options)
-├── package.json                       # Dependencies
-├── tsconfig.json                      # TypeScript config
-└── README.md                          # Frontend documentation
-```
+1. `VacationService.Create` checks the dates, counts the days that the weekend policy does not exclude, and refuses the request if it overlaps with another one or the balance is too low.
+2. The request is `pending`. It does not reserve any days.
+3. Requests of admins are approved at once.
+4. The employee gets a confirmation, and the admins are asked for a decision.
+
+### An admin decides
+
+1. Approving changes the status and deducts the days from the balance, in one transaction. If the balance has become too low, nothing changes.
+2. Only pending requests can be approved, rejected or cancelled. SQL checks this while it writes, so of two admins who click at the same time, one gets an error.
+3. The employee gets an email.
+
+### An email is sent
+
+The handler tells the `EmailService` what happened and answers the request. The service decides who gets which email and puts it in the outbox, a queue in memory that sends one email after the other and repeats after temporary failures. What could not be sent is logged. On shutdown the outbox gets 15 seconds to finish.
+
+### The newsletter is due
+
+Every hour the API checks whether the newsletter is due today and has not been sent yet. It saves the sending date first and queues the emails second: a failure in between loses one newsletter, instead of sending it again every hour.
 
 ---
 
-## 7. Key Design Decisions
+## Design Decisions
 
-### 7.1 Technology Choices
-
-| Decision | Choice | Rationale |
-|----------|--------|-----------|
-| **Database** | SQLite (modernc.org/sqlite) | CGo-free, single-file, sufficient for 5-person team, no infrastructure overhead |
-| **Auth** | JWT (HS256, 24h expiry) | Stateless, industry standard, simple implementation |
-| **Password** | bcrypt (cost 10) | Secure, battle-tested, configurable difficulty |
-| **Frontend Framework** | Svelte 5 with SvelteKit | Minimal bundle, excellent DX, runes-based reactivity |
-| **Component Library** | Bits UI (headless) | Accessible by default, full styling control |
-| **Styling** | Tailwind CSS v4 | Utility-first, @theme configuration, Vite plugin |
-| **Email** | Resend API | Simple API, reliable delivery, good DX |
-
-### 7.2 Architectural Patterns
-
-| Pattern | Application | Benefit |
-|---------|-------------|---------|
-| **Repository Pattern** | Data access layer | Decouples business logic from database |
-| **Service Layer** | Business logic | Centralized validation and rules |
-| **DTO Pattern** | Request/Response | Type-safe API contracts |
-| **Middleware Chain** | Cross-cutting concerns | Clean separation of auth, CORS, errors |
-| **Store Pattern** | Frontend state | Reactive, centralized state management |
-| **Compound Component Pattern** | Bits UI components | Flexible, accessible component composition |
-
-### 7.3 Security Decisions
-
-| Area | Decision | Implementation |
-|------|----------|----------------|
-| **Passwords** | bcrypt with cost 10 | golang.org/x/crypto/bcrypt |
-| **Tokens** | 24h expiry, HS256 | golang-jwt/jwt v5 |
-| **CORS** | Explicit origin list | Gin middleware |
-| **Role Enforcement** | Middleware-based | AdminMiddleware, EmployeeMiddleware |
-| **Input Validation** | DTO binding tags | go-playground/validator |
+| Decision | Reason |
+|----------|--------|
+| SQLite with one connection | A team's data is small, and a single file needs no server, is easy to back up and makes transactions simple. |
+| The balance is the number of days left, not a yearly allowance | It is what people ask for. Corrections by an admin need no history to calculate it. |
+| The API loads the user for every request | One indexed lookup in a local file. In exchange, the role is always current and sessions can be ended. |
+| Repositories run inside `Transactor.WithinTx` | Checks and the writes that depend on them happen together or not at all. |
+| The frontend changes data through stores | A change affects several places, e.g. an approval the pending list, the balance and the calendar. The store knows them all. |
+| Emails do not block requests | Resend can be slow or down, but the request has been saved. |
+| A client for Resend of our own | The official one hides the status codes that decide whether to try again. |
+| Bits UI | Accessible behaviour without a look of its own. |
 
 ---
 
-## 8. Cross-Reference Guide
+## Documentation
 
-### 8.1 Related Documentation Files
+| Document | Content |
+|----------|---------|
+| [CLAUDE.md](../CLAUDE.md) | Commands and conventions |
+| [01-database-schema.md](./01-database-schema.md) | Tables and migrations |
+| [02-api-specification.md](./02-api-specification.md) | Endpoints and error codes |
+| [06-component-inventory.md](./06-component-inventory.md) | What exists where |
+| [07-testing-strategy.md](./07-testing-strategy.md) | How the code is tested |
+| [08-security-checklist.md](./08-security-checklist.md) | What protects what |
+| [09-deployment-guide.md](./09-deployment-guide.md) | Installation and operation |
+| [10-development-workflow.md](./10-development-workflow.md) | Branches, commits, CI |
 
-| File | Content | When to Reference |
-|------|---------|-------------------|
-| `01-database-schema.md` | Tables, columns, migrations | Database changes |
-| `02-api-specification.md` | Endpoints, request/response | API development |
-| `03-implementation-roadmap.md` | Phases, dependencies | Planning, priorities |
-| `04-backend-tasks.md` | Go implementation tasks | Backend development |
-| `05-frontend-tasks.md` | Svelte implementation tasks | Frontend development |
-| `06-component-inventory.md` | All components with specs | Component development |
-| `07-testing-strategy.md` | Test plans, coverage | Testing |
-| `08-security-checklist.md` | Security requirements | Security review |
-
-### 8.2 Source Documentation
-
-| File | Path | Purpose |
-|------|------|---------|
-| **Features Spec** | `docs/features.md` | Complete feature specifications |
-| **Go Guide** | `docs/go.md` | Backend implementation patterns |
-| **Component Specs** | `aidocs/06-component-inventory.md` | Frontend components, incl. shared `Modal` / `ConfirmDialog` |
-| **Bits UI Reference** | https://bits-ui.com/docs | Headless component API (Dialog, Popover, Select, ...) |
-| **Project Config** | `CLAUDE.md` | Development commands, conventions |
-
----
-
-*Document Version: 1.0*
-*Generated for AI Agent Implementation*
+The plans from before the application was built are kept for reference and no longer match it: [03](./03-implementation-roadmap.md), [04](./04-backend-tasks.md), [05](./05-frontend-tasks.md), [`docs/features.md`](../docs/features.md) and [`docs/go.md`](../docs/go.md).

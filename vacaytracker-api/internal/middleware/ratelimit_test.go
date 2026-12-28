@@ -1,164 +1,172 @@
 package middleware
 
 import (
-	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"vacaytracker-api/internal/dto"
 )
 
-// ─── RateLimiter.Allow Tests ───
+func TestRateLimiter_Take(t *testing.T) {
+	rl := NewRateLimiter(2, time.Minute)
 
-func TestRateLimiter_Allow_FirstRequestWithinLimit(t *testing.T) {
-	rl := NewRateLimiter(10, time.Minute)
+	_, remaining, allowed := rl.take("anna")
+	assert.True(t, allowed)
+	assert.Equal(t, 1, remaining)
 
-	assert.True(t, rl.Allow("192.168.1.1"))
+	_, remaining, allowed = rl.take("anna")
+	assert.True(t, allowed)
+	assert.Equal(t, 0, remaining)
+
+	_, remaining, allowed = rl.take("anna")
+	assert.False(t, allowed)
+	assert.Equal(t, 0, remaining)
+
+	_, _, allowed = rl.take("ben")
+	assert.True(t, allowed, "clients are independent")
 }
 
-func TestRateLimiter_Allow_RequestsUpToLimit(t *testing.T) {
-	limit := 5
-	rl := NewRateLimiter(limit, time.Minute)
+func TestRateLimiter_NextWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rl := NewRateLimiter(1, time.Minute)
+		old, _, allowed := rl.take("anna")
+		require.True(t, allowed)
+		_, _, allowed = rl.take("anna")
+		require.False(t, allowed)
 
-	for i := 0; i < limit; i++ {
-		assert.True(t, rl.Allow("192.168.1.1"), "request %d should be allowed", i+1)
-	}
-}
+		time.Sleep(time.Minute + time.Second)
 
-func TestRateLimiter_Allow_ExceedingLimit(t *testing.T) {
-	limit := 3
-	rl := NewRateLimiter(limit, time.Minute)
+		_, _, allowed = rl.take("anna")
+		assert.True(t, allowed, "a new window starts at zero")
 
-	for i := 0; i < limit; i++ {
-		rl.Allow("192.168.1.1")
-	}
+		rl.giveBack(old)
+		_, _, allowed = rl.take("anna")
+		assert.False(t, allowed, "a slot of the last window frees none in this one")
 
-	assert.False(t, rl.Allow("192.168.1.1"), "request beyond limit should be denied")
-}
-
-func TestRateLimiter_Allow_DifferentIPsAreIndependent(t *testing.T) {
-	limit := 2
-	rl := NewRateLimiter(limit, time.Minute)
-
-	// Exhaust limit for IP1
-	for i := 0; i < limit; i++ {
-		rl.Allow("10.0.0.1")
-	}
-	assert.False(t, rl.Allow("10.0.0.1"), "IP1 should be blocked")
-
-	// IP2 should still be allowed
-	assert.True(t, rl.Allow("10.0.0.2"), "IP2 should be allowed independently")
-}
-
-func TestRateLimiter_Allow_AfterWindowExpires(t *testing.T) {
-	// Use a very short window so the test doesn't take long
-	rl := NewRateLimiter(1, 50*time.Millisecond)
-
-	assert.True(t, rl.Allow("192.168.1.1"))
-	assert.False(t, rl.Allow("192.168.1.1"))
-
-	// Wait for the window to expire
-	time.Sleep(80 * time.Millisecond)
-
-	assert.True(t, rl.Allow("192.168.1.1"), "should be allowed after window expires")
-}
-
-// ─── RateLimiter.RemainingRequests Tests ───
-
-func TestRateLimiter_RemainingRequests_FullLimitForNewIP(t *testing.T) {
-	limit := 10
-	rl := NewRateLimiter(limit, time.Minute)
-
-	assert.Equal(t, limit, rl.RemainingRequests("10.0.0.99"))
-}
-
-func TestRateLimiter_RemainingRequests_DecrementedAfterRequests(t *testing.T) {
-	limit := 10
-	rl := NewRateLimiter(limit, time.Minute)
-
-	rl.Allow("10.0.0.1")
-	rl.Allow("10.0.0.1")
-	rl.Allow("10.0.0.1")
-
-	assert.Equal(t, limit-3, rl.RemainingRequests("10.0.0.1"))
-}
-
-func TestRateLimiter_RemainingRequests_ZeroWhenExhausted(t *testing.T) {
-	limit := 2
-	rl := NewRateLimiter(limit, time.Minute)
-
-	for i := 0; i < limit; i++ {
-		rl.Allow("10.0.0.1")
-	}
-
-	assert.Equal(t, 0, rl.RemainingRequests("10.0.0.1"))
-}
-
-// ─── RateLimiter.Middleware Tests ───
-
-func TestRateLimiterMiddleware_AllowedRequest(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	rl := NewRateLimiter(10, time.Minute)
-
-	router := gin.New()
-	router.Use(rl.Middleware())
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+		time.Sleep(time.Minute + time.Second)
+		rl.take("ben")
+		assert.Len(t, rl.windows, 1, "whoever has gone away is forgotten")
 	})
+}
 
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req.RemoteAddr = "192.168.1.1:12345"
+// loginRouter answers a login with the status its query asks for
+func loginRouter(t *testing.T, rl *RateLimiter, trustedProxies ...string) *gin.Engine {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	require.NoError(t, router.SetTrustedProxies(trustedProxies))
+	router.POST("/login", rl.FailureMiddleware(), func(c *gin.Context) {
+		status, err := strconv.Atoi(c.Query("status"))
+		require.NoError(t, err)
+		c.Status(status)
+	})
+	return router
+}
+
+func login(router *gin.Engine, address string, status int, forwardedFor ...string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/login?status=%d", status), nil)
+	req.RemoteAddr = net.JoinHostPort(address, "12345")
+	if len(forwardedFor) > 0 {
+		req.Header["X-Forwarded-For"] = forwardedFor
+	}
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.NotEmpty(t, rec.Header().Get("X-RateLimit-Limit"))
-	assert.NotEmpty(t, rec.Header().Get("X-RateLimit-Remaining"))
-	assert.Equal(t, "10", rec.Header().Get("X-RateLimit-Limit"))
+	return rec
 }
 
-func TestRateLimiterMiddleware_BlockedRequest(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+func TestFailureMiddleware(t *testing.T) {
+	const office = "203.0.113.7"
 
-	rl := NewRateLimiter(1, time.Minute)
+	t.Run("refuses an address after too many failures", func(t *testing.T) {
+		router := loginRouter(t, NewRateLimiter(2, time.Minute))
+		login(router, office, http.StatusUnauthorized)
+		login(router, office, http.StatusUnauthorized)
 
-	router := gin.New()
-	router.Use(rl.Middleware())
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+		rec := login(router, office, http.StatusOK)
+
+		assert.Equal(t, http.StatusTooManyRequests, rec.Code)
+		assert.Equal(t, dto.ErrRateLimitExceeded, errorCode(t, rec))
+		seconds, err := strconv.Atoi(rec.Header().Get("Retry-After"))
+		require.NoError(t, err)
+		assert.InDelta(t, 60, seconds, 1)
+		assert.Equal(t, "2", rec.Header().Get("X-RateLimit-Limit"))
+		assert.Equal(t, "0", rec.Header().Get("X-RateLimit-Remaining"))
+
+		assert.Equal(t, http.StatusOK, login(router, "203.0.113.8", http.StatusOK).Code, "other addresses are not affected")
 	})
 
-	// First request is allowed
-	req1 := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req1.RemoteAddr = "192.168.1.1:12345"
-	rec1 := httptest.NewRecorder()
-	router.ServeHTTP(rec1, req1)
-	assert.Equal(t, http.StatusOK, rec1.Code)
+	t.Run("counts IPv6 clients by network", func(t *testing.T) {
+		router := loginRouter(t, NewRateLimiter(2, time.Minute))
+		login(router, "2001:db8:1:1::1", http.StatusUnauthorized)
+		login(router, "2001:db8:1:1:ffff::2", http.StatusUnauthorized)
 
-	// Second request is blocked
-	req2 := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req2.RemoteAddr = "192.168.1.1:12345"
-	rec2 := httptest.NewRecorder()
-	router.ServeHTTP(rec2, req2)
+		assert.Equal(t, http.StatusTooManyRequests, login(router, "2001:db8:1:1::3", http.StatusOK).Code)
+		assert.Equal(t, http.StatusOK, login(router, "2001:db8:1:2::1", http.StatusOK).Code)
+	})
 
-	assert.Equal(t, http.StatusTooManyRequests, rec2.Code)
+	// Some proxies write IPv4 addresses this way, and all of them are in the same IPv6 network
+	t.Run("counts IPv4 clients in IPv6 notation by address", func(t *testing.T) {
+		const proxy = "172.18.0.1"
+		router := loginRouter(t, NewRateLimiter(2, time.Minute), proxy)
+		login(router, proxy, http.StatusUnauthorized, "::ffff:203.0.113.7")
+		login(router, proxy, http.StatusUnauthorized, "::ffff:203.0.113.7")
 
-	var body map[string]interface{}
-	err := json.Unmarshal(rec2.Body.Bytes(), &body)
-	require.NoError(t, err)
-	assert.Equal(t, "RATE_LIMIT_EXCEEDED", body["code"])
+		assert.Equal(t, http.StatusTooManyRequests, login(router, proxy, http.StatusOK, "::ffff:203.0.113.7").Code)
+		assert.Equal(t, http.StatusOK, login(router, proxy, http.StatusOK, "::ffff:203.0.113.8").Code)
+	})
+
+	t.Run("a whole office can sign in", func(t *testing.T) {
+		router := loginRouter(t, NewRateLimiter(2, time.Minute))
+		for range 20 {
+			assert.Equal(t, http.StatusOK, login(router, office, http.StatusOK).Code)
+		}
+	})
+
+	t.Run("a success does not forgive the failures", func(t *testing.T) {
+		router := loginRouter(t, NewRateLimiter(2, time.Minute))
+		login(router, office, http.StatusUnauthorized)
+		login(router, office, http.StatusOK)
+		login(router, office, http.StatusUnauthorized)
+
+		assert.Equal(t, http.StatusTooManyRequests, login(router, office, http.StatusOK).Code)
+	})
+
+	t.Run("counts attempts that are still running", func(t *testing.T) {
+		gin.SetMode(gin.TestMode)
+		answer := make(chan struct{})
+		var started, finished sync.WaitGroup
+		started.Add(2)
+		router := gin.New()
+		router.POST("/login", NewRateLimiter(2, time.Minute).FailureMiddleware(), func(c *gin.Context) {
+			started.Done()
+			<-answer
+			c.Status(http.StatusUnauthorized)
+		})
+		for range 2 {
+			finished.Go(func() { login(router, office, http.StatusUnauthorized) })
+		}
+		started.Wait()
+
+		assert.Equal(t, http.StatusTooManyRequests, login(router, office, http.StatusUnauthorized).Code)
+
+		close(answer)
+		finished.Wait()
+	})
 }
 
 // The limit is worth nothing if a client can choose the address it is counted under
-func TestRateLimiterMiddleware_ClientAddress(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
+func TestFailureMiddleware_ClientAddress(t *testing.T) {
 	const (
 		proxy  = "172.18.0.1"
 		client = "203.0.113.7"
@@ -183,72 +191,18 @@ func TestRateLimiterMiddleware_ClientAddress(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rl := NewRateLimiter(2, time.Minute)
-			router := gin.New()
-			require.NoError(t, router.SetTrustedProxies(tt.trustedProxies))
-			router.GET("/test", rl.Middleware(), func(c *gin.Context) { c.Status(http.StatusOK) })
+			router := loginRouter(t, NewRateLimiter(2, time.Minute), tt.trustedProxies...)
 
 			var last int
 			for attempt := 1; attempt <= 3; attempt++ {
-				req := httptest.NewRequest(http.MethodGet, "/test", nil)
-				req.RemoteAddr = tt.connection + ":12345"
-				req.Header.Set("X-Forwarded-For", tt.forwardedFor(attempt))
-				rec := httptest.NewRecorder()
-				router.ServeHTTP(rec, req)
-				last = rec.Code
+				last = login(router, tt.connection, http.StatusUnauthorized, tt.forwardedFor(attempt)).Code
 			}
 
 			if tt.wantLimited {
 				assert.Equal(t, http.StatusTooManyRequests, last)
 			} else {
-				assert.Equal(t, http.StatusOK, last)
+				assert.Equal(t, http.StatusUnauthorized, last)
 			}
 		})
 	}
-}
-
-// ─── Factory Tests ───
-
-func TestLoginRateLimiter_Limit(t *testing.T) {
-	rl := LoginRateLimiter()
-
-	assert.Equal(t, 5, rl.limit)
-}
-
-func TestAPIRateLimiter_Limit(t *testing.T) {
-	rl := APIRateLimiter()
-
-	assert.Equal(t, 100, rl.limit)
-}
-
-func TestRateLimiterMiddleware_HeaderValues(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	rl := NewRateLimiter(5, time.Minute)
-
-	router := gin.New()
-	router.Use(rl.Middleware())
-	router.GET("/test", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
-	})
-
-	// Make 3 requests
-	for i := 0; i < 3; i++ {
-		req := httptest.NewRequest(http.MethodGet, "/test", nil)
-		req.RemoteAddr = "10.0.0.5:9999"
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
-		assert.Equal(t, http.StatusOK, rec.Code)
-	}
-
-	// Fourth request — check remaining header
-	req := httptest.NewRequest(http.MethodGet, "/test", nil)
-	req.RemoteAddr = "10.0.0.5:9999"
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "5", rec.Header().Get("X-RateLimit-Limit"))
-	// After 4 Allow calls, remaining = 5 - 4 = 1
-	assert.Equal(t, "1", rec.Header().Get("X-RateLimit-Remaining"))
 }

@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/nunito';
 
 @theme {
 	/* Beach/Ocean Theme Colors - Brand Palette */
@@ -6,16 +7,16 @@
 	--color-ocean-50: #e6f7f9;
 	--color-ocean-100: #cceff3;
 	--color-ocean-200: #99dfe7;
-	--color-ocean-300: #18C8D3;  /* Light cyan from logo */
-	--color-ocean-400: #15ABCB;  /* Medium teal from logo */
-	--color-ocean-500: #0D83A2;  /* Primary teal from logo */
+	--color-ocean-300: #18c8d3; /* Light cyan from logo */
+	--color-ocean-400: #15abcb; /* Medium teal from logo */
+	--color-ocean-500: #0d83a2; /* Primary teal from logo */
 	--color-ocean-600: #0a6a84;
 	--color-ocean-700: #075266;
-	--color-ocean-800: #00384F;  /* Dark navy from logo */
+	--color-ocean-800: #00384f; /* Dark navy from logo */
 	--color-ocean-900: #002535;
 
 	/* Neutral from logo */
-	--color-neutral: #F2F2F2;
+	--color-neutral: #f2f2f2;
 
 	/* Coral/Peach Accent (from logo umbrella) */
 	--color-coral-300: #f7c4a8;
@@ -49,35 +50,34 @@
 
 	/* Spa/Resort Ring Chart Palette */
 	/* Used (Past) - Warm Stone Grey */
-	--color-stone-300: #D1D5DB;
-	--color-stone-400: #9CA3AF;
+	--color-stone-300: #d1d5db;
+	--color-stone-400: #9ca3af;
 	/* Upcoming (Future) - Caribbean Water */
-	--color-caribbean-400: #4FD1C5;
-	--color-caribbean-500: #38B2AC;
+	--color-caribbean-400: #4fd1c5;
+	--color-caribbean-500: #38b2ac;
 	/* Available - Dynamic by balance */
-	--color-mint-400: #68D391;      /* High balance (>50%) - Soft Mint (ring) */
-	--color-mint-500: #48BB78;      /* Legend dot */
-	--color-mint-600: #2F855A;      /* Text - darker for contrast */
-	--color-sunshine-400: #F6E05E;  /* Medium balance (20-50%) - Sunshine (ring) */
-	--color-sunshine-500: #ECC94B;  /* Legend dot */
-	--color-sunshine-600: #B7791F;  /* Text - darker for contrast */
-	--color-salmon-400: #FC8181;    /* Low balance (<20%) - Soft Coral (ring) */
-	--color-salmon-500: #F56565;    /* Legend dot */
-	--color-salmon-600: #C53030;    /* Text - darker for contrast */
+	--color-mint-400: #68d391; /* High balance (>50%) - Soft Mint (ring) */
+	--color-mint-500: #48bb78; /* Legend dot */
+	--color-mint-600: #2f855a; /* Text - darker for contrast */
+	--color-sunshine-400: #f6e05e; /* Medium balance (20-50%) - Sunshine (ring) */
+	--color-sunshine-500: #ecc94b; /* Legend dot */
+	--color-sunshine-600: #b7791f; /* Text - darker for contrast */
+	--color-salmon-400: #fc8181; /* Low balance (<20%) - Soft Coral (ring) */
+	--color-salmon-500: #f56565; /* Legend dot */
+	--color-salmon-600: #c53030; /* Text - darker for contrast */
 
 	/* Semantic Status Colors - Traffic Light Pattern */
-	--color-success: #22c55e;        /* Green-500 */
-	--color-success-light: #dcfce7;  /* Green-100 - for badge backgrounds */
-	--color-warning: #eab308;        /* Yellow-500 */
-	--color-warning-light: #fef9c3;  /* Yellow-100 - for badge backgrounds */
-	--color-error: #ef4444;          /* Red-500 */
-	--color-error-light: #fee2e2;    /* Red-100 - for badge backgrounds */
-	--color-info: #3b82f6;           /* Blue-500 */
-	--color-info-light: #dbeafe;     /* Blue-100 - for badge backgrounds */
+	--color-success: #22c55e; /* Green-500 */
+	--color-success-light: #dcfce7; /* Green-100 - for badge backgrounds */
+	--color-warning: #eab308; /* Yellow-500 */
+	--color-warning-light: #fef9c3; /* Yellow-100 - for badge backgrounds */
+	--color-error: #ef4444; /* Red-500 */
+	--color-error-light: #fee2e2; /* Red-100 - for badge backgrounds */
+	--color-info: #3b82f6; /* Blue-500 */
+	--color-info-light: #dbeafe; /* Blue-100 - for badge backgrounds */
 
 	/* Typography */
-	--font-family-sans: 'Nunito', system-ui, sans-serif;
-	--font-family-display: 'Nunito', var(--font-family-sans);
+	--font-sans: 'Nunito Variable', system-ui, sans-serif;
 
 	/* Border Radius */
 	--radius-sm: 0.375rem;
@@ -92,10 +92,6 @@
 }
 
 /* Base Styles */
-html {
-	font-family: var(--font-family-sans);
-}
-
 body {
 	@apply bg-sand-50 text-ocean-900;
 }
@@ -144,30 +140,6 @@ body {
 	}
 }
 
-/* Slide down animation */
-@keyframes slideDown {
-	from {
-		opacity: 0;
-		transform: translateY(-10px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
-}
-
-/* Scale in animation */
-@keyframes scaleIn {
-	from {
-		opacity: 0;
-		transform: scale(0.95);
-	}
-	to {
-		opacity: 1;
-		transform: scale(1);
-	}
-}
-
 /* Animation classes */
 .animate-fade-in {
 	animation: fadeIn 0.2s ease-out;
@@ -175,32 +147,6 @@ body {
 
 .animate-slide-up {
 	animation: slideUp 0.3s ease-out;
-}
-
-.animate-slide-down {
-	animation: slideDown 0.3s ease-out;
-}
-
-.animate-scale-in {
-	animation: scaleIn 0.2s ease-out;
-}
-
-/* Transition utilities */
-.transition-base {
-	@apply transition-all duration-200 ease-in-out;
-}
-
-.transition-fast {
-	@apply transition-all duration-150 ease-in-out;
-}
-
-.transition-slow {
-	@apply transition-all duration-300 ease-in-out;
-}
-
-/* Hover effects for cards */
-.hover-lift {
-	@apply transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md;
 }
 
 /*
@@ -241,7 +187,8 @@ body {
 
 /* Wave animation for login page */
 @keyframes wave {
-	0%, 100% {
+	0%,
+	100% {
 		transform: translateX(0);
 	}
 	50% {
@@ -250,7 +197,8 @@ body {
 }
 
 @keyframes float {
-	0%, 100% {
+	0%,
+	100% {
 		transform: translateY(0);
 	}
 	50% {
@@ -259,13 +207,21 @@ body {
 }
 
 @keyframes shake {
-	0%, 100% {
+	0%,
+	100% {
 		transform: translateX(0);
 	}
-	10%, 30%, 50%, 70%, 90% {
+	10%,
+	30%,
+	50%,
+	70%,
+	90% {
 		transform: translateX(-4px);
 	}
-	20%, 40%, 60%, 80% {
+	20%,
+	40%,
+	60%,
+	80% {
 		transform: translateX(4px);
 	}
 }
@@ -399,7 +355,9 @@ body {
 	line-height: 1.25rem;
 	color: var(--color-ocean-800);
 	cursor: pointer;
-	transition: background-color 150ms, color 150ms;
+	transition:
+		background-color 150ms,
+		color 150ms;
 }
 
 .calendar-day:focus-visible {
@@ -483,4 +441,3 @@ body {
 		0 8px 20px -4px rgba(0, 56, 79, 0.25),
 		0 4px 8px -2px rgba(0, 56, 79, 0.15);
 }
-

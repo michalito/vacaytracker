@@ -58,16 +58,23 @@ export interface NewsletterConfig {
 	enabled: boolean;
 	frequency: 'weekly' | 'monthly';
 	dayOfMonth: number;
-	lastSentAt?: string | null;
 }
 
 export interface Settings {
 	id: string;
 	weekendPolicy: WeekendPolicy;
-	newsletter: NewsletterConfig;
+	newsletter: NewsletterConfig & { lastSentAt?: string | null };
 	defaultVacationDays: number;
 	vacationResetMonth: number;
 	updatedAt: string;
+}
+
+/** The settings that an admin can change */
+export interface SettingsForm {
+	weekendPolicy: WeekendPolicy;
+	newsletter: NewsletterConfig;
+	defaultVacationDays: number;
+	vacationResetMonth: number;
 }
 
 // API Types
@@ -135,6 +142,7 @@ export interface UpdateUserForm {
 	vacationBalance?: number;
 	/** The balance the new one is based on; the server refuses to replace another one */
 	expectedBalance?: number;
+	/** An empty string removes the date */
 	startDate?: string;
 }
 
@@ -164,13 +172,13 @@ export type EmailTemplateType =
 
 export interface TestEmailResponse {
 	success: boolean;
-	template: string;
+	template: EmailTemplateType;
 	sentTo: string;
 	message: string;
 }
 
 export interface EmailPreviewResponse {
-	template: string;
+	template: EmailTemplateType;
 	subject: string;
 	htmlBody: string;
 	textBody: string;

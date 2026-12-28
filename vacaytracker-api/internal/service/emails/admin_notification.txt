@@ -1,0 +1,15 @@
+{{define "content" -}}
+New Vacation Request Pending
+
+A new vacation request requires your attention.
+
+Request Details:
+- Employee: {{.UserName}}
+{{template "dates" .}}
+{{- if .Reason}}
+- Reason: {{.Reason}}
+{{- end}}
+{{- end}}
+
+{{define "link"}}Review this request at: {{.AppURL}}/dashboard{{end}}
+{{define "tagline"}}Admin Notification{{end}}

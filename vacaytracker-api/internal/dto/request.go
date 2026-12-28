@@ -10,10 +10,11 @@ type LoginRequest struct {
 	Password string `json:"password" binding:"required,min=6,max=72"`
 }
 
-// ChangePasswordRequest represents the password change request body
+// ChangePasswordRequest represents the password change request body. A new password has no line
+// breaks, because browsers leave them out of password fields.
 type ChangePasswordRequest struct {
 	CurrentPassword string `json:"currentPassword" binding:"required"`
-	NewPassword     string `json:"newPassword" binding:"required,min=6,max=72"`
+	NewPassword     string `json:"newPassword" binding:"required,min=6,max=72,excludesall=\r\n"`
 }
 
 // UpdateEmailPreferencesRequest represents the email preferences update request
@@ -29,23 +30,24 @@ type UpdateEmailPreferencesRequest struct {
 
 // CreateUserRequest represents the user creation request body
 type CreateUserRequest struct {
-	Email           string `json:"email" binding:"required,email"`
-	Password        string `json:"password" binding:"required,min=6,max=72"`
+	Email           string `json:"email" binding:"required,email,browser_email"`
+	Password        string `json:"password" binding:"required,min=6,max=72,excludesall=\r\n"`
 	Name            string `json:"name" binding:"required,min=1,max=100"`
 	Role            string `json:"role" binding:"required,oneof=admin employee"`
 	VacationBalance *int   `json:"vacationBalance" binding:"omitempty,min=0,max=365"`
-	StartDate       string `json:"startDate,omitempty"`
+	StartDate       string `json:"startDate,omitempty" binding:"omitempty,datetime=2006-01-02"`
 }
 
 // UpdateUserRequest represents the user update request body
 type UpdateUserRequest struct {
-	Email           string `json:"email,omitempty" binding:"omitempty,email"`
+	Email           string `json:"email,omitempty" binding:"omitempty,email,browser_email"`
 	Name            string `json:"name,omitempty" binding:"omitempty,max=100"`
 	Role            string `json:"role,omitempty" binding:"omitempty,oneof=admin employee"`
 	VacationBalance *int   `json:"vacationBalance,omitempty" binding:"omitempty,min=0,max=365"`
 	// ExpectedBalance works as in UpdateVacationBalanceRequest
-	ExpectedBalance *int   `json:"expectedBalance,omitempty" binding:"excluded_without=VacationBalance"`
-	StartDate       string `json:"startDate,omitempty"`
+	ExpectedBalance *int `json:"expectedBalance,omitempty" binding:"excluded_without=VacationBalance"`
+	// An empty StartDate removes the date
+	StartDate *string `json:"startDate,omitempty" binding:"omitempty,len=0|datetime=2006-01-02"`
 }
 
 // UpdateVacationBalanceRequest represents the balance update request.
@@ -55,6 +57,11 @@ type UpdateVacationBalanceRequest struct {
 	// ExpectedBalance is the balance the new one is based on. If the user has another one by
 	// now, the update is refused instead of taking back what happened in between.
 	ExpectedBalance *int `json:"expectedBalance"`
+}
+
+// ResetBalancesRequest confirms the number of days that every employee will have
+type ResetBalancesRequest struct {
+	ExpectedDefault *int `json:"expectedDefault" binding:"required"`
 }
 
 // ============================================
@@ -90,7 +97,7 @@ type UpdateSettingsRequest struct {
 // WeekendPolicyRequest represents weekend policy settings
 type WeekendPolicyRequest struct {
 	ExcludeWeekends *bool  `json:"excludeWeekends,omitempty"`
-	ExcludedDays    *[]int `json:"excludedDays,omitempty"`
+	ExcludedDays    *[]int `json:"excludedDays,omitempty" binding:"omitempty,max=6,unique,dive,min=0,max=6"`
 }
 
 // NewsletterConfigRequest represents newsletter settings
@@ -101,15 +108,10 @@ type NewsletterConfigRequest struct {
 }
 
 // ============================================
-// Email Test Requests (Admin)
+// Email Example Requests (Admin)
 // ============================================
 
-// TestEmailRequest represents a request to send a test email
-type TestEmailRequest struct {
-	Template string `json:"template" binding:"required,oneof=welcome request_submitted request_approved request_rejected admin_notification newsletter"`
-}
-
-// PreviewEmailRequest represents a request to preview an email template
-type PreviewEmailRequest struct {
+// ExampleEmailRequest names the email to preview or to send as a test
+type ExampleEmailRequest struct {
 	Template string `json:"template" binding:"required,oneof=welcome request_submitted request_approved request_rejected admin_notification newsletter"`
 }

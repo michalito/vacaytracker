@@ -9,6 +9,7 @@
 		isValidBalance,
 		MAX_VACATION_BALANCE
 	} from '#lib/utils/limits.js';
+	import { changesBetween } from '#lib/utils/changes.js';
 	import Modal from '#lib/components/ui/Modal.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -24,31 +25,28 @@
 		open: boolean;
 		/** User to edit; `null` creates a new user. */
 		user?: User | null;
-		/** Balance pre-filled for new users (the company default). */
+		/** Balance pre-filled for new users (the company default), once it is known. */
 		defaultVacationDays?: number;
 		/** Runs once the modal has fully closed, however it was closed. */
 		onClosed?: () => void;
 	}
 
-	let {
-		open = $bindable(false),
-		user = null,
-		defaultVacationDays = 25,
-		onClosed
-	}: Props = $props();
+	let { open = $bindable(false), user = null, defaultVacationDays, onClosed }: Props = $props();
 
 	let name = $state('');
 	let email = $state('');
 	let password = $state('');
 	let role = $state<Role>('employee');
 	// Number inputs bind an empty field as null/undefined
-	let vacationBalance = $state<number | null | undefined>(25);
+	let vacationBalance = $state<number | null | undefined>();
 	let startDate = $state('');
 	let isSubmitting = $state(false);
 	let errors = $state<Record<string, string>>({});
 
 	const isEditing = $derived(!!user);
 
+	// The profile the form was loaded with (not reactive on purpose)
+	let loaded = { name: '', email: '', role: 'employee' as Role, startDate: '' };
 	// Whether the admin has typed a balance since the form was loaded (not reactive on purpose)
 	let balanceEdited = false;
 	// The balance an edit is based on; the server refuses to replace another one
@@ -75,12 +73,13 @@
 		role = current?.role ?? 'employee';
 		vacationBalance = current?.vacationBalance ?? defaultVacationDays;
 		balanceEdited = false;
-		baseBalance = vacationBalance;
-		startDate = current?.startDate ? current.startDate.split('T')[0] : '';
+		baseBalance = vacationBalance ?? 0;
+		startDate = current?.startDate ?? '';
+		loaded = { name: name.trim(), email: email.trim(), role, startDate };
 		errors = {};
 	}
 
-	function validate(): boolean {
+	function validate(form: HTMLFormElement): boolean {
 		const next: Record<string, string> = {};
 
 		if (!name.trim()) {
@@ -99,31 +98,36 @@
 			next.password = 'Password must be at least 8 characters';
 		}
 
-		if (!isValidBalance(vacationBalance)) {
+		// Without a balance, the server gives a new user the company default
+		const usesDefault = !user && !balanceEdited && defaultVacationDays === undefined;
+		if (!usesDefault && !isValidBalance(vacationBalance)) {
 			next.vacationBalance = INVALID_BALANCE_MESSAGE;
+		}
+
+		// An incomplete date looks like an empty one
+		if (form.querySelector<HTMLInputElement>('input[type="date"]')?.validity.badInput) {
+			next.startDate = 'Enter a complete date or clear the field';
 		}
 
 		errors = next;
 		return Object.keys(next).length === 0;
 	}
 
-	async function handleSubmit(e: SubmitEvent) {
+	async function handleSubmit(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
 		e.preventDefault();
-		if (!validate()) return;
+		if (!validate(e.currentTarget)) return;
 
-		const balance = vacationBalance ?? 0;
 		isSubmitting = true;
 		try {
 			if (user) {
+				const balance = vacationBalance ?? 0;
+				const profile = { name: name.trim(), email: email.trim(), role, startDate };
 				await admin.updateUser(user.id, {
-					name: name.trim(),
-					email: email.trim(),
-					role,
+					...changesBetween(loaded, profile),
 					...(balance !== baseBalance && {
 						vacationBalance: balance,
 						expectedBalance: baseBalance
-					}),
-					startDate: startDate || undefined
+					})
 				});
 				toast.success('User updated');
 			} else {
@@ -132,7 +136,7 @@
 					email: email.trim(),
 					password,
 					role,
-					vacationBalance: balance,
+					vacationBalance: vacationBalance ?? undefined,
 					startDate: startDate || undefined
 				});
 				toast.success('User created');
@@ -199,6 +203,7 @@
 					id="user-vacation-balance"
 					type="number"
 					bind:value={vacationBalance}
+					placeholder="Company default"
 					oninput={() => (balanceEdited = true)}
 					min="0"
 					max={MAX_VACATION_BALANCE}
@@ -215,7 +220,7 @@
 					</p>
 				{/if}
 			</div>
-			<Input type="date" label="Start Date" bind:value={startDate} />
+			<Input type="date" label="Start Date" bind:value={startDate} error={errors.startDate} />
 		</div>
 
 		<div class="flex gap-3 pt-2">

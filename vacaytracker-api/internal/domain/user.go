@@ -74,18 +74,3 @@ func (e EmailPreferences) ToJSONString() (string, error) {
 	}
 	return string(bytes), nil
 }
-
-// ValidRoles returns all valid role values
-func ValidRoles() []Role {
-	return []Role{RoleAdmin, RoleEmployee}
-}
-
-// IsValidRole checks if a role string is valid
-func IsValidRole(role string) bool {
-	for _, r := range ValidRoles() {
-		if string(r) == role {
-			return true
-		}
-	}
-	return false
-}

@@ -1,5 +1,7 @@
 # VacayTracker - Complete Features Documentation
 
+> **Historical:** This plan was written before the application was built and is not kept up to date. For how it works today, see [the architecture overview](../aidocs/00-architecture-overview.md).
+
 > A production-ready employee vacation tracking application with role-based access control, email notifications, and team calendar visualization.
 
 ---

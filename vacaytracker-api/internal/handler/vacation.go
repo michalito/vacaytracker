@@ -1,8 +1,6 @@
 package handler
 
 import (
-	"context"
-	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -12,26 +10,22 @@ import (
 	"vacaytracker-api/internal/domain"
 	"vacaytracker-api/internal/dto"
 	"vacaytracker-api/internal/middleware"
-	"vacaytracker-api/internal/repository"
 	"vacaytracker-api/internal/service"
 )
 
 // VacationHandler handles vacation request endpoints
 type VacationHandler struct {
 	vacationService *service.VacationService
-	userRepo        repository.UserRepository
 	emailService    *service.EmailService
 }
 
 // NewVacationHandler creates a new VacationHandler
 func NewVacationHandler(
 	vacationService *service.VacationService,
-	userRepo repository.UserRepository,
 	emailService *service.EmailService,
 ) *VacationHandler {
 	return &VacationHandler{
 		vacationService: vacationService,
-		userRepo:        userRepo,
 		emailService:    emailService,
 	}
 }
@@ -47,13 +41,6 @@ func (h *VacationHandler) Create(c *gin.Context) {
 	}
 
 	userID := middleware.GetUserID(c)
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
 
 	vacation, err := h.vacationService.Create(c.Request.Context(), userID, req)
 	if err != nil {
@@ -61,58 +48,15 @@ func (h *VacationHandler) Create(c *gin.Context) {
 		return
 	}
 
-	// Send email notifications (non-blocking)
-	// Use background context since the request context is cancelled after the response is sent
-	go h.sendVacationRequestEmails(context.Background(), userID, vacation)
+	h.emailService.RequestCreated(c.Request.Context(), vacation)
 
 	c.JSON(http.StatusCreated, dto.ToVacationRequestResponse(vacation))
-}
-
-// sendVacationRequestEmails sends emails when a vacation request is created.
-// An auto-approved request has nothing to review, so only its owner is told.
-func (h *VacationHandler) sendVacationRequestEmails(ctx context.Context, userID string, vacation *domain.VacationRequest) {
-	// Get the user who submitted the request
-	user, err := h.userRepo.GetByID(ctx, userID)
-	if err != nil {
-		log.Printf("ERROR: failed to get user for email notification: %v", err)
-		return
-	}
-	if user == nil {
-		return
-	}
-
-	if vacation.IsApproved() {
-		h.emailService.SendRequestApproved(user, vacation)
-		return
-	}
-
-	// Send confirmation email to the user
-	h.emailService.SendRequestSubmitted(user, vacation)
-
-	// Send notification to all admins
-	admins, err := h.userRepo.GetByRole(ctx, domain.RoleAdmin)
-	if err != nil {
-		log.Printf("ERROR: failed to get admins for email notification: %v", err)
-		return
-	}
-	if len(admins) == 0 {
-		return
-	}
-
-	h.emailService.SendAdminNewRequest(admins, user, vacation)
 }
 
 // List handles GET /api/vacation/requests
 // Lists vacation requests for the current user, with their balance
 func (h *VacationHandler) List(c *gin.Context) {
 	userID := middleware.GetUserID(c)
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
 
 	// Parse query parameters
 	var status *domain.VacationStatus
@@ -169,14 +113,6 @@ func (h *VacationHandler) Get(c *gin.Context) {
 	userID := middleware.GetUserID(c)
 	userRole := middleware.GetUserRole(c)
 
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
-
 	request, err := h.vacationService.GetByID(c.Request.Context(), requestID)
 	if err != nil {
 		respondError(c, err)
@@ -201,14 +137,6 @@ func (h *VacationHandler) Cancel(c *gin.Context) {
 	requestID := c.Param("id")
 	userID := middleware.GetUserID(c)
 
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
-
 	err := h.vacationService.Cancel(c.Request.Context(), requestID, userID)
 	if err != nil {
 		respondError(c, err)
@@ -223,14 +151,6 @@ func (h *VacationHandler) Cancel(c *gin.Context) {
 // Team handles GET /api/vacation/team
 // Gets team vacation calendar for a given month/year
 func (h *VacationHandler) Team(c *gin.Context) {
-	userID := middleware.GetUserID(c)
-	if userID == "" {
-		c.JSON(http.StatusUnauthorized, dto.ErrorResponse{
-			Code:    dto.ErrAuthTokenMissing,
-			Message: "Authentication required",
-		})
-		return
-	}
 
 	// Parse query parameters (default to current month)
 	now := time.Now()

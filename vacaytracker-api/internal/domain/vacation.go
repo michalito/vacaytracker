@@ -55,18 +55,3 @@ type TeamVacation struct {
 	EndDate   string `json:"endDate"`
 	TotalDays int    `json:"totalDays"`
 }
-
-// ValidStatuses returns all valid vacation status values
-func ValidStatuses() []VacationStatus {
-	return []VacationStatus{StatusPending, StatusApproved, StatusRejected}
-}
-
-// IsValidStatus checks if a status string is valid
-func IsValidStatus(status string) bool {
-	for _, s := range ValidStatuses() {
-		if string(s) == status {
-			return true
-		}
-	}
-	return false
-}

@@ -55,17 +55,14 @@ func setupAdminTest(t *testing.T) *adminTestDeps {
 	userService := service.NewUserService(userRepo, transactor, authService)
 	vacationService := service.NewVacationService(vacRepo, transactor)
 	settingsService := service.NewSettingsService(settingsRepo, transactor)
-	emailService := service.NewEmailService(cfg)
-	newsletterService := service.NewNewsletterService(cfg, userRepo, vacRepo, settingsRepo, emailService)
+	emailService := service.NewEmailService(cfg, userRepo)
+	newsletterService := service.NewNewsletterService(userRepo, vacRepo, settingsRepo, emailService)
 
-	h := handler.NewAdminHandler(cfg, userService, userRepo, vacationService, settingsService, emailService, newsletterService)
+	h := handler.NewAdminHandler(userService, vacationService, settingsService, emailService, newsletterService)
 
 	r := gin.New()
 	admin := r.Group("/api/admin")
-	admin.Use(func(c *gin.Context) {
-		testutil.SetAuthContext(c, "admin-1", "admin@test.com", "Admin", domain.RoleAdmin)
-		c.Next()
-	})
+	admin.Use(signedIn("admin-1", domain.RoleAdmin))
 	{
 		admin.GET("/users", h.ListUsers)
 		admin.POST("/users", h.CreateUser)
@@ -235,19 +232,53 @@ func TestAdminCreateUser_Success(t *testing.T) {
 func TestAdminCreateUser_InvalidBody(t *testing.T) {
 	deps := setupAdminTest(t)
 
-	// Missing required fields (email, password, name, role)
-	body := `{"email":"notanemail"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/admin/users", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
+	for name, body := range map[string]string{
+		"missing fields":                         `{"email":"notanemail"}`,
+		"a start date in the format of requests": `{"email":"new@test.com","password":"securePass1","name":"New User","role":"employee","startDate":"15/01/2024"}`,
+		"a line break in a password":             `{"email":"new@test.com","password":"securePass1\n","name":"New User","role":"employee"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/admin/users", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
 
-	deps.router.ServeHTTP(w, req)
+			deps.router.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
 
-	var resp dto.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrValidation, resp.Code)
+			var resp dto.ErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, dto.ErrValidation, resp.Code)
+		})
+	}
+}
+
+// These are email addresses, but the login form does not take them
+func TestAdminUsers_RefuseEmailsThatBrowsersRefuse(t *testing.T) {
+	deps := setupAdminTest(t)
+
+	for _, email := range []string{
+		"andré@example.com",
+		"a@münchen.de",
+		`\"anna\"@example.com`,
+		"a@exam~ple.org",
+		"a@foo.-bar.org",
+		"a@" + strings.Repeat("b", 64) + ".org",
+	} {
+		for method, path := range map[string]string{
+			http.MethodPost: "/api/admin/users",
+			http.MethodPut:  "/api/admin/users/user-42",
+		} {
+			body := `{"email":"` + email + `","password":"securePass1","name":"New User","role":"employee"}`
+			req := httptest.NewRequest(method, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			deps.router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code, method+body)
+			assert.Contains(t, w.Body.String(), "Email", method+body)
+		}
+	}
 }
 
 func TestAdminCreateUser_DuplicateEmail(t *testing.T) {
@@ -381,19 +412,45 @@ func TestAdminUpdateUser_NotFound(t *testing.T) {
 func TestAdminUpdateUser_InvalidBody(t *testing.T) {
 	deps := setupAdminTest(t)
 
-	// Send invalid role value which fails binding:"omitempty,oneof=admin employee"
-	body := `{"role":"superuser"}`
-	req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
+	for _, body := range []string{`{"role":"superuser"}`, `{"startDate":"15/01/2024"}`, `{"startDate":"2024-02-30"}`} {
+		t.Run(body, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
 
-	deps.router.ServeHTTP(w, req)
+			deps.router.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
 
-	var resp dto.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrValidation, resp.Code)
+			var resp dto.ErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, dto.ErrValidation, resp.Code)
+		})
+	}
+}
+
+func TestAdminUpdateUser_StartDate(t *testing.T) {
+	for body, want := range map[string]*string{
+		`{"startDate":"2025-03-01"}`: new("2025-03-01"),
+		`{"startDate":""}`:           nil,
+		`{"name":"Renamed"}`:         new("2024-01-15"),
+	} {
+		t.Run(body, func(t *testing.T) {
+			deps := setupAdminTest(t)
+			user := sampleUser("user-42", "emp@test.com", "Employee", domain.RoleEmployee, 20)
+			user.StartDate = new("2024-01-15")
+			deps.userRepo.GetByIDFn = func(context.Context, string) (*domain.User, error) { return user, nil }
+			deps.userRepo.UpdateProfileFn = func(context.Context, *domain.User) error { return nil }
+
+			req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			deps.router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Equal(t, want, user.StartDate)
+		})
+	}
 }
 
 // ===================================================================
@@ -818,21 +875,28 @@ func TestAdminUpdateSettings_Success(t *testing.T) {
 }
 
 func TestAdminUpdateSettings_InvalidBody(t *testing.T) {
-	deps := setupAdminTest(t)
+	for name, body := range map[string]string{
+		"month":                       `{"vacationResetMonth":13}`,
+		"weekday above the range":     `{"weekendPolicy":{"excludedDays":[7]}}`,
+		"weekday below the range":     `{"weekendPolicy":{"excludedDays":[-1]}}`,
+		"the same weekday twice":      `{"weekendPolicy":{"excludedDays":[6,6]}}`,
+		"no weekday left for a leave": `{"weekendPolicy":{"excludedDays":[0,1,2,3,4,5,6]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			deps := setupAdminTest(t)
+			req := httptest.NewRequest(http.MethodPut, "/api/admin/settings", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
 
-	// vacationResetMonth must be 1-12
-	body := `{"vacationResetMonth":13}`
-	req := httptest.NewRequest(http.MethodPut, "/api/admin/settings", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
+			deps.router.ServeHTTP(w, req)
 
-	deps.router.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-
-	var resp dto.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrValidation, resp.Code)
+			var resp dto.ErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, dto.ErrValidation, resp.Code)
+		})
+	}
 }
 
 // ===================================================================
@@ -854,7 +918,7 @@ func TestAdminResetBalances_Success(t *testing.T) {
 		return 10, nil
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", strings.NewReader(`{"expectedDefault":25}`))
 	w := httptest.NewRecorder()
 	deps.router.ServeHTTP(w, req)
 
@@ -866,6 +930,20 @@ func TestAdminResetBalances_Success(t *testing.T) {
 	assert.Equal(t, 10, resp.UsersUpdated)
 	assert.Equal(t, 25, resp.NewBalance)
 	assert.Contains(t, resp.Message, "Reset vacation balance to 25 days for 10 employees")
+}
+
+func TestAdminResetBalances_NeedsTheExpectedDefault(t *testing.T) {
+	deps := setupAdminTest(t)
+	deps.userRepo.UpdateAllBalancesFn = func(context.Context, int) (int64, error) {
+		t.Error("nobody confirmed a number")
+		return 0, nil
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", strings.NewReader(`{}`))
+	w := httptest.NewRecorder()
+	deps.router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
 // ===================================================================
@@ -1119,7 +1197,7 @@ func TestAdminResetBalances_SettingsRepoError(t *testing.T) {
 		return nil, fmt.Errorf("settings database error")
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", strings.NewReader(`{"expectedDefault":25}`))
 	w := httptest.NewRecorder()
 	deps.router.ServeHTTP(w, req)
 

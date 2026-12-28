@@ -38,11 +38,6 @@
 	{#if vacations.length === 0}
 		<EmptyState icon={emptyIcon} message={emptyMessage} iconSize="sm" />
 	{:else}
-		<AvatarRow
-			{vacations}
-			{maxVisible}
-			variant={rowVariant}
-			{showEndDates}
-		/>
+		<AvatarRow {vacations} {maxVisible} variant={rowVariant} {showEndDates} />
 	{/if}
 </div>

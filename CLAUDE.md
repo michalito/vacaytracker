@@ -19,14 +19,14 @@ VacayTracker is an employee vacation tracking application with role-based access
 
 **Dependency pins to keep** (in `package.json`, which can't hold comments):
 - `typescript` is `~6.0.x` because `typescript-eslint` supports TypeScript < 6.1.
-- `overrides.runed` forces runed ^0.38: bits-ui 2.20.x pins `runed ^0.35`, whose optional SvelteKit peer is `^2`. runed 0.38's only breaking change is `runed/kit`, which bits-ui doesn't use. Drop the override once bits-ui depends on runed ≥ 0.38.
+- `overrides.runed` forces runed ^0.38: bits-ui 2.24.x pins `runed ^0.35`, whose optional SvelteKit peer is `^2`. runed 0.38's only breaking change is `runed/kit`, which bits-ui doesn't use. Drop the override once bits-ui depends on runed ≥ 0.38.
 
 **Backend (`vacaytracker-api/`):**
-- Go 1.23+
+- Go 1.27+
 - Gin web framework
 - SQLite with modernc.org/sqlite (CGo-free, `CGO_ENABLED=0`)
 - golang-jwt/jwt v5 for authentication
-- Resend API for email (resend-go v2)
+- Resend API for email, with a small client of our own (`internal/resend`): the official SDK hides the status codes that retries depend on
 
 ## Development Commands
 
@@ -45,12 +45,11 @@ npm test                   # Vitest unit + component tests
 **Backend:**
 ```bash
 cd vacaytracker-api
-make run                   # Run server (or: go run ./cmd/server/main.go)
+make run                   # Run server (or: go run ./cmd/server)
 make build                 # CGO_ENABLED=0 go build
 make test                  # go test -v ./...
 make test-coverage         # Test with coverage report
-make lint                  # golangci-lint run
-make migrate               # Run database migrations
+make lint                  # gofmt, go vet, staticcheck (the same in CI)
 
 # Run tests for a specific package
 go test -v ./internal/service/...
@@ -65,10 +64,17 @@ docker compose up --build          # Start full stack (API: localhost:32804, Fro
 docker compose down                # Stop containers
 docker compose logs -f frontend    # Follow frontend logs
 docker compose logs -f api         # Follow API logs
-docker compose -f docker-compose.prod.yml up --build   # Production images (frontend: adapter-node, `node build`)
+docker compose -f docker-compose.prod.yml up -d --build --wait   # Production setup, needs a filled in .env
 ```
 
-Production serves the frontend with `node build` (adapter-node). There is no `/api` proxy in that server: a reverse proxy routes `/api` to the Go service (see `aidocs/09-deployment-guide.md`). adapter-node no longer reads `ORIGIN`; behind a TLS proxy set `PROTOCOL_HEADER=x-forwarded-proto`.
+### Deployment
+
+`aidocs/09-deployment-guide.md` leads from an empty server to a running installation. CI follows it with every pull request (`.github/workflows/ci.yml` and `.github/check-deployment.sh`), so change them together.
+
+- Production serves the frontend with `node build` (adapter-node). There is no `/api` proxy in that server: nginx on the Docker host (`deploy/nginx.conf`) sends `/api` to the Go service. The browser therefore sees one origin, and the API has no CORS headers.
+- adapter-node no longer reads `ORIGIN`; behind a TLS proxy it needs `PROTOCOL_HEADER=x-forwarded-proto`.
+- Both images run as a user without privileges. Only the development setup runs the API as root, because of volumes from before that.
+- Never copy the database file of a running API (WAL). `deploy/backup.sh` uses `server backup <file>` (`internal/repository/sqlite/backup.go`), and `deploy/restore.sh` puts a copy back. It checks and migrates the copy (`server migrate`) before it stops the API.
 
 ## Architecture
 
@@ -94,7 +100,7 @@ The `(app)/+layout.svelte` enforces authentication (redirects to `/` if not auth
 - Initialise form state when the dialog **opens** (`$effect.pre(() => { if (open) untrack(reset) })`, or in the function that opens it).
 - Put post-close cleanup in `onClosed`, which wraps Bits `onOpenChangeComplete` and fires after **every** close.
 - A dialog is `inert` from the moment it starts closing, so the second click of a double click cannot repeat its action.
-- While the dialog's action runs, pass `isSubmitting` (`Modal`) or `isLoading` (`ConfirmDialog`) and disable the Cancel button, so the dialog cannot be dismissed before the outcome is known.
+- While the dialog's action runs, pass `isSubmitting` (`Modal`) or `isLoading` (`ConfirmDialog`) and disable the Cancel button, so the dialog cannot be dismissed before the outcome is known. `Modal` also locks its fields then (`ui/LockableFields.svelte`, which forms outside of dialogs can use too).
 
 **Other Bits UI conventions:**
 - `ui/Tooltip.svelte` takes a `child` snippet: spread its `props` onto a single element instead of nesting a button inside Bits' trigger button.
@@ -103,9 +109,13 @@ The `(app)/+layout.svelte` enforces authentication (redirects to `/` if not auth
 - Enter/exit transitions use the `presence-pop` (content) and `presence-fade` (overlays) utilities from `app.css`. Bits sets `data-starting-style`/`data-ending-style` and waits for the transition before unmounting.
 
 **Navigation** uses `page` from `$app/state` (`$app/stores` was removed in SvelteKit 3) and wraps internal hrefs and `goto()` targets in `resolve()` from `$app/paths` (enforced by ESLint):
-- Paths have **no leading slash**: `resolve('dashboard')`, `resolve('admin/users')`, `asset('logo.png')`. Only route IDs start with `/` (`resolve('/')`).
+- Paths have **no leading slash**: `resolve('dashboard')`, `resolve('admin/users')`, `asset('logo.webp')`. Only route IDs start with `/` (`resolve('/')`).
 - `resolve()` is typed to real page routes. To ask "is the user inside a section" (e.g. `/admin`, a layout without its own page), match `page.route.id` instead of building a path.
 - `goto()` rejects destinations that aren't app routes; use `window.location.href` for external URLs.
+
+**Security headers**: The content security policy is in `vite.config.ts` (`csp`), the other headers in `src/hooks.server.ts`. Scripts, fonts, images and requests may only use the application's own origin, so add packages (`@fontsource-variable/nunito`) or files in `static/` instead of links to other sites. The emails link to `static/logo.png`; pages use the sharper `logo.webp`. The originals are in `assets/`.
+
+**Secure contexts**: Over plain `http` browsers lack APIs such as `crypto.randomUUID()` and the clipboard. Use `$props.id()` for element IDs.
 
 **API proxy** in `vite.config.ts`: `/api` requests proxy to `VITE_API_URL || 'http://localhost:3000'`.
 
@@ -120,45 +130,52 @@ export const someStore = createSomeStore();
 ```
 
 **API client** (`src/lib/api/client.ts`) provides a generic `request<T>()` function with automatic JWT Bearer token injection. Errors throw `ApiException` with `code`, `message`, `status`, and optional `details`. Each domain has its own API module (auth.ts, vacation.ts, admin.ts, calendar.ts, settings.ts).
+- When the server refuses a token (`AUTH_TOKEN_*`), the client forgets it and the auth store loads the login page. Any other failure leaves the session alone.
 
 **Vacation data in the stores** (5-minute cache TTL):
 - `auth.user.vacationBalance` is the number of days left. Never derive it from the requests or a yearly allowance. `GET /api/vacation/requests` returns it with the requests, and `vacation.fetchRequests()` updates both. If that fails, `vacation.error` is set and the next fetch skips the cache.
 - `vacation.usedDays` (approved, started this year) and `vacation.upcomingDays` (approved, not started) only split up what was already deducted.
 - Change requests, balances and users through the stores, not the API modules: each change reloads what depends on it (requests, balance, users, pending list, team calendar). The answer to a change may be shown at once, but only a fetch that started after it is final: something else can have changed in the meantime. When the server refuses because the data was out of date (`isStateConflict`), the store reloads it and rethrows, so show the server's message.
+- Send only what an admin changed in a form (`changesBetween()`, `#lib/utils/changes.js`): sending the rest would take back what another admin has changed since the form was loaded.
 - Fetches overlap. Use `createSequence()` (`#lib/utils/sequence.js`) to drop the answer to any fetch but the latest.
-- A failed refresh keeps the old data visible. Pages say so with `ui/LoadError.svelte` (`vacation.error`, `admin.errors`, `calendar.currentMonthError`).
+- A failed refresh keeps the old data visible. Pages say so with `ui/LoadError.svelte` (`vacation.error`, `admin.errors`, `calendar.overviewError`).
 - `admin.users` is one page of a filtered list. Figures about the whole team come from the API (`admin.pagination.total`, `admin.totalBalance`).
-- Stores outlive navigation, so signing out does a full page load.
+- Stores outlive navigation, so signing out does a full page load (`restartAtLogin()`).
 - Stores also outlive a test, but not a test file: reset them with `vi.resetModules()` or give the scenario its own file. `npx vitest run --sequence.shuffle.tests` finds tests that depend on their order.
 
 ### Backend
 
-**Dependency injection** wiring in `cmd/server/main.go`:
+**Dependency injection** wiring in `internal/server/server.go` (`server_test.go` tests the complete application on a database of its own):
 ```
 DB → Repositories (user, vacation, settings)
   → Services (auth, vacation, user, settings, email, newsletter)
     → Handlers (health, auth, vacation, admin, settings)
 ```
 
-**Middleware chain**: Logger → Recovery → ErrorMiddleware → SecurityHeaders → SecurityLogging → RateLimiter → CORS → (per-group: AuthMiddleware, AdminMiddleware)
+**Middleware chain** (`internal/server/router.go`): Logger → Recovery → SecurityHeaders → SecurityLogging → (per-group: AuthMiddleware, AdminMiddleware)
 
 **Route groups**:
 - `/health` — Public health check
-- `/api/auth/login` — Public with stricter rate limiting
-- `/api/auth/*`, `/api/vacation/*`, `/api/settings/*` — Authenticated (AuthMiddleware)
+- `/api/auth/login` — Public, 5 failed logins per minute and client address
+- `/api/auth/*`, `/api/vacation/*`, `/api/settings/*` — Authenticated (AuthMiddleware), 100 requests per minute and user
 - `/api/admin/*` — Authenticated + admin role (AuthMiddleware + AdminMiddleware)
 
-**Error handling**: Services return `*dto.AppError` (`internal/dto/errors.go`: code, message, HTTP status) for broken business rules and pass unexpected errors on unchanged. Handlers hand every service error to `respondError` (`internal/handler/respond.go`), which logs unexpected ones and answers 500.
+**Sessions**: The JWT only names the user (`sub`) and the password it was issued for (`pwk`). `AuthMiddleware` loads the user for every request, so handlers get the current role and a deleted user or changed password ends the session at once. Never put permissions into the token.
+
+**Error handling**: Services return `*dto.AppError` (`internal/dto/errors.go`: code, message, HTTP status) for broken business rules and pass unexpected errors on unchanged. Handlers hand every service error to `respondError` (`internal/handler/respond.go`; middleware uses `AbortWithError`), which logs unexpected ones and answers 500.
 
 **Transactions**: Work that reads and then writes runs in `Transactor.WithinTx`, which hands out repositories bound to the transaction. So does reading things that must fit together, such as a user's requests and balance. The database has one connection, so using any other repository inside the function deadlocks. Write transaction bodies as plain functions (`approveRequest(ctx, tx, ...)`), not service methods, so that the service's own repositories are out of reach.
 
-**Vacation balance**: `users.vacation_balance` is the number of days left, not a yearly allowance. Approval deducts the days in the same transaction that changes the status; pending requests reserve nothing. Reviewed requests cannot be cancelled or reviewed again. `Review`, `DeletePending` and `DeductVacationBalance` check their precondition in SQL. Test these rules against `testutil.SetupTestDB`, not mocks. An admin's correction sets an absolute balance, so it carries the balance the admin saw (`expectedBalance`) and is refused with `BALANCE_CHANGED` if that is no longer the current one.
+**Vacation balance**: `users.vacation_balance` is the number of days left, not a yearly allowance. Approval deducts the days in the same transaction that changes the status; pending requests reserve nothing. Reviewed requests cannot be cancelled or reviewed again. `Review`, `DeletePending` and `DeductVacationBalance` check their precondition in SQL. Test these rules against `testutil.SetupTestDB`, not mocks. An admin's correction sets an absolute balance, so it carries the balance the admin saw (`expectedBalance`) and is refused with `BALANCE_CHANGED` if that is no longer the current one. In the same way, a reset of all balances carries the default the admin has confirmed (`expectedDefault`, `DEFAULT_CHANGED`).
 
-**Email sends** are non-blocking — handlers dispatch emails via goroutines.
+**Email**: Handlers tell the `EmailService` what happened (`RequestCreated`, `RequestReviewed`, `UserCreated`); it decides who gets which email and puts it in the outbox (`internal/service/outbox.go`), so sending never blocks or fails a request.
+- The outbox is one goroutine with a queue in memory: one email at a time, retries only for temporary errors, and one idempotency key per email so that a retry cannot deliver it twice. `Server.Run` empties it on shutdown, after the requests and the newsletter have ended. Whatever could not be sent is logged as `[EMAIL ERROR]` with its recipient.
+- Templates are the files in `internal/service/emails/`: per email an `.html` and a `.txt` that fill in the blocks of `layout.html` and `layout.txt`. A template that only contains white space does not replace a block's default. Emails, previews and test emails share `emailTemplate.render`.
+- Tests replace Resend: `newTestEmailService` in `internal/service`, `withResend` (via `RESEND_BASE_URL`) in `internal/server`.
 
-**Newsletter scheduler**: Background goroutine (not cron), started/stopped with the server lifecycle.
+**Newsletter**: `NewsletterService.RunSchedule` checks every hour whether the newsletter is due; it runs as long as the server does. "Today" follows `TZ`. The sending date is saved before the emails are queued, so a failure can lose a newsletter but not send it every hour. A lock keeps the schedule and an admin from sending it at the same time.
 
-**Migrations**: Single SQL file at `migrations/001_init.sql`, auto-run at server startup.
+**Migrations**: SQL files in `migrations/`, embedded in the program and run at server startup.
 
 ## Svelte 5 Patterns
 
@@ -214,27 +231,27 @@ Custom animations are defined in `app.css` (fadeIn, slideUp, scaleIn, wave, floa
 
 ## Date Handling
 
-- **API input format**: DD/MM/YYYY (EU) — the backend `parseDDMMYYYY` parses this
-- **HTML date inputs**: YYYY-MM-DD (ISO) — converted via `toEUFormat()` before API calls
+- **API input format**: DD/MM/YYYY (EU) for vacation requests — the backend `parseDDMMYYYY` parses this. The start date of a user is YYYY-MM-DD.
 - **Storage/display format**: YYYY-MM-DD (ISO) in database and frontend state
 - Business days calculation respects the weekend policy (`excludeWeekends` + `excludedDays`). The frontend preview (`calculateBusinessDays`) mirrors the API and gets the policy from `GET /api/settings/public`, which employees can read (`/api/admin/settings` is admin-only).
 - Parse `YYYY-MM-DD` strings with `parseISODate()` (local), compare them as strings, or count days with `daysBetween()`. `new Date('YYYY-MM-DD')` is UTC midnight and shifts the day in non-UTC timezones.
 - Vacation views take the current day from `clock.today` (`#lib/stores/clock.svelte.js`, `YYYY-MM-DD`), not from `new Date()`: it is reactive, so a page left open overnight moves on.
-- Bits UI date pickers use `@internationalized/date` `DateValue` — converted via `dateValueToApiFormat()`
+- Bits UI date pickers use `@internationalized/date` `DateValue` — converted to the API's format via `dateValueToApiFormat()`
 
 ## Environment Variables
 
 Required:
-- `JWT_SECRET` — Token signing key (32+ chars, enforced)
+- `JWT_SECRET` — Token signing key (32+ bytes, enforced)
 - `ADMIN_PASSWORD` — Initial admin password
 
 Email (optional):
-- `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`, `EMAIL_FROM_NAME`
+- `RESEND_API_KEY`, `EMAIL_FROM_ADDRESS`, `EMAIL_FROM_NAME`; without the first two nobody gets emails
+- `RESEND_BASE_URL` (default: `https://api.resend.com`), for a stand-in during tests
 
 Server:
 - `PORT` (default: 3000), `ENV`, `APP_URL`
-- `TRUSTED_PROXIES` (default: none; `docker-compose.prod.yml`: the gateway of its network, for a proxy on the Docker host) — comma-separated addresses or CIDR ranges of the reverse proxies whose `X-Forwarded-For` is believed. The rate limits and logs identify clients by it (`c.ClientIP()`)
-- `TZ` (default: UTC in Docker) — decides which day is "today" when a request is checked for past dates
+- `TRUSTED_PROXIES` (default: none; `docker-compose.prod.yml`: the gateway of its network, for a proxy on the Docker host) — comma-separated addresses or CIDR ranges of the reverse proxies whose `X-Forwarded-For` is believed. The login limit and the logs identify clients by it (`c.ClientIP()`)
+- `TZ` (default: UTC in Docker) — decides which day is "today" when a request is checked for past dates and when the newsletter is due
 
 Database:
 - `DB_PATH` (default: ./data/vacaytracker.db)
@@ -244,23 +261,22 @@ Database:
 - Backend runs on `http://localhost:3000` (dev) with `/api/` prefix
 - Frontend proxies API requests in dev mode via Vite
 - Auth: JWT Bearer token in `Authorization` header, stored in localStorage
-- Auth middleware stores claims in Gin context (`ContextKeyUserID`, `ContextKeyEmail`, `ContextKeyRole`)
+- Auth middleware stores the user's ID and role in the Gin context (`middleware.GetUserID`, `middleware.GetUserRole`)
 - See `aidocs/02-api-specification.md` for full endpoint documentation
 
 ## aidocs/ Reference
 
-The `aidocs/` directory contains detailed implementation documentation:
-- `00-architecture-overview.md` — System architecture diagrams
-- `01-database-schema.md` — SQLite tables and migrations
+The `aidocs/` directory describes the application as it is. Update it together with the code:
+- `00-architecture-overview.md` — The parts, how they work together, design decisions
+- `01-database-schema.md` — Meaning of the tables, migrations
 - `02-api-specification.md` — Complete REST API documentation
-- `03-implementation-roadmap.md` — Feature phases and dependencies
-- `04-backend-tasks.md` — Backend implementation checklist
-- `05-frontend-tasks.md` — Frontend implementation roadmap
-- `06-component-inventory.md` — Component specs (entities, repos, services, handlers)
-- `07-testing-strategy.md` — Testing pyramid and stack (testify, httptest, Vitest)
-- `08-security-checklist.md` — Security guidelines
-- `09-deployment-guide.md` — Production deployment
-- `10-development-workflow.md` — Git workflow and branch strategy
+- `06-component-inventory.md` — What exists where: services, handlers, components, stores
+- `07-testing-strategy.md` — Which kind of test for what, helpers
+- `08-security-checklist.md` — What protects what, known limitations
+- `09-deployment-guide.md` — Installation, settings, update, backup
+- `10-development-workflow.md` — Branches, commits, CI
+
+`03-implementation-roadmap.md`, `04-backend-tasks.md`, `05-frontend-tasks.md`, `docs/features.md` and `docs/go.md` are the plans from before the application was built. They are outdated: do not follow or update them.
 
 ## Important Guidelines
 

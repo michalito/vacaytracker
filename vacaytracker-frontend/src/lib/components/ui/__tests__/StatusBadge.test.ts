@@ -18,11 +18,6 @@ describe('StatusBadge', () => {
 		expect(screen.getByText('Declined')).toBeInTheDocument();
 	});
 
-	it('showLabel=false hides label text', () => {
-		render(StatusBadge, { status: 'pending', showLabel: false });
-		expect(screen.queryByText('Awaiting')).not.toBeInTheDocument();
-	});
-
 	it('completed status shows Enjoyed', () => {
 		render(StatusBadge, { status: 'completed' });
 		expect(screen.getByText('Enjoyed')).toBeInTheDocument();

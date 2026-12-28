@@ -19,11 +19,13 @@ export const authApi = {
 		return request<User>('/auth/me');
 	},
 
-	changePassword: (currentPassword: string, newPassword: string): Promise<void> => {
-		return request('/auth/password', {
+	/** Ends all of the user's sessions. This one continues with the token in the answer. */
+	changePassword: async (currentPassword: string, newPassword: string): Promise<void> => {
+		const { token } = await request<{ token: string }>('/auth/password', {
 			method: 'PUT',
 			body: JSON.stringify({ currentPassword, newPassword })
 		});
+		setAuthToken(token);
 	},
 
 	updateEmailPreferences: (

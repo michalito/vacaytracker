@@ -2,8 +2,13 @@ package service_test
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +18,7 @@ import (
 
 	"vacaytracker-api/internal/domain"
 	"vacaytracker-api/internal/dto"
+	"vacaytracker-api/internal/repository/sqlite"
 	"vacaytracker-api/internal/service"
 	"vacaytracker-api/internal/testutil"
 )
@@ -163,156 +169,139 @@ func TestVerifyPassword(t *testing.T) {
 }
 
 // --------------------------------------------------------------------------
-// GenerateToken
+// Tokens
 // --------------------------------------------------------------------------
 
-func TestGenerateToken(t *testing.T) {
+func TestParseToken(t *testing.T) {
 	svc := newTestAuthService(&testutil.MockUserRepository{})
+	user := testUser()
 
-	t.Run("generates valid JWT string", func(t *testing.T) {
-		user := testUser()
-		tokenStr, err := svc.GenerateToken(user)
+	claims := func(change func(*service.TokenClaims)) service.TokenClaims {
+		c := service.TokenClaims{RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+			Issuer:    "vacaytracker",
+			Subject:   user.ID,
+		}}
+		change(&c)
+		return c
+	}
+	sign := func(t *testing.T, method jwt.SigningMethod, key any, c service.TokenClaims) string {
+		t.Helper()
+		token, err := jwt.NewWithClaims(method, c).SignedString(key)
 		require.NoError(t, err)
-		assert.NotEmpty(t, tokenStr)
+		return token
+	}
+	unchanged := func(*service.TokenClaims) {}
 
-		// JWT has 3 dot-separated parts
-		parts := strings.Split(tokenStr, ".")
-		assert.Len(t, parts, 3, "JWT should have 3 segments")
+	t.Run("a generated token names its user and expires", func(t *testing.T) {
+		token, err := svc.GenerateToken(user)
+		require.NoError(t, err)
+
+		parsed, err := svc.ParseToken(token)
+		require.NoError(t, err)
+		assert.Equal(t, user.ID, parsed.Subject)
+		assert.WithinDuration(t, time.Now().Add(24*time.Hour), parsed.ExpiresAt.Time, time.Minute)
 	})
 
-	t.Run("token contains correct claims", func(t *testing.T) {
-		user := testUser()
-		tokenStr, err := svc.GenerateToken(user)
+	t.Run("a generated token holds no personal data", func(t *testing.T) {
+		token, err := svc.GenerateToken(user)
 		require.NoError(t, err)
 
-		// Validate the token we just created
-		claims, err := svc.ValidateToken(tokenStr)
+		payload, err := base64.RawURLEncoding.DecodeString(strings.Split(token, ".")[1])
 		require.NoError(t, err)
-		assert.Equal(t, user.ID, claims.UserID)
-		assert.Equal(t, user.Email, claims.Email)
-		assert.Equal(t, user.Name, claims.Name)
-		assert.Equal(t, user.Role, claims.Role)
-		assert.Equal(t, "vacaytracker", claims.Issuer)
-		// Note: RegisteredClaims.Subject is shadowed by the custom UserID field
-		// (both have json tag "sub"), so Subject may be empty. The UserID field
-		// is the authoritative source for the subject claim.
+		var fields map[string]any
+		require.NoError(t, json.Unmarshal(payload, &fields))
+		assert.ElementsMatch(t, []string{"iss", "sub", "exp", "iat", "nbf", "pwk"}, slices.Collect(maps.Keys(fields)))
 	})
 
-	t.Run("token for admin user", func(t *testing.T) {
-		user := &domain.User{
-			ID:    "usr_admin001",
-			Email: "admin@example.com",
-			Name:  "Captain Admin",
-			Role:  domain.RoleAdmin,
-		}
-		tokenStr, err := svc.GenerateToken(user)
-		require.NoError(t, err)
-
-		claims, err := svc.ValidateToken(tokenStr)
-		require.NoError(t, err)
-		assert.Equal(t, domain.RoleAdmin, claims.Role)
-	})
+	tests := []struct {
+		name  string
+		token string
+		want  string
+	}{
+		{"expired", sign(t, jwt.SigningMethodHS256, []byte(testJWTSecret), claims(func(c *service.TokenClaims) {
+			c.ExpiresAt = jwt.NewNumericDate(time.Now().Add(-time.Hour))
+		})), dto.ErrAuthTokenExpired},
+		{"without an expiry", sign(t, jwt.SigningMethodHS256, []byte(testJWTSecret), claims(func(c *service.TokenClaims) {
+			c.ExpiresAt = nil
+		})), dto.ErrAuthTokenInvalid},
+		{"from another issuer", sign(t, jwt.SigningMethodHS256, []byte(testJWTSecret), claims(func(c *service.TokenClaims) {
+			c.Issuer = "someone-else"
+		})), dto.ErrAuthTokenInvalid},
+		{"another key", sign(t, jwt.SigningMethodHS256, []byte("completely-different-secret-key!!"), claims(unchanged)), dto.ErrAuthTokenInvalid},
+		{"another algorithm", sign(t, jwt.SigningMethodHS384, []byte(testJWTSecret), claims(unchanged)), dto.ErrAuthTokenInvalid},
+		{"unsigned", sign(t, jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, claims(unchanged)), dto.ErrAuthTokenInvalid},
+		{"empty", "", dto.ErrAuthTokenInvalid},
+		{"malformed", "aaaaaaa.bbbbbbb.ccccccc", dto.ErrAuthTokenInvalid},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := svc.ParseToken(tt.token)
+			assert.Nil(t, parsed)
+			assertAppError(t, err, tt.want)
+		})
+	}
 }
 
-// --------------------------------------------------------------------------
-// ValidateToken
-// --------------------------------------------------------------------------
+func TestAuthenticate(t *testing.T) {
+	ctx := context.Background()
 
-func TestValidateToken(t *testing.T) {
-	svc := newTestAuthService(&testutil.MockUserRepository{})
+	// session signs a user in and returns what the token says
+	session := func(t *testing.T) (*sqlite.UserRepository, *service.AuthService, *domain.User, *service.TokenClaims) {
+		t.Helper()
+		users := sqlite.NewUserRepository(testutil.SetupTestDB(t))
+		svc := service.NewAuthService(users, testJWTSecret)
+		user := testutil.CreateTestUser(t, users, "usr_1", "anna@example.com", "Anna", domain.RoleAdmin, 20)
 
-	t.Run("valid token returns correct claims", func(t *testing.T) {
-		user := testUser()
-		tokenStr, err := svc.GenerateToken(user)
+		token, err := svc.GenerateToken(user)
 		require.NoError(t, err)
-
-		claims, err := svc.ValidateToken(tokenStr)
+		claims, err := svc.ParseToken(token)
 		require.NoError(t, err)
-		require.NotNil(t, claims)
-		assert.Equal(t, user.ID, claims.UserID)
-		assert.Equal(t, user.Email, claims.Email)
-		assert.Equal(t, user.Name, claims.Name)
-		assert.Equal(t, user.Role, claims.Role)
+		return users, svc, user, claims
+	}
+
+	t.Run("returns the user as they are now", func(t *testing.T) {
+		users, svc, user, claims := session(t)
+		user.Role = domain.RoleEmployee
+		require.NoError(t, users.UpdateProfile(ctx, user))
+
+		got, err := svc.Authenticate(ctx, claims)
+		require.NoError(t, err)
+		assert.Equal(t, user.ID, got.ID)
+		assert.Equal(t, domain.RoleEmployee, got.Role)
 	})
 
-	t.Run("expired token returns token expired error", func(t *testing.T) {
-		user := testUser()
+	t.Run("a deleted user", func(t *testing.T) {
+		users, svc, user, claims := session(t)
+		require.NoError(t, users.Delete(ctx, user.ID))
 
-		// Manually craft an expired token using the same secret
-		now := time.Now()
-		claims := service.JWTClaims{
-			UserID: user.ID,
-			Email:  user.Email,
-			Name:   user.Name,
-			Role:   user.Role,
-			RegisteredClaims: jwt.RegisteredClaims{
-				ExpiresAt: jwt.NewNumericDate(now.Add(-1 * time.Hour)), // expired 1 hour ago
-				IssuedAt:  jwt.NewNumericDate(now.Add(-2 * time.Hour)),
-				NotBefore: jwt.NewNumericDate(now.Add(-2 * time.Hour)),
-				Issuer:    "vacaytracker",
-				Subject:   user.ID,
+		_, err := svc.Authenticate(ctx, claims)
+		assertAppError(t, err, dto.ErrAuthTokenInvalid)
+	})
+
+	t.Run("a password change ends other sessions but not the one that made it", func(t *testing.T) {
+		_, svc, user, claims := session(t)
+
+		token, err := svc.ChangePassword(ctx, user.ID, "password123", "newPassword456")
+		require.NoError(t, err)
+
+		_, err = svc.Authenticate(ctx, claims)
+		assertAppError(t, err, dto.ErrAuthTokenInvalid)
+
+		renewed, err := svc.ParseToken(token)
+		require.NoError(t, err)
+		_, err = svc.Authenticate(ctx, renewed)
+		assert.NoError(t, err)
+	})
+
+	t.Run("a database error does not look like a bad token", func(t *testing.T) {
+		svc := newTestAuthService(&testutil.MockUserRepository{
+			GetByIDFn: func(context.Context, string) (*domain.User, error) {
+				return nil, errors.New("database error")
 			},
-		}
-		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-		expiredToken, err := token.SignedString([]byte(testJWTSecret))
-		require.NoError(t, err)
-
-		result, err := svc.ValidateToken(expiredToken)
-		assert.Nil(t, result)
-		assertAppError(t, err, dto.ErrAuthTokenExpired)
-	})
-
-	t.Run("malformed token returns token invalid error", func(t *testing.T) {
-		result, err := svc.ValidateToken("not.a.valid.jwt")
-		assert.Nil(t, result)
-		assertAppError(t, err, dto.ErrAuthTokenInvalid)
-	})
-
-	t.Run("empty token returns token invalid error", func(t *testing.T) {
-		result, err := svc.ValidateToken("")
-		assert.Nil(t, result)
-		assertAppError(t, err, dto.ErrAuthTokenInvalid)
-	})
-
-	t.Run("random garbage returns token invalid error", func(t *testing.T) {
-		result, err := svc.ValidateToken("aaaaaaa.bbbbbbb.ccccccc")
-		assert.Nil(t, result)
-		assertAppError(t, err, dto.ErrAuthTokenInvalid)
-	})
-
-	t.Run("wrong signing key returns token invalid error", func(t *testing.T) {
-		// Generate a token with a different secret
-		otherSvc := service.NewAuthService(&testutil.MockUserRepository{}, "completely-different-secret-key!!")
-		user := testUser()
-		tokenStr, err := otherSvc.GenerateToken(user)
-		require.NoError(t, err)
-
-		// Try to validate with the original service (different secret)
-		result, err := svc.ValidateToken(tokenStr)
-		assert.Nil(t, result)
-		assertAppError(t, err, dto.ErrAuthTokenInvalid)
-	})
-
-	t.Run("token signed with different algorithm returns invalid", func(t *testing.T) {
-		// Create a token with "none" algorithm (unsigned) -- the parser should reject it
-		claims := service.JWTClaims{
-			UserID: "usr_test001",
-			Email:  "test@example.com",
-			Name:   "Test",
-			Role:   domain.RoleEmployee,
-			RegisteredClaims: jwt.RegisteredClaims{
-				ExpiresAt: jwt.NewNumericDate(time.Now().Add(1 * time.Hour)),
-				IssuedAt:  jwt.NewNumericDate(time.Now()),
-				Issuer:    "vacaytracker",
-			},
-		}
-		token := jwt.NewWithClaims(jwt.SigningMethodNone, claims)
-		unsignedToken, err := token.SignedString(jwt.UnsafeAllowNoneSignatureType)
-		require.NoError(t, err)
-
-		result, err := svc.ValidateToken(unsignedToken)
-		assert.Nil(t, result)
-		assertAppError(t, err, dto.ErrAuthTokenInvalid)
+		})
+		_, err := svc.Authenticate(ctx, &service.TokenClaims{})
+		assertUnexpectedError(t, err, "database error")
 	})
 }
 
@@ -350,9 +339,9 @@ func TestLogin(t *testing.T) {
 		assert.Equal(t, user.Email, returnedUser.Email)
 
 		// Verify the returned token is valid
-		claims, err := svc.ValidateToken(token)
+		claims, err := svc.ParseToken(token)
 		require.NoError(t, err)
-		assert.Equal(t, user.ID, claims.UserID)
+		assert.Equal(t, user.ID, claims.Subject)
 	})
 
 	t.Run("wrong email - user not found", func(t *testing.T) {
@@ -483,14 +472,15 @@ func TestChangePassword(t *testing.T) {
 				}
 				return nil, nil
 			},
-			UpdatePasswordFn: func(_ context.Context, id, passwordHash string) error {
-				updatedHash = passwordHash
+			UpdatePasswordFn: func(_ context.Context, id, currentHash, newHash string) error {
+				assert.Equal(t, hash, currentHash)
+				updatedHash = newHash
 				return nil
 			},
 		}
 		svc = newTestAuthService(repo)
 
-		err = svc.ChangePassword(ctx, user.ID, currentPassword, "newPassword456")
+		_, err = svc.ChangePassword(ctx, user.ID, currentPassword, "newPassword456")
 		require.NoError(t, err)
 		assert.NotEmpty(t, updatedHash)
 		assert.NotEqual(t, hash, updatedHash, "new hash should differ from old hash")
@@ -514,8 +504,8 @@ func TestChangePassword(t *testing.T) {
 		}
 		svc = newTestAuthService(repo)
 
-		err = svc.ChangePassword(ctx, user.ID, "wrongOldPassword", "newPassword456")
-		assertAppError(t, err, dto.ErrInvalidCredentials)
+		_, err = svc.ChangePassword(ctx, user.ID, "wrongOldPassword", "newPassword456")
+		assertAppError(t, err, dto.ErrWrongPassword)
 	})
 
 	t.Run("user not found", func(t *testing.T) {
@@ -526,7 +516,7 @@ func TestChangePassword(t *testing.T) {
 		}
 		svc := newTestAuthService(repo)
 
-		err := svc.ChangePassword(ctx, "usr_nonexistent", "anyPassword", "newPassword456")
+		_, err := svc.ChangePassword(ctx, "usr_nonexistent", "anyPassword", "newPassword456")
 		assertAppError(t, err, dto.ErrUserNotFound)
 	})
 
@@ -546,7 +536,7 @@ func TestChangePassword(t *testing.T) {
 		}
 		svc = newTestAuthService(repo)
 
-		err = svc.ChangePassword(ctx, user.ID, currentPassword, "short")
+		_, err = svc.ChangePassword(ctx, user.ID, currentPassword, "short")
 		assertAppError(t, err, dto.ErrValidation)
 	})
 
@@ -566,7 +556,7 @@ func TestChangePassword(t *testing.T) {
 		}
 		svc = newTestAuthService(repo)
 
-		err = svc.ChangePassword(ctx, user.ID, currentPassword, strings.Repeat("a", 73))
+		_, err = svc.ChangePassword(ctx, user.ID, currentPassword, strings.Repeat("a", 73))
 		assertAppError(t, err, dto.ErrValidation)
 	})
 
@@ -583,15 +573,46 @@ func TestChangePassword(t *testing.T) {
 			GetByIDFn: func(_ context.Context, id string) (*domain.User, error) {
 				return user, nil
 			},
-			UpdatePasswordFn: func(_ context.Context, id, passwordHash string) error {
+			UpdatePasswordFn: func(_ context.Context, id, currentHash, newHash string) error {
 				return errors.New("write failed")
 			},
 		}
 		svc = newTestAuthService(repo)
 
-		err = svc.ChangePassword(ctx, user.ID, currentPassword, "newValidPassword")
+		_, err = svc.ChangePassword(ctx, user.ID, currentPassword, "newValidPassword")
 		assertUnexpectedError(t, err, "write failed")
 	})
+}
+
+// Both know the current password when they begin, but only one can be the next
+func TestChangePassword_TwiceAtOnce(t *testing.T) {
+	ctx := context.Background()
+	users := sqlite.NewUserRepository(testutil.SetupTestDB(t))
+	auth := service.NewAuthService(users, testJWTSecret)
+	require.NoError(t, auth.CreateInitialAdmin(ctx, "admin@test.com", "the old password", "Admin"))
+	admin, err := users.GetByEmail(ctx, "admin@test.com")
+	require.NoError(t, err)
+
+	passwords := []string{"one new password", "another new password"}
+	tokens, errs := make([]string, 2), make([]error, 2)
+	var changes sync.WaitGroup
+	for i, password := range passwords {
+		changes.Go(func() { tokens[i], errs[i] = auth.ChangePassword(ctx, admin.ID, "the old password", password) })
+	}
+	changes.Wait()
+
+	winner, loser := 0, 1
+	if errs[winner] != nil {
+		winner, loser = loser, winner
+	}
+	require.NoError(t, errs[winner])
+	assertAppError(t, errs[loser], dto.ErrWrongPassword)
+	_, _, err = auth.Login(ctx, "admin@test.com", passwords[winner])
+	require.NoError(t, err)
+	claims, err := auth.ParseToken(tokens[winner])
+	require.NoError(t, err)
+	_, err = auth.Authenticate(ctx, claims)
+	assert.NoError(t, err)
 }
 
 // --------------------------------------------------------------------------
@@ -777,140 +798,86 @@ func TestUpdateEmailPreferences(t *testing.T) {
 func TestCreateInitialAdmin(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("creates admin when none exists", func(t *testing.T) {
-		var createdUser *domain.User
-		repo := &testutil.MockUserRepository{
-			EmailExistsFn: func(_ context.Context, email string) (bool, error) {
-				return false, nil
-			},
-			CreateFn: func(_ context.Context, user *domain.User) error {
-				createdUser = user
-				return nil
-			},
-		}
-		svc := newTestAuthService(repo)
-
-		err := svc.CreateInitialAdmin(ctx, "admin@example.com", "adminPassword123", "Captain Admin", 30)
-		require.NoError(t, err)
-
-		require.NotNil(t, createdUser)
-		assert.Equal(t, "usr_admin001", createdUser.ID)
-		assert.Equal(t, "admin@example.com", createdUser.Email)
-		assert.Equal(t, "Captain Admin", createdUser.Name)
-		assert.Equal(t, domain.RoleAdmin, createdUser.Role)
-		assert.Equal(t, 30, createdUser.VacationBalance)
-		assert.NotEmpty(t, createdUser.PasswordHash)
-
-		// Verify the stored hash matches the password
-		assert.True(t, svc.VerifyPassword("adminPassword123", createdUser.PasswordHash))
-
-		// Verify default email preferences
-		defaults := domain.DefaultEmailPreferences()
-		assert.Equal(t, defaults, createdUser.EmailPreferences)
-	})
-
-	t.Run("does nothing when admin already exists", func(t *testing.T) {
-		createCalled := false
-		repo := &testutil.MockUserRepository{
-			EmailExistsFn: func(_ context.Context, email string) (bool, error) {
-				return true, nil // admin already exists
-			},
-			CreateFn: func(_ context.Context, user *domain.User) error {
-				createCalled = true
-				return nil
-			},
-		}
-		svc := newTestAuthService(repo)
-
-		err := svc.CreateInitialAdmin(ctx, "admin@example.com", "adminPassword123", "Captain Admin", 30)
-		require.NoError(t, err)
-		assert.False(t, createCalled, "Create should not be called when admin already exists")
-	})
-
-	t.Run("handles EmailExists repo error", func(t *testing.T) {
-		repo := &testutil.MockUserRepository{
-			EmailExistsFn: func(_ context.Context, email string) (bool, error) {
-				return false, errors.New("database error")
-			},
-		}
-		svc := newTestAuthService(repo)
-
-		err := svc.CreateInitialAdmin(ctx, "admin@example.com", "adminPassword123", "Captain Admin", 30)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "failed to check admin existence")
-	})
-
-	t.Run("handles Create repo error", func(t *testing.T) {
-		repo := &testutil.MockUserRepository{
-			EmailExistsFn: func(_ context.Context, email string) (bool, error) {
-				return false, nil
-			},
-			CreateFn: func(_ context.Context, user *domain.User) error {
-				return errors.New("unique constraint violated")
-			},
-		}
-		svc := newTestAuthService(repo)
-
-		err := svc.CreateInitialAdmin(ctx, "admin@example.com", "adminPassword123", "Captain Admin", 30)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "failed to create admin user")
-	})
-
-	t.Run("handles invalid password for admin", func(t *testing.T) {
-		repo := &testutil.MockUserRepository{
-			EmailExistsFn: func(_ context.Context, email string) (bool, error) {
-				return false, nil
-			},
-		}
-		svc := newTestAuthService(repo)
-
-		err := svc.CreateInitialAdmin(ctx, "admin@example.com", "short", "Captain Admin", 30)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "failed to hash admin password")
-	})
-}
-
-// --------------------------------------------------------------------------
-// Integration-style: Login then ValidateToken round-trip
-// --------------------------------------------------------------------------
-
-func TestLoginAndValidateTokenRoundTrip(t *testing.T) {
-	ctx := context.Background()
-
-	svc := newTestAuthService(&testutil.MockUserRepository{})
-	password := "securePassword123"
-	hash, err := svc.HashPassword(password)
-	require.NoError(t, err)
-
-	user := testUser()
-	user.PasswordHash = hash
-
-	repo := &testutil.MockUserRepository{
-		GetByEmailFn: func(_ context.Context, email string) (*domain.User, error) {
-			if email == user.Email {
-				return user, nil
-			}
-			return nil, nil
-		},
+	setup := func(t *testing.T) (*sqlite.UserRepository, *service.AuthService) {
+		t.Helper()
+		users := sqlite.NewUserRepository(testutil.SetupTestDB(t))
+		return users, service.NewAuthService(users, testJWTSecret)
 	}
-	svc = newTestAuthService(repo)
+	start := func(svc *service.AuthService) error {
+		return svc.CreateInitialAdmin(ctx, "admin@example.com", "adminPassword123", "Captain Admin")
+	}
 
-	// Login to get a token
-	token, returnedUser, err := svc.Login(ctx, user.Email, password)
-	require.NoError(t, err)
-	require.NotNil(t, returnedUser)
+	t.Run("the first start creates an admin who can sign in", func(t *testing.T) {
+		_, svc := setup(t)
+		require.NoError(t, start(svc))
 
-	// Validate the token
-	claims, err := svc.ValidateToken(token)
-	require.NoError(t, err)
-	require.NotNil(t, claims)
+		_, admin, err := svc.Login(ctx, "admin@example.com", "adminPassword123")
+		require.NoError(t, err)
+		assert.Equal(t, "Captain Admin", admin.Name)
+		assert.Equal(t, domain.RoleAdmin, admin.Role)
+		assert.Equal(t, 25, admin.VacationBalance)
+		assert.Equal(t, domain.DefaultEmailPreferences(), admin.EmailPreferences)
+	})
 
-	// Claims match the user
-	assert.Equal(t, returnedUser.ID, claims.UserID)
-	assert.Equal(t, returnedUser.Email, claims.Email)
-	assert.Equal(t, returnedUser.Name, claims.Name)
-	assert.Equal(t, returnedUser.Role, claims.Role)
+	t.Run("a restart after the admin changed their email address changes nothing", func(t *testing.T) {
+		users, svc := setup(t)
+		require.NoError(t, start(svc))
+		admin, err := users.GetByEmail(ctx, "admin@example.com")
+		require.NoError(t, err)
+		admin.Email = "anna@example.com"
+		require.NoError(t, users.UpdateProfile(ctx, admin))
 
-	// Token expiry is in the future
-	assert.True(t, claims.ExpiresAt.After(time.Now()), "token should expire in the future")
+		require.NoError(t, start(svc))
+
+		page, err := users.GetAll(ctx, nil, "", 10, 0)
+		require.NoError(t, err)
+		require.Len(t, page.Users, 1)
+		assert.Equal(t, "anna@example.com", page.Users[0].Email)
+	})
+
+	t.Run("a deleted initial admin stays deleted", func(t *testing.T) {
+		users, svc := setup(t)
+		require.NoError(t, start(svc))
+		admin, err := users.GetByEmail(ctx, "admin@example.com")
+		require.NoError(t, err)
+		testutil.CreateTestUser(t, users, "usr_2", "anna@example.com", "Anna", domain.RoleAdmin, 20)
+		require.NoError(t, users.Delete(ctx, admin.ID))
+
+		require.NoError(t, start(svc))
+
+		exists, err := users.EmailExists(ctx, "admin@example.com")
+		require.NoError(t, err)
+		assert.False(t, exists)
+	})
+
+	t.Run("refuses an admin who could not sign in, until the settings are corrected", func(t *testing.T) {
+		_, svc := setup(t)
+		for _, tt := range []struct{ email, password string }{
+			{"admin@example", "adminPassword123"},
+			{"admin", "adminPassword123"},
+			{"andré@example.com", "adminPassword123"},
+			{`"admin"@example.com`, "adminPassword123"},
+			{"admin@exam~ple.com", "adminPassword123"},
+			{"admin@example.com", "short"},
+			{"admin@example.com", "adminPassword123\n"},
+			{"admin@example.com", "admin\rPassword123"},
+			{"admin@example.com", strings.Repeat("a", 73)},
+			{"admin@example.com", strings.Repeat("ä", 40)}, // 80 bytes
+		} {
+			assert.Error(t, svc.CreateInitialAdmin(ctx, tt.email, tt.password, "Captain Admin"), tt)
+		}
+
+		require.NoError(t, start(svc))
+		_, _, err := svc.Login(ctx, "admin@example.com", "adminPassword123")
+		assert.NoError(t, err)
+	})
+
+	t.Run("passes database errors on", func(t *testing.T) {
+		svc := newTestAuthService(&testutil.MockUserRepository{
+			CountByRoleFn: func(context.Context, domain.Role) (int, error) {
+				return 0, errors.New("database error")
+			},
+		})
+		assert.ErrorContains(t, start(svc), "database error")
+	})
 }

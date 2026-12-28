@@ -2,8 +2,6 @@ package sqlite_test
 
 import (
 	"context"
-	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 
@@ -14,17 +12,6 @@ import (
 	"vacaytracker-api/internal/repository/sqlite"
 	"vacaytracker-api/internal/testutil"
 )
-
-// findMigrationsDir locates the migrations directory by walking up from this
-// test file's location to the project root.
-func findMigrationsDir(t *testing.T) string {
-	t.Helper()
-	_, filename, _, ok := runtime.Caller(0)
-	require.True(t, ok, "failed to get caller info")
-	// Walk up from internal/repository/sqlite/ to project root
-	projectRoot := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filename))))
-	return filepath.Join(projectRoot, "migrations")
-}
 
 // =============================================================================
 // Settings Repository Tests
@@ -385,8 +372,7 @@ func TestMigration_IdempotentRerun(t *testing.T) {
 	db := testutil.SetupTestDB(t)
 
 	// Run migrations a second time; already-applied migrations should be skipped.
-	migrationsDir := findMigrationsDir(t)
-	err := db.RunMigrations(migrationsDir)
+	err := db.RunMigrations()
 	require.NoError(t, err, "running migrations a second time should not error")
 
 	// Verify the database is still functional

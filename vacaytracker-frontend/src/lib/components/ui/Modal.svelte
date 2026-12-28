@@ -3,6 +3,7 @@
 	import { clsx } from 'clsx';
 	import { X } from 'lucide-svelte';
 	import type { Snippet } from 'svelte';
+	import LockableFields from './LockableFields.svelte';
 
 	interface Props {
 		/** Whether the modal is open. Bindable. */
@@ -16,7 +17,7 @@
 		size?: 'md' | 'xl';
 		/** Accessible label for the icon-only close button. */
 		closeLabel?: string;
-		/** Blocks dismissal while the dialog's action runs, so its outcome is not missed. */
+		/** Blocks dismissal and edits while the dialog's action runs, so its outcome is not missed. */
 		isSubmitting?: boolean;
 		/**
 		 * Runs once the modal has fully closed, however it was closed
@@ -92,9 +93,9 @@
 			</div>
 
 			<!-- Body -->
-			<div class="min-h-0 flex-1 overflow-y-auto">
+			<LockableFields locked={isSubmitting} class="min-h-0 min-w-0 flex-1 overflow-y-auto">
 				{@render children()}
-			</div>
+			</LockableFields>
 
 			{#if footer}
 				<div class="flex shrink-0 justify-end gap-2 border-t border-ocean-100/50 p-4">

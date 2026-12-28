@@ -9,6 +9,7 @@ import (
 const (
 	// Authentication errors
 	ErrInvalidCredentials = "INVALID_CREDENTIALS"
+	ErrWrongPassword      = "WRONG_PASSWORD"
 	ErrAuthTokenMissing   = "AUTH_TOKEN_MISSING"
 	ErrAuthTokenInvalid   = "AUTH_TOKEN_INVALID"
 	ErrAuthTokenExpired   = "AUTH_TOKEN_EXPIRED"
@@ -30,6 +31,7 @@ const (
 	// Business logic errors
 	ErrInsufficientBalance     = "INSUFFICIENT_BALANCE"
 	ErrBalanceChanged          = "BALANCE_CHANGED"
+	ErrDefaultChanged          = "DEFAULT_CHANGED"
 	ErrCannotCancelApproved    = "CANNOT_CANCEL_APPROVED"
 	ErrCannotCancelRejected    = "CANNOT_CANCEL_REJECTED"
 	ErrOverlappingRequest      = "OVERLAPPING_REQUEST"
@@ -37,6 +39,10 @@ const (
 
 	// Rate limiting errors
 	ErrRateLimitExceeded = "RATE_LIMIT_EXCEEDED"
+
+	// Email errors
+	ErrEmailNotConfigured = "EMAIL_NOT_CONFIGURED"
+	ErrEmailFailed        = "EMAIL_FAILED"
 
 	// Server errors
 	ErrInternal = "INTERNAL_ERROR"
@@ -93,6 +99,12 @@ func (e *AppError) WithDetails(details map[string]interface{}) *AppError {
 // ErrInvalidCredentialsError returns an invalid credentials error
 func ErrInvalidCredentialsError() *AppError {
 	return NewAppError(ErrInvalidCredentials, "Invalid email or password", http.StatusUnauthorized)
+}
+
+// ErrWrongPasswordError returns the error for changing a password without knowing it. The user is
+// signed in, so unlike a failed login this is not a 401.
+func ErrWrongPasswordError() *AppError {
+	return NewAppError(ErrWrongPassword, "Current password is incorrect", http.StatusUnprocessableEntity)
 }
 
 // ErrTokenMissingError returns a token missing error
@@ -169,6 +181,18 @@ func ErrBalanceChangedError(current int) *AppError {
 	})
 }
 
+// ErrDefaultChangedError returns the error for resetting the balances to a default that is not the
+// expected one
+func ErrDefaultChangedError(current int) *AppError {
+	return NewAppError(
+		ErrDefaultChanged,
+		fmt.Sprintf("The default has changed to %d days in the meantime", current),
+		http.StatusConflict,
+	).WithDetails(map[string]interface{}{
+		"current": current,
+	})
+}
+
 // ErrCannotCancelApprovedError returns the error for cancelling an approved request
 func ErrCannotCancelApprovedError() *AppError {
 	return NewAppError(ErrCannotCancelApproved, "Approved requests cannot be cancelled", http.StatusConflict)
@@ -187,6 +211,21 @@ func ErrRequestAlreadyProcessedError() *AppError {
 // ErrOverlappingRequestError returns an overlapping request error
 func ErrOverlappingRequestError() *AppError {
 	return NewAppError(ErrOverlappingRequest, "Request overlaps with an existing vacation", http.StatusConflict)
+}
+
+// ErrRateLimitExceededError returns the error for sending too many requests
+func ErrRateLimitExceededError() *AppError {
+	return NewAppError(ErrRateLimitExceeded, "Too many requests. Please try again later.", http.StatusTooManyRequests)
+}
+
+// ErrEmailNotConfiguredError returns the error for sending an email without an email service
+func ErrEmailNotConfiguredError() *AppError {
+	return NewAppError(ErrEmailNotConfigured, "Email is not configured on the server", http.StatusUnprocessableEntity)
+}
+
+// ErrEmailFailedError returns the error for an email that the email service did not take
+func ErrEmailFailedError(message string) *AppError {
+	return NewAppError(ErrEmailFailed, message, http.StatusBadGateway)
 }
 
 // ErrInternalError returns an internal server error
