@@ -1,65 +1,74 @@
 <script lang="ts">
 	import MultiSegmentRing from '#lib/components/ui/MultiSegmentRing.svelte';
 	import Tooltip from '#lib/components/ui/Tooltip.svelte';
-	import { Palmtree, CheckCircle, Plane, Info, Umbrella } from 'lucide-svelte';
+	import { Palmtree, CheckCircle, Hourglass, Plane, Info, Umbrella } from 'lucide-svelte';
 	import { clock } from '#lib/stores/clock.svelte.js';
-	import { daysBetween, parseISODate } from '#lib/utils/date.js';
-	import type { VacationRequest } from '#lib/types/index.js';
+	import { daysBetween, formatDateMedium, parseISODate } from '#lib/utils/date.js';
+	import type { Balance, VacationRequest } from '#lib/types/index.js';
 
 	type Theme = 'healthy' | 'warning' | 'critical';
 
 	interface Props {
-		/** Days the user can still request: their balance on the server */
-		available: number;
-		/** Days of this year's vacations that have started */
-		used: number;
-		/** Days of approved vacations that have not started */
-		upcoming: number;
+		/** Of the current vacation year */
+		balance: Balance;
+		/** Of the vacation year after it */
+		nextBalance?: Balance;
 		nextVacation?: VacationRequest | null;
 	}
 
-	let { available, used, upcoming, nextVacation = null }: Props = $props();
+	let { balance, nextBalance, nextVacation = null }: Props = $props();
 
-	// There is no yearly total: the balance is a running count that admins can correct or reset.
-	// The ring compares the three numbers with each other.
-	const total = $derived(Math.max(0, available) + used + upcoming);
-	const percentage = $derived(total > 0 ? Math.round((Math.max(0, available) / total) * 100) : 0);
+	const available = $derived(balance.available);
+	const percentage = $derived(
+		balance.total > 0 ? Math.round((Math.max(0, available) / balance.total) * 100) : 0
+	);
 
 	// Determine theme based on available percentage (spa/resort traffic light)
 	const theme = $derived<Theme>(
 		percentage > 50 ? 'healthy' : percentage >= 20 ? 'warning' : 'critical'
 	);
 
-	// Ring segments: [available, upcoming, used] - clockwise from 12 o'clock, matches legend order
-	const segments = $derived([
-		{ value: Math.max(0, available), label: 'Available' },
-		{ value: upcoming, label: 'Upcoming' },
-		{ value: used, label: 'Used' }
+	// Spa/Resort colors. The icons have a darker shade for contrast.
+	const availableColors = $derived(
+		{
+			healthy: { color: 'text-mint-400', dot: 'bg-mint-400', iconColor: 'text-mint-600' },
+			warning: {
+				color: 'text-sunshine-400',
+				dot: 'bg-sunshine-400',
+				iconColor: 'text-sunshine-600'
+			},
+			critical: { color: 'text-salmon-400', dot: 'bg-salmon-400', iconColor: 'text-salmon-600' }
+		}[theme]
+	);
+
+	// The parts of the ring, clockwise from 12 o'clock, and of the legend beside it
+	const parts = $derived([
+		{ label: 'days available', days: available, icon: Palmtree, ...availableColors },
+		{
+			label: 'days waiting for approval',
+			days: balance.pending,
+			icon: Hourglass,
+			color: 'text-ocean-500',
+			dot: 'bg-ocean-500',
+			iconColor: 'text-ocean-600'
+		},
+		{
+			label: 'days upcoming',
+			days: balance.upcoming,
+			icon: Plane,
+			color: 'text-caribbean-400',
+			dot: 'bg-caribbean-400',
+			iconColor: 'text-caribbean-500'
+		},
+		{
+			label: 'days used',
+			days: balance.used,
+			icon: CheckCircle,
+			color: 'text-stone-300',
+			dot: 'bg-stone-300',
+			iconColor: 'text-stone-400'
+		}
 	]);
-
-	// Spa/Resort legend colors (available=dynamic, upcoming=caribbean, used=stone)
-	const legendColors = $derived({
-		available:
-			theme === 'healthy'
-				? 'bg-mint-400'
-				: theme === 'warning'
-					? 'bg-sunshine-400'
-					: 'bg-salmon-400',
-		upcoming: 'bg-caribbean-400',
-		used: 'bg-stone-300'
-	});
-
-	// Spa/Resort icon colors (darker shades for contrast)
-	const iconColors = $derived({
-		available:
-			theme === 'healthy'
-				? 'text-mint-600'
-				: theme === 'warning'
-					? 'text-sunshine-600'
-					: 'text-salmon-600',
-		upcoming: 'text-caribbean-500',
-		used: 'text-stone-400'
-	});
 
 	const daysUntilVacation = $derived(
 		nextVacation ? daysBetween(clock.today, nextVacation.startDate) : null
@@ -104,10 +113,15 @@
 		hover:shadow-lg transition-shadow duration-200"
 >
 	<!-- Header -->
-	<div class="flex items-center justify-between mb-6">
-		<h2 class="text-lg font-semibold text-ocean-700">Your Vacation Balance</h2>
+	<div class="flex items-start justify-between mb-6">
+		<div>
+			<h2 class="text-lg font-semibold text-ocean-700">Your Vacation Balance</h2>
+			<p class="text-sm text-ocean-500">
+				{formatDateMedium(balance.from)} – {formatDateMedium(balance.to)}
+			</p>
+		</div>
 		<Tooltip
-			content="The days you can still request. Approved vacations are already deducted, pending requests are not."
+			content="The days you can still request in this vacation year. Approved vacations and pending requests are already deducted."
 			placement="left"
 		>
 			{#snippet child({ props })}
@@ -128,55 +142,41 @@
 		<!-- Ring Section -->
 		<div class="flex-shrink-0">
 			<MultiSegmentRing
-				{segments}
+				segments={parts.map(({ label, days, color }) => ({
+					label,
+					color,
+					value: Math.max(0, days)
+				}))}
 				{theme}
 				size={140}
 				strokeWidth={12}
 				centerLabel={String(available)}
-				centerSubLabel={available === 1 ? 'day left' : 'days left'}
+				centerSubLabel={`of ${balance.total} days`}
 			/>
 		</div>
 
 		<!-- Stats Section -->
 		<div class="flex-1 w-full space-y-3">
-			<!-- Available Days -->
-			<div class="flex items-center gap-3">
-				<div class="w-3 h-3 rounded-full {legendColors.available}"></div>
-				<div class="flex items-center gap-2">
-					<Palmtree class="w-4 h-4 {iconColors.available}" />
-					<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right">
-						{available}
-					</span>
-					<span class="text-ocean-500 text-sm">days available</span>
-				</div>
-			</div>
-
-			<!-- Upcoming Days -->
-			{#if upcoming > 0}
-				<div class="flex items-center gap-3">
-					<div class="w-3 h-3 rounded-full {legendColors.upcoming}"></div>
-					<div class="flex items-center gap-2">
-						<Plane class="w-4 h-4 {iconColors.upcoming}" />
-						<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right">
-							{upcoming}
-						</span>
-						<span class="text-ocean-500 text-sm">days upcoming</span>
+			{#each parts as part, index (part.label)}
+				{#if index === 0 || part.days > 0}
+					{const Icon = $derived(part.icon)}
+					<div class="flex items-center gap-3">
+						<div class="w-3 h-3 rounded-full {part.dot}"></div>
+						<div class="flex items-center gap-2">
+							<Icon class="w-4 h-4 {part.iconColor}" />
+							<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right">
+								{part.days}
+							</span>
+							<span class="text-ocean-500 text-sm">{part.label}</span>
+						</div>
 					</div>
-				</div>
-			{/if}
-
-			<!-- Used Days -->
-			{#if used > 0}
-				<div class="flex items-center gap-3">
-					<div class="w-3 h-3 rounded-full {legendColors.used}"></div>
-					<div class="flex items-center gap-2">
-						<CheckCircle class="w-4 h-4 {iconColors.used}" />
-						<span class="text-ocean-800 font-semibold tabular-nums min-w-[2ch] text-right">
-							{used}
-						</span>
-						<span class="text-ocean-500 text-sm">days used this year</span>
-					</div>
-				</div>
+				{/if}
+			{/each}
+			{#if nextBalance}
+				<p class="text-sm text-ocean-500">
+					From {formatDateMedium(nextBalance.from)}: {nextBalance.available} of {nextBalance.total} days
+					available
+				</p>
 			{/if}
 		</div>
 	</div>

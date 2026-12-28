@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	"vacaytracker-api/internal/domain"
 )
@@ -91,7 +92,12 @@ func checkDatabase(ctx context.Context, path string) error {
 	if _, err := NewVacationRepository(db).ListPending(ctx); err != nil {
 		return err
 	}
-	_, err = NewSettingsRepository(db).Get(ctx)
+	settings, err := NewSettingsRepository(db).Get(ctx)
+	if err != nil {
+		return err
+	}
+	today := time.Now()
+	_, err = NewBalanceRepository(db).List(ctx, nil, "", settings.VacationYear(today), today)
 	return err
 }
 

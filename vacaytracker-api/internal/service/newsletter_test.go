@@ -172,15 +172,15 @@ func TestNewsletter_IsFromOneMoment(t *testing.T) {
 	ctx := context.Background()
 	f := newNewsletterFixture(t, monday14June)
 	f.makeWeekly(t)
-	require.NoError(t, f.users.UpdateVacationBalance(ctx, "other", 2))
+	f.yearlyDays(t, "other", 2)
 	f.transactor.call = func() {
 		f.now = func() time.Time { return monday14June.AddDate(0, 0, 1) }
 		settings, err := f.settings.Get(ctx)
 		require.NoError(t, err)
 		settings.Newsletter.Frequency = "monthly"
 		require.NoError(t, f.settings.Update(ctx, settings))
-		require.NoError(t, f.users.UpdateProfile(ctx, &domain.User{ID: "admin", Email: "admin@test.com", Name: "Admin", Role: domain.RoleEmployee}))
-		require.NoError(t, f.users.UpdateVacationBalance(ctx, "other", 3))
+		require.NoError(t, f.users.UpdateProfile(ctx, &domain.User{ID: "admin", Email: "admin@test.com", Name: "Admin", Role: domain.RoleEmployee, YearlyDays: new(10)}))
+		f.yearlyDays(t, "other", 3)
 	}
 
 	require.NoError(t, f.sendIfDue(ctx))
@@ -316,8 +316,8 @@ func TestNewsletter_AtTheEndOfAMonth(t *testing.T) {
 func TestNewsletter_KeepsBalancesPrivate(t *testing.T) {
 	ctx := context.Background()
 	f := newNewsletterFixture(t, monday14June)
-	require.NoError(t, f.users.UpdateVacationBalance(ctx, "emp", 1))
-	require.NoError(t, f.users.UpdateVacationBalance(ctx, "other", 2))
+	f.yearlyDays(t, "emp", 1)
+	f.yearlyDays(t, "other", 2)
 
 	_, err := f.Send(ctx, "monthly")
 
@@ -378,7 +378,7 @@ func TestNewsletter_Contents(t *testing.T) {
 	now := time.Date(2027, time.January, 31, 9, 0, 0, 0, time.UTC)
 	f := newNewsletterFixture(t, now)
 	ctx := context.Background()
-	require.NoError(t, f.users.UpdateVacationBalance(ctx, "emp", 1))
+	f.yearlyDays(t, "emp", 16)
 	add := func(id, submitted, start, end string, days int, status domain.VacationStatus) {
 		testutil.CreateTestVacation(t, f.requests, id, "emp", start, end, days, status)
 		_, err := f.db.Exec("UPDATE vacation_requests SET created_at = ? WHERE id = ?", submitted, id)

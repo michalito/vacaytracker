@@ -63,6 +63,7 @@ func (db *DB) WithinTx(ctx context.Context, fn func(tx repository.Repositories) 
 		return fn(repository.Repositories{
 			Users:     NewUserRepository(tx),
 			Vacations: NewVacationRepository(tx),
+			Balances:  NewBalanceRepository(tx),
 			Settings:  NewSettingsRepository(tx),
 		})
 	})

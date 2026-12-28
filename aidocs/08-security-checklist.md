@@ -59,7 +59,7 @@ The client address comes from `X-Forwarded-For`, but only if the request came fr
 
 ## Input and Output
 
-- **Validation**: Every request has a type with rules in `internal/dto/request.go`. The services check rules that need the database.
+- **Validation**: Every request has a type with rules in `internal/dto/request.go`. Fields it does not have are refused. The services check rules that need the database.
 - **SQL**: Only with placeholders. Text from users never becomes part of a statement.
 - **Emails**: `html/template` escapes everything that users enter.
 - **Errors**: The API hides the text of unexpected errors and logs it instead.

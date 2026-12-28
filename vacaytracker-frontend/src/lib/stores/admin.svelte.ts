@@ -3,10 +3,16 @@ import { isStateConflict } from '#lib/api/client.js';
 import { auth } from '#lib/stores/auth.svelte.js';
 import { calendar } from '#lib/stores/calendar.svelte.js';
 import { vacation } from '#lib/stores/vacation.svelte.js';
-import type { User, Settings, VacationRequest, PaginationInfo } from '#lib/types/index.js';
+import type {
+	ManagedUser,
+	PaginationInfo,
+	SeenBalance,
+	Settings,
+	VacationRequest,
+	VacationYear
+} from '#lib/types/index.js';
+import { isFresh } from '#lib/utils/cache.js';
 import { createSequence } from '#lib/utils/sequence.js';
-
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 const NO_PAGES: PaginationInfo = { page: 1, limit: 10, total: 0, totalPages: 0 };
 
@@ -20,11 +26,13 @@ interface UsersQuery {
 }
 
 function createAdminStore() {
-	let users = $state<User[]>([]);
+	let users = $state<ManagedUser[]>([]);
 	let pendingRequests = $state<VacationRequest[]>([]);
 	let settings = $state<Settings | null>(null);
 	let pagination = $state<PaginationInfo>(NO_PAGES);
 	let totalBalance = $state(0);
+	// Of the balances. The same for every query, so it stays while another list is loaded.
+	let vacationYear = $state<VacationYear | null>(null);
 	let isLoading = $state(false);
 	// Why the last fetch of each kind failed; null if it did not
 	const errors = $state<Record<Loadable, string | null>>({
@@ -33,7 +41,7 @@ function createAdminStore() {
 		settings: null
 	});
 
-	// When the data was loaded; null from the start of a fetch until it succeeds. Not reactive on
+	// When the data was asked for; null from the start of a fetch until it succeeds. Not reactive on
 	// purpose: fetch* functions are commands, and an $effect that calls one must not re-run just
 	// because the fetch refreshed the cache (that would refetch in a loop).
 	const cachedAt: Record<Loadable, number | null> = {
@@ -44,7 +52,7 @@ function createAdminStore() {
 
 	function isCacheValid(key: Loadable): boolean {
 		const timestamp = cachedAt[key];
-		return timestamp !== null && Date.now() - timestamp < CACHE_TTL;
+		return timestamp !== null && isFresh(timestamp);
 	}
 
 	const usersSequence = createSequence();
@@ -75,6 +83,7 @@ function createAdminStore() {
 		}
 
 		const isLatest = usersSequence.next();
+		const requestedAt = Date.now();
 		usersQuery = params;
 		cachedAt.users = null;
 		errors.users = null;
@@ -98,8 +107,9 @@ function createAdminStore() {
 			users = response.users;
 			pagination = response.pagination;
 			totalBalance = response.totalBalance;
+			vacationYear = response.vacationYear;
 			usersKey = key;
-			cachedAt.users = Date.now();
+			cachedAt.users = requestedAt;
 		} catch (e) {
 			if (!isLatest()) return;
 			console.error('Failed to fetch users:', e);
@@ -123,13 +133,14 @@ function createAdminStore() {
 		// Every review starts a new fetch, so an older one that answers late is outdated: it
 		// would bring back a request that has just been reviewed
 		const isLatest = pendingSequence.next();
+		const requestedAt = Date.now();
 		cachedAt.pendingRequests = null;
 		errors.pendingRequests = null;
 		try {
 			const response = await adminApi.pendingRequests();
 			if (!isLatest()) return;
 			pendingRequests = response.requests;
-			cachedAt.pendingRequests = Date.now();
+			cachedAt.pendingRequests = requestedAt;
 		} catch (e) {
 			if (!isLatest()) return;
 			console.error('Failed to fetch pending requests:', e);
@@ -143,13 +154,14 @@ function createAdminStore() {
 		}
 
 		const isLatest = settingsSequence.next();
+		const requestedAt = Date.now();
 		cachedAt.settings = null;
 		errors.settings = null;
 		try {
 			const response = await adminApi.getSettings();
 			if (!isLatest()) return;
 			settings = response;
-			cachedAt.settings = Date.now();
+			cachedAt.settings = requestedAt;
 		} catch (e) {
 			if (!isLatest()) return;
 			console.error('Failed to fetch settings:', e);
@@ -194,18 +206,20 @@ function createAdminStore() {
 	}
 
 	// Shows a change at once. The figures follow the rows, in case the refresh after it fails.
-	function replaceUser(id: string, user: User | null): void {
+	function replaceUser(id: string, user: ManagedUser | null): void {
 		const previous = users.find((u) => u.id === id);
 		if (!previous) return;
+		// A new vacation year has begun. Only the refresh can bring the others' new balances.
+		if (user && user.balance.from !== previous.balance.from) return;
 		users = user ? users.map((u) => (u.id === id ? user : u)) : users.filter((u) => u.id !== id);
-		totalBalance += (user?.vacationBalance ?? 0) - previous.vacationBalance;
+		totalBalance += (user?.balance.left ?? 0) - previous.balance.left;
 		if (!user) {
 			const total = pagination.total - 1;
 			pagination = { ...pagination, total, totalPages: Math.ceil(total / pagination.limit) };
 		}
 	}
 
-	async function saveUser(id: string, saving: Promise<User>): Promise<User> {
+	async function saveUser(id: string, saving: Promise<ManagedUser>): Promise<ManagedUser> {
 		try {
 			const user = await saving;
 			replaceUser(id, user);
@@ -220,17 +234,23 @@ function createAdminStore() {
 	}
 
 	async function createUser(data: Parameters<typeof adminApi.createUser>[0]) {
-		const user = await adminApi.createUser(data);
-		refreshUsers();
-		return user;
+		try {
+			const user = await adminApi.createUser(data);
+			refreshUsers();
+			return user;
+		} catch (e) {
+			// Another admin was faster, or a new vacation year has begun
+			if (isStateConflict(e)) await refreshUsers();
+			throw e;
+		}
 	}
 
 	function updateUser(id: string, data: Parameters<typeof adminApi.updateUser>[1]) {
 		return saveUser(id, adminApi.updateUser(id, data));
 	}
 
-	function updateBalance(id: string, balance: number, expectedBalance: number) {
-		return saveUser(id, adminApi.updateBalance(id, balance, expectedBalance));
+	function setDaysLeft(id: string, daysLeft: number, seen: SeenBalance) {
+		return saveUser(id, adminApi.setDaysLeft(id, daysLeft, seen));
 	}
 
 	async function setPassword(id: string, password: string): Promise<void> {
@@ -264,23 +284,16 @@ function createAdminStore() {
 		}
 	}
 
-	async function resetAllBalances(expectedDefault: number) {
-		try {
-			const result = await adminApi.resetAllBalances(expectedDefault);
-			refreshUsers();
-			return result;
-		} catch (e) {
-			// Another admin has changed the default
-			if (isStateConflict(e)) await fetchSettings({ force: true });
-			throw e;
-		}
-	}
-
 	async function updateSettings(data: Parameters<typeof adminApi.updateSettings>[0]) {
 		const updated = await adminApi.updateSettings(data);
 		settings = updated;
 		// Something else, like sending the newsletter, may have changed them in the meantime
 		fetchSettings({ force: true });
+		// Everybody's balance is computed from these two
+		if (data.defaultVacationDays !== undefined || data.vacationResetMonth !== undefined) {
+			refreshUsers();
+			vacation.fetchRequests({ force: true });
+		}
 		return updated;
 	}
 
@@ -313,6 +326,9 @@ function createAdminStore() {
 		get totalBalance() {
 			return totalBalance;
 		},
+		get vacationYear() {
+			return vacationYear;
+		},
 		get isLoading() {
 			return isLoading;
 		},
@@ -327,8 +343,7 @@ function createAdminStore() {
 		updateUser,
 		setPassword,
 		deleteUser,
-		updateBalance,
-		resetAllBalances,
+		setDaysLeft,
 		updateSettings,
 		sendNewsletter,
 		reviewRequest

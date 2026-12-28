@@ -28,11 +28,12 @@ type vacationFixture struct {
 	db       *sqlite.DB
 	users    *sqlite.UserRepository
 	requests *sqlite.VacationRepository
+	balances *sqlite.BalanceRepository
 	added    int
 }
 
 // newVacationFixture sets up the employees "emp" and "other" and the admin "admin",
-// with 10 vacation days each
+// with 10 yearly days each
 func newVacationFixture(t *testing.T) *vacationFixture {
 	t.Helper()
 	db := testutil.SetupTestDB(t)
@@ -40,6 +41,7 @@ func newVacationFixture(t *testing.T) *vacationFixture {
 		db:       db,
 		users:    sqlite.NewUserRepository(db),
 		requests: sqlite.NewVacationRepository(db),
+		balances: sqlite.NewBalanceRepository(db),
 	}
 	f.VacationService = NewVacationService(f.requests, db)
 	f.now = func() time.Time { return monday14June }
@@ -59,12 +61,40 @@ func (f *vacationFixture) addRequest(t *testing.T, id string, days int, status d
 		monday.Format(time.DateOnly), monday.AddDate(0, 0, 4).Format(time.DateOnly), days, status)
 }
 
-func (f *vacationFixture) balance(t *testing.T, userID string) int {
+// removeRequests takes the fixture back to where nobody has requested anything
+func (f *vacationFixture) removeRequests(t *testing.T) {
 	t.Helper()
-	user, err := f.users.GetByID(context.Background(), userID)
+	f.exec(t, "DELETE FROM vacation_requests")
+	f.added = 0
+}
+
+func (f *vacationFixture) exec(t *testing.T, query string, args ...any) {
+	t.Helper()
+	_, err := f.db.Exec(query, args...)
+	require.NoError(t, err)
+}
+
+// yearlyDays gives a user another number of yearly days
+func (f *vacationFixture) yearlyDays(t *testing.T, userID string, days int) {
+	t.Helper()
+	f.exec(t, "UPDATE users SET yearly_days = ? WHERE id = ?", days, userID)
+}
+
+// balance returns the balance of the vacation year of a day, as of "now"
+func (f *vacationFixture) balance(t *testing.T, userID string, day time.Time) domain.Balance {
+	t.Helper()
+	settings, err := sqlite.NewSettingsRepository(f.db).Get(context.Background())
+	require.NoError(t, err)
+	user, err := f.balances.Get(context.Background(), userID, settings.VacationYear(day), calendarDate(f.now()))
 	require.NoError(t, err)
 	require.NotNil(t, user)
-	return user.VacationBalance
+	return user.Balance
+}
+
+// left returns what a user has left of the current vacation year
+func (f *vacationFixture) left(t *testing.T, userID string) int {
+	t.Helper()
+	return f.balance(t, userID, f.now()).Left()
 }
 
 // request returns the stored request, or nil if it no longer exists
@@ -80,6 +110,16 @@ func (f *vacationFixture) requestsOf(t *testing.T, userID string) []*domain.Vaca
 	requests, err := f.requests.ListByUser(context.Background(), userID, nil, nil)
 	require.NoError(t, err)
 	return requests
+}
+
+func date(text string) time.Time { return testutil.Days(text, 1)[0] }
+
+// yearOf returns the vacation year of a company that starts it in January
+func yearOf(year int) domain.VacationYear {
+	return domain.VacationYear{
+		First: time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC),
+		Last:  time.Date(year, time.December, 31, 0, 0, 0, 0, time.UTC),
+	}
 }
 
 func assertAppError(t *testing.T, err error, code string) {
@@ -102,13 +142,14 @@ func TestVacationCreate(t *testing.T) {
 		reason        string
 		wantDays      int
 		wantStatus    domain.VacationStatus
-		wantRemaining int
+		wantLeft      int
+		wantAvailable int
 	}{
-		{"employee request waits for review", "emp", "21/06/2027", "25/06/2027", "Beach", 5, domain.StatusPending, 10},
-		{"admin request is approved immediately", "admin", "21/06/2027", "25/06/2027", "", 5, domain.StatusApproved, 5},
-		{"weekends are free", "emp", "25/06/2027", "28/06/2027", "", 2, domain.StatusPending, 10},
-		{"single day, starting today", "emp", "14/06/2027", "14/06/2027", "", 1, domain.StatusPending, 10},
-		{"whole balance", "admin", "21/06/2027", "02/07/2027", "", 10, domain.StatusApproved, 0},
+		{"employee request waits for review", "emp", "21/06/2027", "25/06/2027", "Beach", 5, domain.StatusPending, 10, 5},
+		{"admin request is approved immediately", "admin", "21/06/2027", "25/06/2027", "", 5, domain.StatusApproved, 5, 5},
+		{"weekends are free", "emp", "25/06/2027", "28/06/2027", "", 2, domain.StatusPending, 10, 8},
+		{"single day, starting today", "emp", "14/06/2027", "14/06/2027", "", 1, domain.StatusPending, 10, 9},
+		{"whole balance", "admin", "21/06/2027", "02/07/2027", "", 10, domain.StatusApproved, 0, 0},
 	}
 
 	for _, tt := range tests {
@@ -121,7 +162,7 @@ func TestVacationCreate(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.userID, created.UserID)
-			assert.Equal(t, tt.wantDays, created.TotalDays)
+			assert.Equal(t, tt.wantDays, created.TotalDays())
 			assert.Equal(t, tt.wantStatus, created.Status)
 			if tt.reason == "" {
 				assert.Nil(t, created.Reason)
@@ -130,7 +171,9 @@ func TestVacationCreate(t *testing.T) {
 				assert.Equal(t, tt.reason, *created.Reason)
 			}
 			assert.Equal(t, f.request(t, created.ID), created, "returns the request as stored")
-			assert.Equal(t, tt.wantRemaining, f.balance(t, tt.userID))
+			balance := f.balance(t, tt.userID, monday14June)
+			assert.Equal(t, tt.wantLeft, balance.Left())
+			assert.Equal(t, tt.wantAvailable, balance.Available())
 		})
 	}
 }
@@ -147,7 +190,7 @@ func TestVacationCreate_FollowsWeekendPolicy(t *testing.T) {
 	created, err := f.Create(ctx, "emp", dto.CreateVacationRequest{StartDate: "25/06/2027", EndDate: "28/06/2027"})
 
 	require.NoError(t, err)
-	assert.Equal(t, 4, created.TotalDays)
+	assert.Equal(t, 4, created.TotalDays())
 }
 
 func TestVacationCreate_Rejections(t *testing.T) {
@@ -162,7 +205,9 @@ func TestVacationCreate_Rejections(t *testing.T) {
 		{"end before start", "emp", "25/06/2027", "21/06/2027", dto.ErrInvalidDateRange},
 		{"starts yesterday", "emp", "13/06/2027", "18/06/2027", dto.ErrDateInPast},
 		{"only weekend days", "emp", "19/06/2027", "20/06/2027", dto.ErrValidation},
-		{"more days than the balance", "emp", "21/06/2027", "05/07/2027", dto.ErrInsufficientBalance},
+		{"more days than are left", "admin", "21/06/2027", "05/07/2027", dto.ErrInsufficientBalance},
+		{"more days than a pending request leaves", "emp", "21/06/2027", "28/06/2027", dto.ErrInsufficientBalance},
+		{"ends after the next vacation year", "emp", "31/12/2028", "01/01/2029", dto.ErrTooFarAhead},
 		{"unknown user", "nobody", "21/06/2027", "25/06/2027", dto.ErrUserNotFound},
 		{"shares its first day with another request", "emp", "09/07/2027", "12/07/2027", dto.ErrOverlappingRequest},
 		{"shares its last day with another request", "emp", "02/07/2027", "05/07/2027", dto.ErrOverlappingRequest},
@@ -180,6 +225,7 @@ func TestVacationCreate_Rejections(t *testing.T) {
 			assertAppError(t, err, tt.wantCode)
 			assert.Nil(t, created)
 			assert.Len(t, f.requestsOf(t, "emp"), 1, "nothing was stored")
+			assert.Empty(t, f.requestsOf(t, "admin"))
 		})
 	}
 }
@@ -208,7 +254,7 @@ func TestVacationCancel(t *testing.T) {
 	require.NoError(t, f.Cancel(context.Background(), "req", "emp"))
 
 	assert.Nil(t, f.request(t, "req"))
-	assert.Equal(t, 10, f.balance(t, "emp"))
+	assert.Equal(t, 10, f.balance(t, "emp", monday14June).Available())
 }
 
 func TestVacationCancel_Rejections(t *testing.T) {
@@ -253,21 +299,27 @@ func TestVacationApprove(t *testing.T) {
 	assert.Equal(t, "admin", *approved.ReviewedBy)
 	assert.NotNil(t, approved.ReviewedAt)
 	assert.Equal(t, f.request(t, "req"), approved, "returns the request as stored")
-	assert.Equal(t, 6, f.balance(t, "emp"))
-	assert.Equal(t, 10, f.balance(t, "admin"), "the reviewer's own balance is untouched")
+	assert.Equal(t, 6, f.left(t, "emp"))
+	assert.Equal(t, 10, f.left(t, "admin"), "the reviewer's own balance is untouched")
 }
 
-// Pending requests do not reserve days, so the balance can run out before the review
-func TestVacationApprove_ChecksCurrentBalance(t *testing.T) {
+// The days were free when the request was created, but an admin can take them away before the review
+func TestVacationApprove_ChecksWhatIsLeft(t *testing.T) {
 	f := newVacationFixture(t)
 	f.addRequest(t, "req", 5, domain.StatusPending)
-	require.NoError(t, f.users.UpdateVacationBalance(context.Background(), "emp", 4))
+	f.addRequest(t, "another", 5, domain.StatusPending)
+	f.yearlyDays(t, "emp", 4)
 
 	_, err := f.Approve(context.Background(), "req", "admin")
 
 	assertAppError(t, err, dto.ErrInsufficientBalance)
+	assert.Contains(t, err.Error(), "from 1 January 2027 to 31 December 2027: 5 requested, 4 available")
 	assert.Equal(t, domain.StatusPending, f.request(t, "req").Status)
-	assert.Equal(t, 4, f.balance(t, "emp"))
+
+	// Pending requests do not get in the way of each other
+	f.yearlyDays(t, "emp", 5)
+	require.NoError(t, f.approval("another")())
+	assertAppError(t, f.approval("req")(), dto.ErrInsufficientBalance)
 }
 
 func TestVacationReject(t *testing.T) {
@@ -284,7 +336,7 @@ func TestVacationReject(t *testing.T) {
 			assert.Equal(t, domain.StatusRejected, rejected.Status)
 			assert.Equal(t, reason, rejected.RejectionReason)
 			assert.Equal(t, f.request(t, "req"), rejected, "returns the request as stored")
-			assert.Equal(t, 10, f.balance(t, "emp"))
+			assert.Equal(t, 10, f.left(t, "emp"))
 		})
 	}
 }
@@ -299,7 +351,7 @@ func TestVacationApprove_RefusesDaysThatAreAlreadyApproved(t *testing.T) {
 	assertAppError(t, f.approval("second")(), dto.ErrOverlappingRequest)
 
 	assert.Equal(t, domain.StatusPending, f.request(t, "second").Status)
-	assert.Equal(t, 5, f.balance(t, "emp"))
+	assert.Equal(t, 5, f.left(t, "emp"))
 	_, err := f.Reject(context.Background(), "second", "admin", nil)
 	assert.NoError(t, err, "it can still be rejected")
 }
@@ -309,6 +361,7 @@ func TestVacationReview_OnlyOnce(t *testing.T) {
 		t.Run(string(status), func(t *testing.T) {
 			f := newVacationFixture(t)
 			f.addRequest(t, "req", 5, status)
+			before := f.left(t, "emp")
 
 			_, err := f.Approve(context.Background(), "req", "admin")
 			assertAppError(t, err, dto.ErrRequestAlreadyProcessed)
@@ -316,7 +369,7 @@ func TestVacationReview_OnlyOnce(t *testing.T) {
 			assertAppError(t, err, dto.ErrRequestAlreadyProcessed)
 
 			assert.Equal(t, status, f.request(t, "req").Status)
-			assert.Equal(t, 10, f.balance(t, "emp"))
+			assert.Equal(t, before, f.left(t, "emp"))
 		})
 	}
 }
@@ -378,10 +431,10 @@ func (f *vacationFixture) approval(id string) func() error {
 	}
 }
 
-func TestVacationRace_ApprovalsOfOneUserAllDeduct(t *testing.T) {
+func TestVacationRace_ApprovalsOfOneUserAllCount(t *testing.T) {
 	f := newVacationFixture(t)
 	for round := range raceRounds {
-		require.NoError(t, f.users.UpdateVacationBalance(context.Background(), "emp", 10))
+		f.removeRequests(t)
 		var approvals []func() error
 		for i := range 4 {
 			id := fmt.Sprintf("req-%d-%d", round, i)
@@ -392,14 +445,14 @@ func TestVacationRace_ApprovalsOfOneUserAllDeduct(t *testing.T) {
 		succeeded, _ := splitErrors(race(approvals...))
 
 		require.Equal(t, 4, succeeded)
-		require.Equal(t, 2, f.balance(t, "emp"))
+		require.Equal(t, 2, f.left(t, "emp"))
 	}
 }
 
 func TestVacationRace_ApprovalsCannotOverdraw(t *testing.T) {
 	f := newVacationFixture(t)
 	for round := range raceRounds {
-		require.NoError(t, f.users.UpdateVacationBalance(context.Background(), "emp", 10))
+		f.removeRequests(t)
 		var approvals []func() error
 		for i := range 4 {
 			id := fmt.Sprintf("req-%d-%d", round, i)
@@ -413,14 +466,14 @@ func TestVacationRace_ApprovalsCannotOverdraw(t *testing.T) {
 		for _, err := range failures {
 			assertAppError(t, err, dto.ErrInsufficientBalance)
 		}
-		require.Equal(t, 2, f.balance(t, "emp"))
+		require.Equal(t, 2, f.left(t, "emp"))
 	}
 }
 
 func TestVacationRace_RequestIsReviewedOnce(t *testing.T) {
 	f := newVacationFixture(t)
 	for round := range raceRounds {
-		require.NoError(t, f.users.UpdateVacationBalance(context.Background(), "emp", 10))
+		f.removeRequests(t)
 		id := fmt.Sprintf("req-%d", round)
 		f.addRequest(t, id, 3, domain.StatusPending)
 
@@ -438,9 +491,9 @@ func TestVacationRace_RequestIsReviewedOnce(t *testing.T) {
 			assertAppError(t, err, dto.ErrRequestAlreadyProcessed)
 		}
 		if f.request(t, id).IsApproved() {
-			require.Equal(t, 7, f.balance(t, "emp"))
+			require.Equal(t, 7, f.left(t, "emp"))
 		} else {
-			require.Equal(t, 10, f.balance(t, "emp"))
+			require.Equal(t, 10, f.left(t, "emp"))
 		}
 	}
 }
@@ -448,7 +501,7 @@ func TestVacationRace_RequestIsReviewedOnce(t *testing.T) {
 func TestVacationRace_CancelAgainstApprove(t *testing.T) {
 	f := newVacationFixture(t)
 	for round := range raceRounds {
-		require.NoError(t, f.users.UpdateVacationBalance(context.Background(), "emp", 10))
+		f.removeRequests(t)
 		id := fmt.Sprintf("req-%d", round)
 		f.addRequest(t, id, 3, domain.StatusPending)
 
@@ -461,13 +514,33 @@ func TestVacationRace_CancelAgainstApprove(t *testing.T) {
 		if approveErr == nil {
 			assertAppError(t, cancelErr, dto.ErrCannotCancelApproved)
 			require.NotNil(t, f.request(t, id))
-			require.Equal(t, 7, f.balance(t, "emp"))
+			require.Equal(t, 7, f.left(t, "emp"))
 		} else {
 			assertAppError(t, approveErr, dto.ErrRequestNotFound)
 			require.NoError(t, cancelErr)
 			require.Nil(t, f.request(t, id))
-			require.Equal(t, 10, f.balance(t, "emp"))
+			require.Equal(t, 10, f.left(t, "emp"))
 		}
+	}
+}
+
+// Two requests for different days, each of which would fit on its own
+func TestVacationRace_RequestsCannotReserveTheSameDaysTwice(t *testing.T) {
+	f := newVacationFixture(t)
+	for range raceRounds {
+		f.removeRequests(t)
+		submit := func(start, end string) func() error {
+			return func() error {
+				_, err := f.Create(context.Background(), "emp", dto.CreateVacationRequest{StartDate: start, EndDate: end})
+				return err
+			}
+		}
+
+		succeeded, failures := splitErrors(race(submit("21/06/2027", "28/06/2027"), submit("05/07/2027", "12/07/2027")))
+
+		require.Equal(t, 1, succeeded)
+		require.Len(t, failures, 1)
+		assertAppError(t, failures[0], dto.ErrInsufficientBalance)
 	}
 }
 
@@ -489,7 +562,7 @@ func TestVacationRace_DoubleSubmitCreatesOneRequest(t *testing.T) {
 		}
 		require.Len(t, f.requestsOf(t, userID), 1)
 	}
-	assert.Equal(t, 7, f.balance(t, "admin"), "deducted once")
+	assert.Equal(t, 7, f.left(t, "admin"), "taken once")
 }
 
 // ============================================
@@ -507,22 +580,26 @@ func (c *countingTransactor) WithinTx(ctx context.Context, fn func(tx repository
 	return c.Transactor.WithinTx(ctx, fn)
 }
 
-// Reading the requests and the balance apart could show an approved vacation next to a balance
+// Reading the requests and the balances apart could show an approved vacation next to a balance
 // that still contains its days
-func TestVacationListByUser_ReadsRequestsAndBalanceInOneTransaction(t *testing.T) {
+func TestVacationListByUser_ReadsRequestsAndBalancesInOneTransaction(t *testing.T) {
 	f := newVacationFixture(t)
 	f.addRequest(t, "req", 4, domain.StatusPending)
 	require.NoError(t, f.approval("req")())
 	// Without a repository of its own, the service can only read through the transaction
 	transactor := &countingTransactor{Transactor: f.db}
 	service := NewVacationService(nil, transactor)
+	service.now = f.now
 
-	requests, balance, err := service.ListByUser(context.Background(), "emp", nil, nil)
+	requests, balances, err := service.ListByUser(context.Background(), "emp", nil, nil)
 
 	require.NoError(t, err)
 	require.Len(t, requests, 1)
 	assert.Equal(t, domain.StatusApproved, requests[0].Status)
-	assert.Equal(t, 6, balance)
+	assert.Equal(t, []domain.Balance{
+		{Year: yearOf(2027), Total: 10, Upcoming: 4},
+		{Year: yearOf(2028), Total: 10},
+	}, balances)
 	assert.Equal(t, 1, transactor.count)
 
 	_, _, err = service.ListByUser(context.Background(), "nope", nil, nil)
@@ -581,33 +658,14 @@ func TestVacationService_UnexpectedErrorsAreNotAppErrors(t *testing.T) {
 }
 
 // The first write of a transaction must not survive when the second one fails
-func TestVacationService_SavesNothingWhenTheLastWriteFails(t *testing.T) {
-	assertFailedWrite := func(t *testing.T, err error) {
-		t.Helper()
-		require.ErrorContains(t, err, testutil.WriteFailure)
-		var appErr *dto.AppError
-		assert.NotErrorAs(t, err, &appErr)
-	}
+func TestVacationCreate_SavesNothingWhenTheLastWriteFails(t *testing.T) {
+	f := newVacationFixture(t)
+	testutil.FailWrites(t, f.db, "INSERT ON vacation_days")
 
-	t.Run("approval without a deduction", func(t *testing.T) {
-		f := newVacationFixture(t)
-		f.addRequest(t, "req", 4, domain.StatusPending)
-		testutil.FailWrites(t, f.db, "UPDATE OF vacation_balance ON users")
+	_, err := f.Create(context.Background(), "emp", dto.CreateVacationRequest{StartDate: "21/06/2027", EndDate: "23/06/2027"})
 
-		assertFailedWrite(t, f.approval("req")())
-
-		assert.Equal(t, domain.StatusPending, f.request(t, "req").Status)
-		assert.Equal(t, 10, f.balance(t, "emp"))
-	})
-
-	t.Run("deduction without an admin's request", func(t *testing.T) {
-		f := newVacationFixture(t)
-		testutil.FailWrites(t, f.db, "INSERT ON vacation_requests")
-
-		_, err := f.Create(context.Background(), "admin", dto.CreateVacationRequest{StartDate: "21/06/2027", EndDate: "23/06/2027"})
-		assertFailedWrite(t, err)
-
-		assert.Empty(t, f.requestsOf(t, "admin"))
-		assert.Equal(t, 10, f.balance(t, "admin"))
-	})
+	require.ErrorContains(t, err, testutil.WriteFailure)
+	var appErr *dto.AppError
+	assert.NotErrorAs(t, err, &appErr)
+	assert.Empty(t, f.requestsOf(t, "emp"))
 }

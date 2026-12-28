@@ -132,9 +132,9 @@ export const someStore = createSomeStore();
 **API client** (`src/lib/api/client.ts`) provides a generic `request<T>()` function with automatic JWT Bearer token injection. Errors throw `ApiException` with `code`, `message`, `status`, and optional `details`. Each domain has its own API module (auth.ts, vacation.ts, admin.ts, calendar.ts, settings.ts).
 - When the server refuses a token (`AUTH_TOKEN_*`), the client forgets it and the auth store loads the login page. Any other failure leaves the session alone.
 
-**Vacation data in the stores** (5-minute cache TTL):
-- `auth.user.vacationBalance` is the number of days left. Never derive it from the requests or a yearly allowance. `GET /api/vacation/requests` returns it with the requests, and `vacation.fetchRequests()` updates both. If that fails, `vacation.error` is set and the next fetch skips the cache.
-- `vacation.usedDays` (approved, started this year) and `vacation.upcomingDays` (approved, not started) only split up what was already deducted.
+**Vacation data in the stores** (cached for up to 5 minutes: `isFresh()`, `#lib/utils/cache.js`):
+- `vacation.balances` has the user's balances of this vacation year and the next, as the API computed them. Never derive them from the requests. `GET /api/vacation/requests` returns both, and `vacation.fetchRequests()` updates both. If that fails, `vacation.error` is set and the next fetch skips the cache.
+- `available` is what new requests can take, `left` what approvals can take (without the pending days). Employees see `available`, admins see and correct `left`.
 - Change requests, balances and users through the stores, not the API modules: each change reloads what depends on it (requests, balance, users, pending list, team calendar). The answer to a change may be shown at once, but only a fetch that started after it is final: something else can have changed in the meantime. When the server refuses because the data was out of date (`isStateConflict`), the store reloads it and rethrows, so show the server's message.
 - Send only what an admin changed in a form (`changesBetween()`, `#lib/utils/changes.js`): sending the rest would take back what another admin has changed since the form was loaded.
 - Fetches overlap. Use `createSequence()` (`#lib/utils/sequence.js`) to drop the answer to any fetch but the latest.
@@ -147,7 +147,7 @@ export const someStore = createSomeStore();
 
 **Dependency injection** wiring in `internal/server/server.go` (`server_test.go` tests the complete application on a database of its own):
 ```
-DB → Repositories (user, vacation, settings)
+DB → Repositories (user, vacation, balance, settings)
   → Services (auth, vacation, user, settings, email, newsletter)
     → Handlers (health, auth, vacation, admin, settings)
 ```
@@ -164,11 +164,18 @@ DB → Repositories (user, vacation, settings)
 
 **Passwords**: New ones need 8 characters (`dto/request.go`, `HashPassword`, `getPasswordError()` in the frontend). The login takes shorter ones, or people with an older password would be locked out. Admins set a new password for others, never for themselves; `server reset-password <email>` is for the only admin.
 
+**Request bodies** with a field that the DTO doesn't have are refused (`dto/validation.go`), so change both sides of the API together.
+
 **Error handling**: Services return `*dto.AppError` (`internal/dto/errors.go`: code, message, HTTP status) for broken business rules and pass unexpected errors on unchanged. Handlers hand every service error to `respondError` (`internal/handler/respond.go`; middleware uses `AbortWithError`), which logs unexpected ones and answers 500.
 
 **Transactions**: Work that reads and then writes runs in `Transactor.WithinTx`, which hands out repositories bound to the transaction. So does reading things that must fit together, such as a user's requests and balance. The database has one connection, so using any other repository inside the function deadlocks. Write transaction bodies as plain functions (`approveRequest(ctx, tx, ...)`), not service methods, so that the service's own repositories are out of reach.
 
-**Vacation balance**: `users.vacation_balance` is the number of days left, not a yearly allowance. Approval deducts the days in the same transaction that changes the status; pending requests reserve nothing. Reviewed requests cannot be cancelled or reviewed again. `Review`, `DeletePending` and `DeductVacationBalance` check their precondition in SQL. Test these rules against `testutil.SetupTestDB`, not mocks. An admin's correction sets an absolute balance, so it carries the balance the admin saw (`expectedBalance`) and is refused with `BALANCE_CHANGED` if that is no longer the current one. In the same way, a reset of all balances carries the default the admin has confirmed (`expectedDefault`, `DEFAULT_CHANGED`).
+**Vacation balance**: No column stores a balance. `BalanceRepository` computes it for a vacation year (`domain/balance.go`), which begins on the first day of the month `vacationResetMonth`: yearly days (`users.yearly_days`, or the default for everybody with `NULL`) plus corrections, minus the days of the requests (`vacation_days`, one row per day that counts).
+- A day counts in the vacation year it is in, so a request can take days from two years. Nothing carries over and nothing runs when a year begins.
+- Pending requests reserve their days: creating one needs `Available()`, approving one `Left()` (`requireDays` in `service/balance.go`).
+- Reviewed requests cannot be cancelled or reviewed again. `Review` and `DeletePending` check that in SQL.
+- An admin's correction says how many days are left, and only the difference is stored. It carries the balance the admin saw (`expectedFrom`, `expectedDaysLeft`) and is refused with `BALANCE_CHANGED` if that is no longer the current one. The days left of a new user carry `expectedFrom` as well.
+- Test these rules against `testutil.SetupTestDB`, not mocks.
 
 **Email**: Handlers tell the `EmailService` what happened (`RequestCreated`, `RequestReviewed`, `UserCreated`, `PasswordReset`); it decides who gets which email and puts it in the outbox (`internal/service/outbox.go`), so sending never blocks or fails a request.
 - The outbox is one goroutine with a queue in memory: one email at a time, retries only for temporary errors, and one idempotency key per email so that a retry cannot deliver it twice. `Server.Run` empties it on shutdown, after the requests and the newsletter have ended. Whatever could not be sent is logged as `[EMAIL ERROR]` with its recipient.
@@ -177,7 +184,7 @@ DB → Repositories (user, vacation, settings)
 
 **Newsletter**: `NewsletterService.RunSchedule` checks every hour whether the newsletter is due; it runs as long as the server does. "Today" follows `TZ`. The sending date is saved before the emails are queued, so a failure can lose a newsletter but not send it every hour. A lock keeps the schedule and an admin from sending it at the same time. An admin sends the newsletter with the frequency they have seen (`expectedFrequency`), and is refused with `FREQUENCY_CHANGED` if that is no longer the saved one. Everything in it, the recipients and the frequency included, is read in one transaction (`edition`). The numbers are those of the last complete week or month, depending on the frequency. Only admins get the list of low balances (`renderFor`).
 
-**Migrations**: SQL files in `migrations/`, embedded in the program and run at server startup.
+**Migrations**: SQL files in `migrations/`, embedded in the program and run at server startup. They get the server's day as `:today`; SQLite's `date('now')` is in UTC.
 
 ## Svelte 5 Patterns
 
@@ -237,7 +244,7 @@ Custom animations are defined in `app.css` (fadeIn, slideUp, scaleIn, wave, floa
 - **Storage/display format**: YYYY-MM-DD (ISO) in database and frontend state
 - Business days calculation respects the weekend policy (`excludeWeekends` + `excludedDays`). The frontend preview (`calculateBusinessDays`) mirrors the API and gets the policy from `GET /api/settings/public`, which employees can read (`/api/admin/settings` is admin-only).
 - Parse `YYYY-MM-DD` strings with `parseISODate()` (local), compare them as strings, or count days with `daysBetween()`. `new Date('YYYY-MM-DD')` is UTC midnight and shifts the day in non-UTC timezones.
-- Vacation views take the current day from `clock.today` (`#lib/stores/clock.svelte.js`, `YYYY-MM-DD`), not from `new Date()`: it is reactive, so a page left open overnight moves on.
+- Vacation views take the current day from `clock.today` (`#lib/stores/clock.svelte.js`, `YYYY-MM-DD`), not from `new Date()`: it is reactive, so a page left open overnight moves on. The API goes by the day of the server, which can be in another time zone. Pages reload what depends on it with `everyQuarterHour()` (same file), because a day begins at a quarter of an hour everywhere.
 - Bits UI date pickers use `@internationalized/date` `DateValue` — converted to the API's format via `dateValueToApiFormat()`
 
 ## Environment Variables

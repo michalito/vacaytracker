@@ -20,7 +20,6 @@ const mockUser: User = {
 	email: 'test@example.com',
 	name: 'Test User',
 	role: 'employee',
-	vacationBalance: 20,
 	emailPreferences: {
 		vacationUpdates: true,
 		weeklyDigest: true,
@@ -193,13 +192,13 @@ describe('auth store', () => {
 			vi.mocked(authApi.login).mockResolvedValue(loginResponse);
 			await auth.login('test@example.com', 'password123');
 
-			auth.updateUser({ name: 'Updated Name', vacationBalance: 15 });
+			auth.updateUser({ name: 'Updated Name', role: 'admin' });
 
 			expect(auth.user).toMatchObject({
 				id: '1',
 				email: 'test@example.com',
 				name: 'Updated Name',
-				vacationBalance: 15
+				role: 'admin'
 			});
 		});
 

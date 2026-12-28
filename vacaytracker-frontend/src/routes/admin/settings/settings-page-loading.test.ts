@@ -35,7 +35,7 @@ it('has nothing to edit until the settings are loaded', async () => {
 
 	expect(await screen.findByLabelText('Default Vacation Days')).toHaveValue(22);
 	expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-	expect(screen.getByLabelText('Vacation Reset Month')).toHaveTextContent('April');
+	expect(screen.getByLabelText('Vacation Year Starts In')).toHaveTextContent('April');
 	expect(screen.getByRole('checkbox', { name: 'Friday' })).toBeChecked();
 	expect(screen.getByRole('checkbox', { name: 'Sunday' })).not.toBeChecked();
 	expect(screen.getByLabelText('Day of Month')).toHaveTextContent('9');

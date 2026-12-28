@@ -2,7 +2,7 @@
 	import type { VacationRequest } from '#lib/types/index.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
-	import { formatDateShort } from '#lib/utils/date.js';
+	import { formatDateMedium } from '#lib/utils/date.js';
 	import { MAX_REASON_LENGTH } from '#lib/utils/limits.js';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -77,7 +77,7 @@
 					<div>
 						<p class="font-medium text-ocean-800">{request.userName}</p>
 						<p class="text-sm text-ocean-500">
-							{formatDateShort(request.startDate)} - {formatDateShort(request.endDate)}
+							{formatDateMedium(request.startDate)} - {formatDateMedium(request.endDate)}
 							({request.totalDays} days)
 						</p>
 						{#if request.reason}
@@ -129,7 +129,7 @@
 				<div class="min-w-0 flex-1">
 					<p class="truncate font-medium text-ocean-800">{approvingRequest.userName}</p>
 					<p class="text-sm text-ocean-500">
-						{formatDateShort(approvingRequest.startDate)} – {formatDateShort(
+						{formatDateMedium(approvingRequest.startDate)} – {formatDateMedium(
 							approvingRequest.endDate
 						)}
 						<span class="text-ocean-400">({approvingRequest.totalDays} days)</span>
@@ -201,7 +201,7 @@
 				<div class="min-w-0 flex-1">
 					<p class="truncate font-medium text-ocean-800">{rejectingRequest.userName}</p>
 					<p class="text-sm text-ocean-500">
-						{formatDateShort(rejectingRequest.startDate)} – {formatDateShort(
+						{formatDateMedium(rejectingRequest.startDate)} – {formatDateMedium(
 							rejectingRequest.endDate
 						)}
 						<span class="text-ocean-400">({rejectingRequest.totalDays} days)</span>

@@ -9,13 +9,14 @@ import {
 	getMonthsBetween,
 	parseISODate
 } from '#lib/utils/date.js';
+import { isFresh } from '#lib/utils/cache.js';
 import { createSequence } from '#lib/utils/sequence.js';
 
 export type CalendarView = 'week' | 'month';
 
 export interface CachedMonth {
 	vacations: TeamVacation[];
-	fetchedAt: number;
+	requestedAt: number;
 	/** When it was asked for, compared to the other fetches and refreshes */
 	order: number;
 }
@@ -24,8 +25,6 @@ export interface UserInfo {
 	id: string;
 	name: string;
 }
-
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 function createCalendarStore() {
 	// State
@@ -124,7 +123,7 @@ function createCalendarStore() {
 	function isCacheValid(key: string): boolean {
 		const cached = monthCache.get(key);
 		if (!cached) return false;
-		return Date.now() - cached.fetchedAt < CACHE_TTL;
+		return isFresh(cached.requestedAt);
 	}
 
 	// Fetch a single month and cache it
@@ -133,6 +132,7 @@ function createCalendarStore() {
 		if (isCacheValid(key)) return;
 
 		const order = ++lastOrder;
+		const requestedAt = Date.now();
 		const response = await calendarApi.getMonth(month, year);
 		// Read before the approved vacations changed: use the newer answer, or ask again
 		if (order < refreshOrder) return fetchMonth(month, year);
@@ -142,7 +142,7 @@ function createCalendarStore() {
 		// Reassign a new Map so dependents re-run (Maps in $state are not deeply reactive)
 		monthCache = new Map([
 			...monthCache,
-			[key, { vacations: response.vacations, fetchedAt: Date.now(), order }]
+			[key, { vacations: response.vacations, requestedAt, order }]
 		]);
 	}
 
@@ -229,7 +229,7 @@ function createCalendarStore() {
 	async function refresh(): Promise<void> {
 		refreshOrder = ++lastOrder;
 		monthCache = new Map(
-			[...monthCache].map(([key, cached]) => [key, { ...cached, fetchedAt: 0 }])
+			[...monthCache].map(([key, cached]) => [key, { ...cached, requestedAt: 0 }])
 		);
 		await fetchOverview();
 	}

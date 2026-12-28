@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount } from 'svelte';
 	import { auth } from '#lib/stores/auth.svelte.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { vacation } from '#lib/stores/vacation.svelte.js';
 	import { calendar } from '#lib/stores/calendar.svelte.js';
-	import { clock } from '#lib/stores/clock.svelte.js';
+	import { everyQuarterHour } from '#lib/stores/clock.svelte.js';
 	import { settingsApi, type PublicSettings } from '#lib/api/settings.js';
 	import AdminSection from '#lib/components/features/dashboard/AdminSection.svelte';
 	import EmployeeSection from '#lib/components/features/dashboard/EmployeeSection.svelte';
@@ -18,15 +18,18 @@
 	let publicSettings = $state<PublicSettings | null>(null);
 
 	onMount(() => {
-		vacation.fetchRequests();
+		loadOverview();
 		loadSettings();
 		if (auth.isAdmin) loadAdmin();
 	});
 
-	// The team overview moves on with the day, which can change while the page is open
-	$effect(() => {
-		if (clock.today) untrack(() => calendar.fetchOverview());
-	});
+	// The balance and the team overview move on with the day, which can change while the page is open
+	everyQuarterHour(loadOverview);
+
+	function loadOverview() {
+		vacation.fetchRequests();
+		calendar.fetchOverview();
+	}
 
 	const teamError = $derived(
 		calendar.overviewError ??

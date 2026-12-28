@@ -3,6 +3,7 @@ package handler_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -44,7 +45,7 @@ func newTestVacationService(
 	settingsRepo *testutil.MockSettingsRepository,
 ) *service.VacationService {
 	return service.NewVacationService(vacationRepo, &testutil.MockTransactor{
-		Repos: repository.Repositories{Users: userRepo, Vacations: vacationRepo, Settings: settingsRepo},
+		Repos: repository.Repositories{Users: userRepo, Vacations: vacationRepo, Balances: balancesOf(userRepo), Settings: settingsRepo},
 	})
 }
 
@@ -85,11 +86,11 @@ func TestCreate_Success_Employee(t *testing.T) {
 	userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
 		if id == "user-1" {
 			return &domain.User{
-				ID:              "user-1",
-				Email:           "employee@test.com",
-				Name:            "Test Employee",
-				Role:            domain.RoleEmployee,
-				VacationBalance: 20,
+				ID:         "user-1",
+				Email:      "employee@test.com",
+				Name:       "Test Employee",
+				Role:       domain.RoleEmployee,
+				YearlyDays: new(20),
 			}, nil
 		}
 		return nil, nil
@@ -112,7 +113,7 @@ func TestCreate_Success_Employee(t *testing.T) {
 				UserID:    "user-1",
 				StartDate: startDateISO,
 				EndDate:   endDateISO,
-				TotalDays: 2,
+				Days:      testutil.Days(startDateISO, 2),
 				Status:    domain.StatusPending,
 				CreatedAt: time.Now(),
 				UpdatedAt: time.Now(),
@@ -193,11 +194,11 @@ func TestCreate_InsufficientBalance(t *testing.T) {
 
 	userRepo.GetByIDFn = func(_ context.Context, id string) (*domain.User, error) {
 		return &domain.User{
-			ID:              "user-1",
-			Email:           "employee@test.com",
-			Name:            "Test Employee",
-			Role:            domain.RoleEmployee,
-			VacationBalance: 1, // only 1 day, requesting 2
+			ID:         "user-1",
+			Email:      "employee@test.com",
+			Name:       "Test Employee",
+			Role:       domain.RoleEmployee,
+			YearlyDays: new(1), // only 1 day, requesting 2
 		}, nil
 	}
 
@@ -262,7 +263,7 @@ func TestList_Success_NoFilters(t *testing.T) {
 	vacationRepo := &testutil.MockVacationRepository{}
 	userRepo := &testutil.MockUserRepository{
 		GetByIDFn: func(_ context.Context, id string) (*domain.User, error) {
-			return &domain.User{ID: id, VacationBalance: 12}, nil
+			return &domain.User{ID: id, YearlyDays: new(12)}, nil
 		},
 	}
 	settingsRepo := &testutil.MockSettingsRepository{}
@@ -278,7 +279,7 @@ func TestList_Success_NoFilters(t *testing.T) {
 				UserID:    "user-1",
 				StartDate: "2027-06-15",
 				EndDate:   "2027-06-20",
-				TotalDays: 5,
+				Days:      testutil.Days("2027-06-15", 5),
 				Status:    domain.StatusPending,
 				CreatedAt: now,
 				UpdatedAt: now,
@@ -288,7 +289,7 @@ func TestList_Success_NoFilters(t *testing.T) {
 				UserID:    "user-1",
 				StartDate: "2027-07-01",
 				EndDate:   "2027-07-05",
-				TotalDays: 4,
+				Days:      testutil.Days("2027-07-01", 4),
 				Status:    domain.StatusApproved,
 				CreatedAt: now,
 				UpdatedAt: now,
@@ -315,14 +316,19 @@ func TestList_Success_NoFilters(t *testing.T) {
 	assert.Len(t, resp.Requests, 2)
 	assert.Equal(t, "vac-1", resp.Requests[0].ID)
 	assert.Equal(t, "vac-2", resp.Requests[1].ID)
-	assert.Equal(t, 12, resp.VacationBalance)
+	require.Len(t, resp.Balances, 2)
+	year := time.Now().Year()
+	assert.Equal(t, &dto.BalanceResponse{
+		From: fmt.Sprintf("%d-01-01", year), To: fmt.Sprintf("%d-12-31", year), Total: 12, Left: 12, Available: 12,
+	}, resp.Balances[0])
+	assert.Equal(t, fmt.Sprintf("%d-01-01", year+1), resp.Balances[1].From)
 }
 
 func TestList_WithStatusFilter(t *testing.T) {
 	vacationRepo := &testutil.MockVacationRepository{}
 	userRepo := &testutil.MockUserRepository{
 		GetByIDFn: func(_ context.Context, id string) (*domain.User, error) {
-			return &domain.User{ID: id, VacationBalance: 12}, nil
+			return &domain.User{ID: id, YearlyDays: new(12)}, nil
 		},
 	}
 	settingsRepo := &testutil.MockSettingsRepository{}
@@ -338,7 +344,7 @@ func TestList_WithStatusFilter(t *testing.T) {
 				UserID:    "user-1",
 				StartDate: "2027-07-01",
 				EndDate:   "2027-07-05",
-				TotalDays: 4,
+				Days:      testutil.Days("2027-07-01", 4),
 				Status:    domain.StatusApproved,
 				CreatedAt: now,
 				UpdatedAt: now,
@@ -407,7 +413,7 @@ func TestGet_Success_OwnRequest(t *testing.T) {
 				UserName:  "Test Employee",
 				StartDate: "2027-06-15",
 				EndDate:   "2027-06-20",
-				TotalDays: 5,
+				Days:      testutil.Days("2027-06-15", 5),
 				Status:    domain.StatusPending,
 				CreatedAt: now,
 				UpdatedAt: now,
@@ -477,7 +483,7 @@ func TestGet_OtherUserRequest_NotAdmin(t *testing.T) {
 			UserID:    "other-user", // belongs to a different user
 			StartDate: "2027-06-15",
 			EndDate:   "2027-06-20",
-			TotalDays: 5,
+			Days:      testutil.Days("2027-06-15", 5),
 			Status:    domain.StatusPending,
 			CreatedAt: now,
 			UpdatedAt: now,
@@ -516,7 +522,7 @@ func TestGet_AdminCanViewAnyRequest(t *testing.T) {
 			UserName:  "Other Employee",
 			StartDate: "2027-06-15",
 			EndDate:   "2027-06-20",
-			TotalDays: 5,
+			Days:      testutil.Days("2027-06-15", 5),
 			Status:    domain.StatusPending,
 			CreatedAt: now,
 			UpdatedAt: now,
@@ -560,7 +566,7 @@ func TestCancel_Success(t *testing.T) {
 				UserID:    "user-1",
 				StartDate: "2027-06-15",
 				EndDate:   "2027-06-20",
-				TotalDays: 5,
+				Days:      testutil.Days("2027-06-15", 5),
 				Status:    domain.StatusPending, // must be pending to cancel
 				CreatedAt: now,
 				UpdatedAt: now,

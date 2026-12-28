@@ -23,7 +23,7 @@ Employees request vacation, admins approve or reject it, and everybody sees who 
 
 | | Employee (Crew) | Admin (Captain) |
 |---|---|---|
-| Request and cancel vacation, see the own balance | Yes | Yes |
+| Request and cancel vacation, see the own balances | Yes | Yes |
 | See the team calendar | Yes | Yes |
 | Choose which emails to get, change the own password | Yes | Yes |
 | Approve and reject requests | No | Yes |
@@ -131,16 +131,20 @@ The layouts only decide what is shown. What someone may do is decided by the API
 
 ### Someone requests vacation
 
-1. `VacationService.Create` checks the dates, counts the days that the weekend policy does not exclude, and refuses the request if it overlaps with another one or the balance is too low.
-2. The request is `pending`. It does not reserve any days.
+1. `VacationService.Create` checks the dates, counts the days that the weekend policy does not exclude, and refuses the request if it overlaps with another one or takes more days than are available. A vacation over the turn of the vacation year takes days from both years.
+2. The request is `pending`. It reserves its days, so that several requests together cannot take more than there is.
 3. Requests of admins are approved at once.
 4. The employee gets a confirmation, and the admins are asked for a decision.
 
 ### An admin decides
 
-1. Approving changes the status and deducts the days from the balance, in one transaction. If the balance has become too low, nothing changes.
+1. Approving changes the status, if enough days are left. Both happens in one transaction. Usually there are enough, because the request has reserved them, but an admin can have reduced the balance.
 2. Only pending requests can be approved, rejected or cancelled. SQL checks this while it writes, so of two admins who click at the same time, one gets an error.
 3. The employee gets an email.
+
+### A new vacation year begins
+
+Nothing has to happen. A vacation year starts on the first day of the month in the settings, and everybody has their yearly days in it: their own number, or the default. Vacations count in the year that their days are in, no matter when they were requested or approved. Days that are left do not carry over; an admin can add them with a correction.
 
 ### An email is sent
 
@@ -157,7 +161,8 @@ Every hour the API checks whether the newsletter is due today and has not been s
 | Decision | Reason |
 |----------|--------|
 | SQLite with one connection | A team's data is small, and a single file needs no server, is easy to back up and makes transactions simple. |
-| The balance is the number of days left, not a yearly allowance | It is what people ask for. Corrections by an admin need no history to calculate it. |
+| Balances are computed, not stored | A stored number has to be changed by every approval, reset every year, and is wrong for good after one mistake. A few hundred rows are quickly counted. |
+| Admins correct the days left, but the difference is stored | "12 days left" is what an admin knows. The difference stays right when requests are approved later. |
 | The API loads the user for every request | One indexed lookup in a local file. In exchange, the role is always current and sessions can be ended. |
 | Repositories run inside `Transactor.WithinTx` | Checks and the writes that depend on them happen together or not at all. |
 | The frontend changes data through stores | A change affects several places, e.g. an approval the pending list, the balance and the calendar. The store knows them all. |

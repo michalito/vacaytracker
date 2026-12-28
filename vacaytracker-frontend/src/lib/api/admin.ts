@@ -1,8 +1,9 @@
 import { request } from './client';
 import type {
-	User,
+	ManagedUser,
 	UserListResponse,
 	VacationRequest,
+	SeenBalance,
 	Settings,
 	SettingsForm,
 	CreateUserForm,
@@ -34,18 +35,18 @@ export const adminApi = {
 		return request(`/admin/users${query ? `?${query}` : ''}`);
 	},
 
-	createUser: (data: CreateUserForm): Promise<User> => {
+	createUser: (data: CreateUserForm): Promise<ManagedUser> => {
 		return request('/admin/users', {
 			method: 'POST',
 			body: JSON.stringify(data)
 		});
 	},
 
-	getUser: (id: string): Promise<User> => {
+	getUser: (id: string): Promise<ManagedUser> => {
 		return request(`/admin/users/${id}`);
 	},
 
-	updateUser: (id: string, data: UpdateUserForm): Promise<User> => {
+	updateUser: (id: string, data: UpdateUserForm): Promise<ManagedUser> => {
 		return request(`/admin/users/${id}`, {
 			method: 'PUT',
 			body: JSON.stringify(data)
@@ -63,25 +64,11 @@ export const adminApi = {
 		return request(`/admin/users/${id}`, { method: 'DELETE' });
 	},
 
-	updateBalance: (id: string, balance: number, expectedBalance: number): Promise<User> => {
+	/** Refused if the balance is no longer the one that the admin has seen */
+	setDaysLeft: (id: string, daysLeft: number, seen: SeenBalance): Promise<ManagedUser> => {
 		return request(`/admin/users/${id}/balance`, {
 			method: 'PUT',
-			body: JSON.stringify({ vacationBalance: balance, expectedBalance })
-		});
-	},
-
-	/** Refused if `expectedDefault` is no longer the default number of days */
-	resetAllBalances: (
-		expectedDefault: number
-	): Promise<{
-		success: boolean;
-		usersUpdated: number;
-		newBalance: number;
-		message: string;
-	}> => {
-		return request('/admin/users/reset-balances', {
-			method: 'POST',
-			body: JSON.stringify({ expectedDefault })
+			body: JSON.stringify({ daysLeft, expectedFrom: seen.from, expectedDaysLeft: seen.left })
 		});
 	},
 

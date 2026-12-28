@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import { userEvent, type UserEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '#lib/types/index.js';
@@ -8,13 +8,11 @@ vi.mock('#lib/api/admin.js', () => ({
 	adminApi: {
 		getSettings: vi.fn(),
 		updateSettings: vi.fn(),
-		sendNewsletter: vi.fn(),
-		resetAllBalances: vi.fn()
+		sendNewsletter: vi.fn()
 	}
 }));
 
 import { adminApi } from '#lib/api/admin.js';
-import { ApiException } from '#lib/api/client.js';
 import { admin } from '#lib/stores/admin.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import SettingsPage from './+page.svelte';
@@ -41,11 +39,11 @@ const daysInput = () => screen.getByLabelText('Default Vacation Days');
 const saveButton = () => screen.getByRole('button', { name: 'Save Changes' });
 
 // Without a layout, Bits does not show the options
-const dayOptions = () => screen.findAllByRole('option', { hidden: true });
+const options = () => screen.findAllByRole('option', { hidden: true });
 
 async function chooseDay(user: UserEvent, day: number) {
 	await user.click(screen.getByLabelText('Day of Month'));
-	await user.click((await dayOptions())[day - 1]);
+	await user.click((await options())[day - 1]);
 	await waitFor(() => expect(screen.queryAllByRole('option', { hidden: true })).toEqual([]));
 }
 
@@ -92,40 +90,34 @@ describe('admin settings page', () => {
 		expect(daysInput()).toHaveValue(28);
 	});
 
-	it('resets the balances to the number that the admin has confirmed', async () => {
+	// It changes everybody's balance
+	it('asks before it changes the vacation year', async () => {
 		const user = userEvent.setup();
-		const error = vi.spyOn(toast, 'error');
+		const month = screen.getByLabelText('Vacation Year Starts In');
+		await user.click(month);
+		await user.click((await options())[9]);
+		vi.mocked(adminApi.updateSettings).mockResolvedValue({ ...stored, vacationResetMonth: 10 });
+		vi.mocked(adminApi.getSettings).mockResolvedValue({ ...stored, vacationResetMonth: 10 });
 
-		// The server resets to the saved number of days, not to the edit
-		await user.clear(daysInput());
-		await user.type(daysInput(), '28');
-		await user.click(screen.getByRole('button', { name: 'Reset All Balances' }));
-		expect(await screen.findByRole('alertdialog')).toHaveTextContent('22 days');
-
-		// The number in the dialog must not change just before it is confirmed
-		await load(others);
-		expect(await screen.findByText(/saved default \(30 days\)/)).toBeInTheDocument();
-		expect(screen.getByRole('alertdialog')).toHaveTextContent('22 days');
-		vi.mocked(adminApi.resetAllBalances).mockRejectedValue(
-			new ApiException('DEFAULT_CHANGED', 'The default has changed', 409, { current: 30 })
-		);
-		await user.click(screen.getByRole('button', { name: 'Reset Balances' }));
-		expect(adminApi.resetAllBalances).toHaveBeenCalledWith(22);
-		expect(error).toHaveBeenCalledWith('Failed to reset balances', 'The default has changed');
-
-		// The new number needs a new confirmation
-		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-		await user.click(screen.getByRole('button', { name: 'Reset All Balances' }));
-		expect(await screen.findByRole('alertdialog')).toHaveTextContent('30 days');
+		await user.click(saveButton());
+		expect(await screen.findByRole('alertdialog')).toHaveTextContent('will start on 1 October');
 		await user.click(screen.getByRole('button', { name: 'Cancel' }));
 		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
-		expect(adminApi.resetAllBalances).toHaveBeenCalledTimes(1);
+		expect(adminApi.updateSettings).not.toHaveBeenCalled();
+		expect(month).toHaveTextContent('October');
+
+		await user.click(saveButton());
+		const dialog = await screen.findByRole('alertdialog');
+		await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }));
+		expect(adminApi.updateSettings).toHaveBeenCalledExactlyOnceWith({ vacationResetMonth: 10 });
+		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+		expect(saveButton()).toBeDisabled();
 	});
 
 	it('only offers the days that every month has', async () => {
 		await userEvent.setup().click(screen.getByLabelText('Day of Month'));
 
-		const days = await dayOptions();
+		const days = await options();
 		expect(days.map((day) => day.textContent.trim())).toEqual(
 			Array.from({ length: 28 }, (_, index) => String(index + 1))
 		);
@@ -138,7 +130,7 @@ describe('admin settings page', () => {
 
 		await load(others);
 		await waitFor(() =>
-			expect(screen.getByLabelText('Vacation Reset Month')).toHaveTextContent('July')
+			expect(screen.getByLabelText('Vacation Year Starts In')).toHaveTextContent('July')
 		);
 		expect(screen.getByRole('checkbox', { name: 'Friday' })).not.toBeChecked();
 		expect(screen.getByLabelText('Day of Month')).toHaveTextContent('2');
@@ -147,7 +139,7 @@ describe('admin settings page', () => {
 		await chooseDay(user, 28);
 		await load(stored);
 		await waitFor(() =>
-			expect(screen.getByLabelText('Vacation Reset Month')).toHaveTextContent('April')
+			expect(screen.getByLabelText('Vacation Year Starts In')).toHaveTextContent('April')
 		);
 		expect(screen.getByLabelText('Day of Month')).toHaveTextContent('28');
 	});
@@ -172,12 +164,11 @@ describe('admin settings page', () => {
 		expect(screen.getByRole('checkbox', { name: 'Sunday' })).toBeDisabled();
 		answer.resolve(changed);
 
-		expect(await screen.findByText(/saved default \(28 days\)/)).toBeInTheDocument();
+		await waitFor(() => expect(daysInput()).toBeEnabled());
 		expect(adminApi.updateSettings).toHaveBeenCalledExactlyOnceWith({
 			defaultVacationDays: 28,
 			newsletter: { dayOfMonth: 28 }
 		});
-		await waitFor(() => expect(daysInput()).toBeEnabled());
 		expect(daysInput()).toHaveValue(28);
 		expect(saveButton()).toBeDisabled();
 	});

@@ -12,6 +12,7 @@ vi.mock('#lib/api/calendar.js', () => ({ calendarApi: { getMonth: vi.fn() } }));
 vi.mock('#lib/api/settings.js', () => ({ settingsApi: { getPublic: vi.fn() } }));
 vi.mock('#lib/api/vacation.js', () => ({ vacationApi: { list: vi.fn() } }));
 
+import { mockBalance, mockYear } from '#lib/__mocks__/balance.js';
 import { adminApi } from '#lib/api/admin.js';
 import { authApi } from '#lib/api/auth.js';
 import { calendarApi } from '#lib/api/calendar.js';
@@ -27,7 +28,6 @@ const captain: User = {
 	email: 'captain@example.com',
 	name: 'Captain Hook',
 	role: 'admin',
-	vacationBalance: 20,
 	emailPreferences: { vacationUpdates: true, weeklyDigest: false, teamNotifications: true }
 };
 
@@ -66,8 +66,9 @@ describe('dashboard page', () => {
 		vi.mocked(vacationApi.list).mockRejectedValue(new Error('Requests are down'));
 		vi.mocked(adminApi.pendingRequests).mockResolvedValue({ requests: [pending], total: 1 });
 		vi.mocked(adminApi.listUsers).mockResolvedValue({
-			users: [captain],
+			users: [{ ...captain, yearlyDays: null, balance: mockBalance() }],
 			pagination: { page: 1, limit: 1, total: 2, totalPages: 2 },
+			vacationYear: mockYear,
 			totalBalance: 0
 		});
 
@@ -75,8 +76,8 @@ describe('dashboard page', () => {
 
 		expect(await screen.findByText('Alice Smith')).toBeInTheDocument();
 		await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
-		// The balance from signing in, with a warning that it may be out of date
-		expect(figure('days left')).toHaveTextContent('20');
+		// Nothing about the balance and the requests is known, which the first alert says
+		expect(screen.queryByText('Your Vacation Balance')).not.toBeInTheDocument();
 		expect(screen.queryByRole('tab', { name: 'Pending' })).not.toBeInTheDocument();
 		// The size of the crew did load, the vacations did not: that is not the same as nobody
 		expect(figure('Total Crew')).toHaveTextContent('2');
@@ -84,10 +85,11 @@ describe('dashboard page', () => {
 		expect(figure('Upcoming This Week')).toHaveTextContent('–');
 		expect(screen.queryByText('No one is currently on vacation')).not.toBeInTheDocument();
 
-		vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0, vacationBalance: 12 });
+		const balances = [mockBalance({ used: 13 })];
+		vi.mocked(vacationApi.list).mockResolvedValue({ requests: [], total: 0, balances });
 		await retry('Your balance and requests could not be loaded');
 		expect(await screen.findByRole('tab', { name: 'Pending' })).toBeInTheDocument();
-		expect(figure('days left')).toHaveTextContent('12');
+		expect(figure('days available')).toHaveTextContent('12');
 
 		vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [], month: 1, year: 2030 });
 		await retry('The team overview could not be loaded');

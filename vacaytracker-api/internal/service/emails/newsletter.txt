@@ -24,7 +24,7 @@ Team members on vacation until {{.UpcomingUntil}}:
 === LOW BALANCES ===
 Only admins get this list. The following team members have few days left:
 {{- range .LowBalance}}
-- {{.Name}}: {{template "days" .VacationBalance}} remaining
+- {{.Name}}: {{template "days" .Balance.Left}} remaining
 {{- end}}
 {{- end}}
 {{- end}}

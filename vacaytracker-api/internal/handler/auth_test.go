@@ -30,7 +30,7 @@ const testJWTSecret = "test-secret-key-that-is-at-least-32-chars-long"
 
 // newTestUser builds a domain.User with a bcrypt password hash.
 // Uses bcrypt.MinCost so tests run fast.
-func newTestUser(id, email, name string, role domain.Role, balance int, password string) *domain.User {
+func newTestUser(id, email, name string, role domain.Role, password string) *domain.User {
 	hash, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
 	now := time.Now()
 	return &domain.User{
@@ -39,7 +39,6 @@ func newTestUser(id, email, name string, role domain.Role, balance int, password
 		PasswordHash:     string(hash),
 		Name:             name,
 		Role:             role,
-		VacationBalance:  balance,
 		EmailPreferences: domain.DefaultEmailPreferences(),
 		CreatedAt:        now,
 		UpdatedAt:        now,
@@ -60,7 +59,7 @@ func signedIn(userID string, role domain.Role) gin.HandlerFunc {
 func TestLogin_Success(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	user := newTestUser("user-1", "test@example.com", "Test User", domain.RoleEmployee, 25, "password123")
+	user := newTestUser("user-1", "test@example.com", "Test User", domain.RoleEmployee, "password123")
 
 	mockRepo := &testutil.MockUserRepository{
 		GetByEmailFn: func(ctx context.Context, email string) (*domain.User, error) {
@@ -93,7 +92,6 @@ func TestLogin_Success(t *testing.T) {
 	assert.Equal(t, "test@example.com", resp.User.Email)
 	assert.Equal(t, "Test User", resp.User.Name)
 	assert.Equal(t, "employee", resp.User.Role)
-	assert.Equal(t, 25, resp.User.VacationBalance)
 }
 
 func TestLogin_InvalidJSON(t *testing.T) {
@@ -202,7 +200,7 @@ func TestLogin_WrongEmail_UserNotFound(t *testing.T) {
 func TestLogin_WrongPassword(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	user := newTestUser("user-1", "test@example.com", "Test User", domain.RoleEmployee, 25, "correctPassword")
+	user := newTestUser("user-1", "test@example.com", "Test User", domain.RoleEmployee, "correctPassword")
 
 	mockRepo := &testutil.MockUserRepository{
 		GetByEmailFn: func(ctx context.Context, email string) (*domain.User, error) {
@@ -236,7 +234,7 @@ func TestLogin_WrongPassword(t *testing.T) {
 func TestMe_Success(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	user := newTestUser("user-1", "test@example.com", "Test User", domain.RoleEmployee, 25, "password123")
+	user := newTestUser("user-1", "test@example.com", "Test User", domain.RoleEmployee, "password123")
 
 	mockRepo := &testutil.MockUserRepository{
 		GetByIDFn: func(ctx context.Context, id string) (*domain.User, error) {
@@ -268,7 +266,6 @@ func TestMe_Success(t *testing.T) {
 	assert.Equal(t, "test@example.com", resp.Email)
 	assert.Equal(t, "Test User", resp.Name)
 	assert.Equal(t, "employee", resp.Role)
-	assert.Equal(t, 25, resp.VacationBalance)
 }
 
 func TestMe_UserNotFound(t *testing.T) {
@@ -307,7 +304,7 @@ func TestMe_UserNotFound(t *testing.T) {
 func TestChangePassword_Success(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	user := newTestUser("user-1", "test@example.com", "Test User", domain.RoleEmployee, 25, "oldPassword1")
+	user := newTestUser("user-1", "test@example.com", "Test User", domain.RoleEmployee, "oldPassword1")
 
 	mockRepo := &testutil.MockUserRepository{
 		GetByIDFn: func(ctx context.Context, id string) (*domain.User, error) {
@@ -380,7 +377,7 @@ func TestChangePassword_InvalidBody(t *testing.T) {
 func TestChangePassword_WrongCurrentPassword(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	user := newTestUser("user-1", "test@example.com", "Test User", domain.RoleEmployee, 25, "realPassword")
+	user := newTestUser("user-1", "test@example.com", "Test User", domain.RoleEmployee, "realPassword")
 
 	mockRepo := &testutil.MockUserRepository{
 		GetByIDFn: func(ctx context.Context, id string) (*domain.User, error) {
@@ -420,7 +417,7 @@ func TestChangePassword_WrongCurrentPassword(t *testing.T) {
 func TestUpdateEmailPreferences_Success(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	user := newTestUser("user-1", "test@example.com", "Test User", domain.RoleEmployee, 25, "password123")
+	user := newTestUser("user-1", "test@example.com", "Test User", domain.RoleEmployee, "password123")
 
 	// After update, GetByID returns the user with modified preferences.
 	updatedUser := *user // shallow copy

@@ -7,10 +7,12 @@ import (
 	"log"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 
+	"vacaytracker-api/internal/domain"
 	"vacaytracker-api/internal/dto"
 )
 
@@ -30,12 +32,19 @@ func TestAbortWithError(t *testing.T) {
 	}
 
 	t.Run("sends a business rule violation as it is", func(t *testing.T) {
+		year := domain.VacationYear{
+			First: time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC),
+			Last:  time.Date(2027, time.December, 31, 0, 0, 0, 0, time.UTC),
+		}
 		logged := captureLog(t)
-		rec := serve(nil, fail(fmt.Errorf("wrapped: %w", dto.ErrBalanceChangedError(7))))
+		rec := serve(nil, fail(fmt.Errorf("wrapped: %w", dto.ErrInsufficientBalanceError(4, 3, year))))
 
-		assert.Equal(t, http.StatusConflict, rec.Code)
-		assert.JSONEq(t, `{"code":"BALANCE_CHANGED","message":"The balance has changed to 7 in the meantime","details":{"current":7}}`,
-			rec.Body.String())
+		assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+		assert.JSONEq(t, `{
+			"code": "INSUFFICIENT_BALANCE",
+			"message": "Not enough vacation days from 1 January 2027 to 31 December 2027: 4 requested, 3 available",
+			"details": {"requested": 4, "available": 3, "from": "2027-01-01", "to": "2027-12-31"}
+		}`, rec.Body.String())
 		assert.Empty(t, logged.String())
 	})
 

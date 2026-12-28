@@ -54,7 +54,7 @@ func (h *VacationHandler) Create(c *gin.Context) {
 }
 
 // List handles GET /api/vacation/requests
-// Lists vacation requests for the current user, with their balance
+// Lists vacation requests for the current user, with their balances
 func (h *VacationHandler) List(c *gin.Context) {
 	userID := middleware.GetUserID(c)
 
@@ -85,7 +85,7 @@ func (h *VacationHandler) List(c *gin.Context) {
 		year = &parsed
 	}
 
-	requests, balance, err := h.vacationService.ListByUser(c.Request.Context(), userID, status, year)
+	requests, balances, err := h.vacationService.ListByUser(c.Request.Context(), userID, status, year)
 	if err != nil {
 		respondError(c, err)
 		return
@@ -97,12 +97,17 @@ func (h *VacationHandler) List(c *gin.Context) {
 		responses[i] = dto.ToVacationRequestResponse(req)
 	}
 
+	balanceResponses := make([]*dto.BalanceResponse, len(balances))
+	for i, balance := range balances {
+		balanceResponses[i] = dto.ToBalanceResponse(balance)
+	}
+
 	c.JSON(http.StatusOK, dto.OwnVacationListResponse{
 		VacationListResponse: dto.VacationListResponse{
 			Requests: responses,
 			Total:    len(responses),
 		},
-		VacationBalance: balance,
+		Balances: balanceResponses,
 	})
 }
 

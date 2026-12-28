@@ -20,11 +20,13 @@ Paths are relative to `vacaytracker-api/internal/`.
 | Service | File | Responsible for |
 |---------|------|-----------------|
 | **AuthService** | `service/auth.go` | Passwords, login, tokens, who a token belongs to, email preferences, the first admin, `server reset-password` |
-| **UserService** | `service/user.go` | Users, their balances, new passwords for them |
+| **UserService** | `service/user.go` | Users, corrections of their balances, new passwords for them |
 | **VacationService** | `service/vacation.go` | Requests: create, cancel, approve, reject, list; counting business days |
 | **SettingsService** | `service/settings.go` | Weekend policy, newsletter, defaults |
 | **EmailService** | `service/email.go` | Who gets which email; previews and test emails |
 | **NewsletterService** | `service/newsletter.go` | Content, recipients and schedule of the newsletter |
+
+`service/balance.go` has what several services need to check and correct balances within their transactions. How a balance is made up is in `domain/balance.go`.
 
 Behind the `EmailService`: `service/outbox.go` (queue, repeated attempts), `service/email_templates.go` with the files in `service/emails/`, and `resend/` (client for the API).
 
@@ -53,7 +55,7 @@ All routes are listed in `server/router.go` and described in [02-api-specificati
 
 ### Repositories
 
-The interfaces are in `repository/interfaces.go`, the SQLite versions in `repository/sqlite/`: **UserRepository**, **VacationRepository**, **SettingsRepository**, and **Transactor**, which runs a function with repositories that share a transaction. `migrate.go` runs the migrations, `backup.go` copies the database.
+The interfaces are in `repository/interfaces.go`, the SQLite versions in `repository/sqlite/`: **UserRepository**, **VacationRepository**, **BalanceRepository**, **SettingsRepository**, and **Transactor**, which runs a function with repositories that share a transaction. `migrate.go` runs the migrations, `backup.go` copies the database.
 
 ---
 
@@ -88,7 +90,7 @@ Paths are relative to `vacaytracker-frontend/src/lib/`.
 |-----------|-------|
 | `dashboard/`**EmployeeSection** | Own balance and requests, and who else is away |
 | `dashboard/`**AdminSection** | Figures about the team and the requests to review |
-| `dashboard/`**VacationBalanceCard** | Days left, used and upcoming |
+| `dashboard/`**VacationBalanceCard** | Days available, waiting for approval, upcoming and used, and what is available next year |
 | `vacation/`**RequestModal** | The form for a new request, with a preview of the days it takes |
 | `vacation/`**RequestTabs**, **EnhancedRequestCard** | Own requests: pending, upcoming, past |
 | `vacation/`**TeamVacationList**, **TeamVacationSection**, **AvatarRow**, **VacationAvatarItem** | Who is away now and soon |
@@ -97,7 +99,7 @@ Paths are relative to `vacaytracker-frontend/src/lib/`.
 | `admin/`**PendingRequests** | Requests to review, with the dialogs for it |
 | `admin/`**UserTable**, **UserModal** | List of users, form for one user |
 | `admin/`**PasswordModal** | Gives a user a new password |
-| `admin/`**BalanceEditor** | Corrects one balance |
+| `admin/`**BalanceEditor** | Corrects how many days one user has left |
 | `admin/`**WeekendPolicy**, **NewsletterSettings**, **EmailTestPanel** | Parts of the settings page |
 | `auth/`**PasswordChange**, **EmailPreferences** | The user's own settings |
 
@@ -105,12 +107,12 @@ Paths are relative to `vacaytracker-frontend/src/lib/`.
 
 | Store | Holds |
 |-------|-------|
-| **auth** | The signed-in user, including their balance |
-| **vacation** | Their requests, and how many days are used and upcoming |
+| **auth** | The signed-in user |
+| **vacation** | Their requests, and their balances of this vacation year and the next |
 | **admin** | Users, pending requests and settings |
 | **calendar** | The team's vacations by month, the view and the filter |
 | **toast** | Notifications |
-| **clock** | Today's date, which changes at midnight |
+| **clock** | Today's date, which changes at midnight. `everyQuarterHour()` reloads what depends on the day of the server |
 
 ### API (`api/`)
 
@@ -122,6 +124,7 @@ Paths are relative to `vacaytracker-frontend/src/lib/`.
 |------|-----|
 | `date.ts` | Parsing, formatting, calendar days, counting business days |
 | `changes.ts` | What an admin changed in a form, so that only that is sent |
+| `cache.ts` | How long loaded data is shown without asking for it again |
 | `sequence.ts` | Ignoring outdated answers of overlapping requests |
 | `colors.ts` | A colour per user |
 | `limits.ts` | Limits that the API also enforces |

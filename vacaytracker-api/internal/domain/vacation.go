@@ -21,7 +21,7 @@ type VacationRequest struct {
 	UserEmail       string         `json:"userEmail,omitempty"` // Populated from JOIN
 	StartDate       string         `json:"startDate"`           // Format: YYYY-MM-DD
 	EndDate         string         `json:"endDate"`             // Format: YYYY-MM-DD
-	TotalDays       int            `json:"totalDays"`
+	Days            []time.Time    `json:"days"`                // The days that count, in order
 	Reason          *string        `json:"reason,omitempty"`
 	Status          VacationStatus `json:"status"`
 	ReviewedBy      *string        `json:"reviewedBy,omitempty"`
@@ -29,6 +29,11 @@ type VacationRequest struct {
 	RejectionReason *string        `json:"rejectionReason,omitempty"`
 	CreatedAt       time.Time      `json:"createdAt"`
 	UpdatedAt       time.Time      `json:"updatedAt"`
+}
+
+// TotalDays returns how many days the request takes
+func (v *VacationRequest) TotalDays() int {
+	return len(v.Days)
 }
 
 // IsPending returns true if the request is pending review

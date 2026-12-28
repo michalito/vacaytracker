@@ -47,7 +47,7 @@ type requestEmailData struct {
 
 type newsletterData struct {
 	UserName string
-	// DaysLeft is the reader's own balance
+	// DaysLeft is what the reader has left of the vacation year
 	DaysLeft int
 	// Title says how often the newsletter comes
 	Title string
@@ -57,8 +57,8 @@ type newsletterData struct {
 	// Upcoming are the approved vacations from today until UpcomingUntil
 	Upcoming      []*domain.TeamVacation
 	UpcomingUntil string
-	// LowBalance are the employees with few days left, if the reader is an admin
-	LowBalance []*domain.User
+	// LowBalance are the users with few days left, if the reader is an admin
+	LowBalance []*domain.UserBalance
 }
 
 // EmailContent is an email without its recipient

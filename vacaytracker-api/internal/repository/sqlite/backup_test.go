@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,7 +22,7 @@ func newDatabase(t *testing.T) (db *sqlite.DB, path string) {
 	db, err := sqlite.New(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
-	require.NoError(t, db.RunMigrations())
+	require.NoError(t, db.RunMigrations(time.Now()))
 	testutil.CreateTestUser(t, sqlite.NewUserRepository(db), "anna", "anna@test.com", "Anna", domain.RoleAdmin, 20)
 	return db, path
 }
@@ -39,7 +40,7 @@ func TestRunMigrations_LeaveOtherApplicationsAlone(t *testing.T) {
 			_, err = db.Exec(schema)
 			require.NoError(t, err)
 
-			assert.ErrorContains(t, db.RunMigrations(), "belongs to another application")
+			assert.ErrorContains(t, db.RunMigrations(time.Now()), "belongs to another application")
 
 			var ours bool
 			require.NoError(t, db.QueryRow("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'vacation_requests')").Scan(&ours))
@@ -56,8 +57,8 @@ func TestRunMigrations_ContinueAnInterruptedStart(t *testing.T) {
 	_, err = db.Exec("CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))")
 	require.NoError(t, err)
 
-	require.NoError(t, db.RunMigrations())
-	assert.NoError(t, db.RunMigrations())
+	require.NoError(t, db.RunMigrations(time.Now()))
+	assert.NoError(t, db.RunMigrations(time.Now()))
 }
 
 func TestBackup_OfARunningServer(t *testing.T) {
@@ -68,7 +69,7 @@ func TestBackup_OfARunningServer(t *testing.T) {
 	// The server is in the middle of a change, which must neither be part of the backup nor stop it
 	tx, err := db.Begin()
 	require.NoError(t, err)
-	_, err = tx.Exec("UPDATE users SET vacation_balance = 5")
+	_, err = tx.Exec("UPDATE users SET yearly_days = 5")
 	require.NoError(t, err)
 	require.NoError(t, sqlite.Backup(ctx, path, target))
 	require.NoError(t, tx.Rollback())
@@ -76,11 +77,11 @@ func TestBackup_OfARunningServer(t *testing.T) {
 	copied, err := sqlite.New(target)
 	require.NoError(t, err)
 	defer copied.Close()
-	require.NoError(t, copied.RunMigrations())
+	require.NoError(t, copied.RunMigrations(time.Now()))
 	anna, err := sqlite.NewUserRepository(copied).GetByID(ctx, "anna")
 	require.NoError(t, err)
 	require.NotNil(t, anna)
-	assert.Equal(t, 20, anna.VacationBalance)
+	assert.Equal(t, 20, *anna.YearlyDays)
 	assert.NoFileExists(t, target+".partial")
 }
 
@@ -131,6 +132,8 @@ func TestBackup_Refuses(t *testing.T) {
 		"a database without an admin":      "UPDATE users SET role = 'employee'",
 		"a database with incomplete users": "ALTER TABLE users DROP COLUMN password_hash",
 		"a database without requests":      "DROP TABLE vacation_requests",
+		"a database without days":          "DROP TABLE vacation_days",
+		"a database without corrections":   "DROP TABLE balance_corrections",
 		"a database without settings":      "DROP TABLE settings",
 	} {
 		t.Run(name+", without leaving anything behind", func(t *testing.T) {

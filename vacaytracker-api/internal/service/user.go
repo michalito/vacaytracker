@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -18,6 +20,18 @@ type UserService struct {
 	userRepo    repository.UserRepository
 	transactor  repository.Transactor
 	authService *AuthService
+	now         func() time.Time
+}
+
+// UserPage is one page of the users that match a query, with figures over all of them
+type UserPage struct {
+	// VacationYear is the one that the balances are of
+	VacationYear domain.VacationYear
+	Users        []*domain.UserBalance
+	// Total is the number of matching users on all pages
+	Total int
+	// TotalBalance is the number of days left of the matching users on all pages
+	TotalBalance int
 }
 
 // NewUserService creates a new UserService
@@ -26,27 +40,27 @@ func NewUserService(userRepo repository.UserRepository, transactor repository.Tr
 		userRepo:    userRepo,
 		transactor:  transactor,
 		authService: authService,
+		now:         time.Now,
 	}
 }
 
-// Create creates a new user. Without an explicit balance the user gets the company's
-// default vacation days.
-func (s *UserService) Create(ctx context.Context, req dto.CreateUserRequest) (*domain.User, error) {
+// Create creates a new user
+func (s *UserService) Create(ctx context.Context, req dto.CreateUserRequest) (*domain.UserBalance, error) {
 	// Hash before the transaction: it is slow by design and would block the database
 	hash, err := s.authService.HashPassword(req.Password)
 	if err != nil {
 		return nil, err
 	}
 
-	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.User, error) {
-		return createUser(ctx, tx, req, hash)
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.UserBalance, error) {
+		return createUser(ctx, tx, req, hash, calendarDate(s.now()))
 	})
 }
 
 // Update updates a user's information. Fields that are absent from the request keep their value.
-func (s *UserService) Update(ctx context.Context, id string, req dto.UpdateUserRequest, currentUserID string) (*domain.User, error) {
-	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.User, error) {
-		return updateUser(ctx, tx, id, req, currentUserID)
+func (s *UserService) Update(ctx context.Context, id string, req dto.UpdateUserRequest, currentUserID string) (*domain.UserBalance, error) {
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.UserBalance, error) {
+		return updateUser(ctx, tx, id, req, currentUserID, calendarDate(s.now()))
 	})
 }
 
@@ -84,13 +98,15 @@ func (s *UserService) Delete(ctx context.Context, id, currentUserID string) erro
 }
 
 // GetByID retrieves a user by ID
-func (s *UserService) GetByID(ctx context.Context, id string) (*domain.User, error) {
-	return requireUser(ctx, s.userRepo, id)
+func (s *UserService) GetByID(ctx context.Context, id string) (*domain.UserBalance, error) {
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.UserBalance, error) {
+		return currentBalance(ctx, tx, id, calendarDate(s.now()))
+	})
 }
 
-// List lists all users with optional filtering and pagination. It reads in a transaction, so
-// that the totals and the users on the page describe the same moment.
-func (s *UserService) List(ctx context.Context, role *domain.Role, search string, page, limit int) (*repository.UserPage, error) {
+// List lists the users with optional filtering and pagination. The total takes the balances of all
+// matching users, so the page is cut out here and not in the database.
+func (s *UserService) List(ctx context.Context, role *domain.Role, search string, page, limit int) (*UserPage, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -98,47 +114,35 @@ func (s *UserService) List(ctx context.Context, role *domain.Role, search string
 		limit = 20
 	}
 
-	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*repository.UserPage, error) {
-		return tx.Users.GetAll(ctx, role, search, limit, (page-1)*limit)
-	})
-}
-
-// UpdateBalance sets a user's vacation balance to an absolute value. See setBalance for the
-// optional expected balance.
-func (s *UserService) UpdateBalance(ctx context.Context, id string, balance int, expected *int) (*domain.User, error) {
-	if balance < 0 {
-		return nil, dto.ErrValidationError("vacation balance cannot be negative")
-	}
-
-	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.User, error) {
-		user, err := requireUser(ctx, tx.Users, id)
-		if err != nil {
-			return nil, err
-		}
-		if err := setBalance(ctx, tx, user, balance, expected); err != nil {
-			return nil, err
-		}
-		return requireUser(ctx, tx.Users, id)
-	})
-}
-
-// ResetAllBalances sets every employee's vacation balance to the company's default vacation
-// days, unless that is no longer the expected number: this cannot be undone, so it only does what
-// the admin has seen. It returns the number of employees. Admins are not affected.
-func (s *UserService) ResetAllBalances(ctx context.Context, expectedDefault int) (employees int, err error) {
-	err = s.transactor.WithinTx(ctx, func(tx repository.Repositories) error {
+	result := &UserPage{}
+	users, err := withinTx(ctx, s.transactor, func(tx repository.Repositories) ([]*domain.UserBalance, error) {
+		today := calendarDate(s.now())
 		settings, err := tx.Settings.Get(ctx)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if settings.DefaultVacationDays != expectedDefault {
-			return dto.ErrDefaultChangedError(settings.DefaultVacationDays)
-		}
-		count, err := tx.Users.UpdateAllBalances(ctx, settings.DefaultVacationDays)
-		employees = int(count)
-		return err
+		result.VacationYear = settings.VacationYear(today)
+		return tx.Balances.List(ctx, role, search, result.VacationYear, today)
 	})
-	return employees, err
+	if err != nil {
+		return nil, err
+	}
+
+	result.Total = len(users)
+	for _, user := range users {
+		result.TotalBalance += user.Balance.Left()
+	}
+	if pages := slices.Collect(slices.Chunk(users, limit)); page <= len(pages) {
+		result.Users = pages[page-1]
+	}
+	return result, nil
+}
+
+// SetDaysLeft corrects how many days a user has left in the current vacation year
+func (s *UserService) SetDaysLeft(ctx context.Context, id string, req dto.SetDaysLeftRequest) (*domain.UserBalance, error) {
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.UserBalance, error) {
+		return setDaysLeft(ctx, tx, id, req, calendarDate(s.now()))
+	})
 }
 
 // ============================================
@@ -148,7 +152,7 @@ func (s *UserService) ResetAllBalances(ctx context.Context, expectedDefault int)
 // only ones they can reach (see repository.Transactor).
 // ============================================
 
-func createUser(ctx context.Context, tx repository.Repositories, req dto.CreateUserRequest, passwordHash string) (*domain.User, error) {
+func createUser(ctx context.Context, tx repository.Repositories, req dto.CreateUserRequest, passwordHash string, today time.Time) (*domain.UserBalance, error) {
 	exists, err := tx.Users.EmailExists(ctx, req.Email)
 	if err != nil {
 		return nil, err
@@ -163,30 +167,24 @@ func createUser(ctx context.Context, tx repository.Repositories, req dto.CreateU
 		PasswordHash:     passwordHash,
 		Name:             req.Name,
 		Role:             domain.Role(req.Role),
+		YearlyDays:       req.YearlyDays,
 		EmailPreferences: domain.DefaultEmailPreferences(),
 	}
 	if req.StartDate != "" {
 		user.StartDate = &req.StartDate
 	}
 
-	if req.VacationBalance != nil {
-		user.VacationBalance = *req.VacationBalance
-	} else {
-		settings, err := tx.Settings.Get(ctx)
-		if err != nil {
-			return nil, err
-		}
-		user.VacationBalance = settings.DefaultVacationDays
-	}
-
 	if err := tx.Users.Create(ctx, user); err != nil {
 		return nil, err
 	}
-
-	return requireUser(ctx, tx.Users, user.ID)
+	created, err := currentBalance(ctx, tx, user.ID, today)
+	if err != nil || req.DaysLeft == nil {
+		return created, err
+	}
+	return correctBalance(ctx, tx, created, *req.DaysLeft, req.ExpectedFrom, today)
 }
 
-func updateUser(ctx context.Context, tx repository.Repositories, id string, req dto.UpdateUserRequest, currentUserID string) (*domain.User, error) {
+func updateUser(ctx context.Context, tx repository.Repositories, id string, req dto.UpdateUserRequest, currentUserID string, today time.Time) (*domain.UserBalance, error) {
 	user, err := requireUser(ctx, tx.Users, id)
 	if err != nil {
 		return nil, err
@@ -232,26 +230,40 @@ func updateUser(ctx context.Context, tx repository.Repositories, id string, req 
 		}
 	}
 
+	if req.YearlyDays.Set {
+		user.YearlyDays = req.YearlyDays.Value
+	}
+
 	if err := tx.Users.UpdateProfile(ctx, user); err != nil {
 		return nil, err
 	}
-	if req.VacationBalance != nil {
-		if err := setBalance(ctx, tx, user, *req.VacationBalance, req.ExpectedBalance); err != nil {
-			return nil, err
-		}
-	}
 
-	return requireUser(ctx, tx.Users, id)
+	return currentBalance(ctx, tx, id, today)
 }
 
-// setBalance replaces the balance of a user read in the same transaction. An absolute value
-// takes back every approval since the admin looked at the balance, so a caller that says which
-// balance it expected is refused if the user has another one.
-func setBalance(ctx context.Context, tx repository.Repositories, user *domain.User, balance int, expected *int) error {
-	if expected != nil && *expected != user.VacationBalance {
-		return dto.ErrBalanceChangedError(user.VacationBalance)
+// setDaysLeft refuses to replace another number than the one the admin has seen: it would take back
+// what was approved in the meantime
+func setDaysLeft(ctx context.Context, tx repository.Repositories, id string, req dto.SetDaysLeftRequest, today time.Time) (*domain.UserBalance, error) {
+	user, err := currentBalance(ctx, tx, id, today)
+	if err != nil {
+		return nil, err
 	}
-	return tx.Users.UpdateVacationBalance(ctx, user.ID, balance)
+	if user.Balance.Left() != *req.ExpectedDaysLeft {
+		return nil, dto.ErrBalanceChangedError(user.Balance)
+	}
+	return correctBalance(ctx, tx, user, *req.DaysLeft, req.ExpectedFrom, today)
+}
+
+// correctBalance stores the difference to the number of days that will be left. It refuses a number
+// that was meant for another vacation year than the current one.
+func correctBalance(ctx context.Context, tx repository.Repositories, user *domain.UserBalance, daysLeft int, expectedFrom string, today time.Time) (*domain.UserBalance, error) {
+	if user.Balance.Year.First.Format(time.DateOnly) != expectedFrom {
+		return nil, dto.ErrBalanceChangedError(user.Balance)
+	}
+	if err := tx.Balances.Correct(ctx, user.ID, today, daysLeft-user.Balance.Left()); err != nil {
+		return nil, err
+	}
+	return currentBalance(ctx, tx, user.ID, today)
 }
 
 // replacePassword returns the user as of now. Hashing takes long enough for other changes to come
@@ -295,19 +307,6 @@ func requireUser(ctx context.Context, users repository.UserRepository, id string
 	}
 	if user == nil {
 		return nil, dto.ErrUserNotFoundError()
-	}
-	return user, nil
-}
-
-// requireAdmin loads a user that must be an admin. The middleware has checked that already, but
-// before the transaction in which it matters.
-func requireAdmin(ctx context.Context, users repository.UserRepository, id string) (*domain.User, error) {
-	user, err := requireUser(ctx, users, id)
-	if err != nil {
-		return nil, err
-	}
-	if !user.IsAdmin() {
-		return nil, dto.ErrAdminRequiredError()
 	}
 	return user, nil
 }

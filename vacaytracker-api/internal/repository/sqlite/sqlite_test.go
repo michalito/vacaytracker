@@ -19,7 +19,7 @@ func approveInTx(ctx context.Context, tx repository.Repositories) error {
 	if err := tx.Vacations.Review(ctx, "vac1", domain.StatusApproved, "admin1", nil); err != nil {
 		return err
 	}
-	return tx.Users.DeductVacationBalance(ctx, "user1", 5)
+	return tx.Balances.Correct(ctx, "user1", testutil.Days("2027-06-14", 1)[0], -5)
 }
 
 func TestWithinTx(t *testing.T) {
@@ -80,16 +80,16 @@ func TestWithinTx(t *testing.T) {
 
 			assert.ErrorIs(t, tt.run(ctx, db), tt.wantErr)
 
-			user, err := userRepo.GetByID(ctx, "user1")
-			require.NoError(t, err)
+			var corrections int
+			require.NoError(t, db.QueryRow("SELECT COUNT(*) FROM balance_corrections").Scan(&corrections))
 			request, err := vacRepo.GetByID(ctx, "vac1")
 			require.NoError(t, err)
 
 			if tt.wantCommitted {
-				assert.Equal(t, 20, user.VacationBalance)
+				assert.Equal(t, 1, corrections)
 				assert.Equal(t, domain.StatusApproved, request.Status)
 			} else {
-				assert.Equal(t, 25, user.VacationBalance)
+				assert.Zero(t, corrections)
 				assert.Equal(t, domain.StatusPending, request.Status)
 			}
 		})

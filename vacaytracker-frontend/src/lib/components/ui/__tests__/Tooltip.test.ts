@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
 import { describe, it, expect } from 'vitest';
+import { mockBalance } from '#lib/__mocks__/balance.js';
 import type { TeamVacation } from '#lib/types/index.js';
 import VacationEvent from '#lib/components/features/calendar/VacationEvent.svelte';
 import VacationBalanceCard from '#lib/components/features/dashboard/VacationBalanceCard.svelte';
@@ -10,7 +11,7 @@ import TooltipHarness from './TooltipHarness.svelte';
 describe('Tooltip trigger composition', () => {
 	it('does not nest the info button inside another button', () => {
 		const { container } = render(TooltipHarness, {
-			props: { component: VacationBalanceCard, props: { total: 25, used: 5, upcoming: 3 } }
+			props: { component: VacationBalanceCard, props: { balance: mockBalance() } }
 		});
 
 		expect(container.querySelector('button button')).toBeNull();

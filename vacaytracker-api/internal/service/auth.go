@@ -290,7 +290,6 @@ func (s *AuthService) CreateInitialAdmin(ctx context.Context, email, password, n
 		PasswordHash:     hash,
 		Name:             name,
 		Role:             domain.RoleAdmin,
-		VacationBalance:  domain.DefaultSettings().DefaultVacationDays,
 		EmailPreferences: domain.DefaultEmailPreferences(),
 	}
 

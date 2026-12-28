@@ -1,5 +1,6 @@
+import { untrack } from 'svelte';
 import { createSubscriber } from 'svelte/reactivity';
-import { formatDateISO } from '#lib/utils/date.js';
+import { formatDateISO, quarterHour } from '#lib/utils/date.js';
 
 const CHECK_INTERVAL = 60 * 1000; // 1 minute
 
@@ -18,3 +19,18 @@ export const clock = {
 		return formatDateISO(new Date());
 	}
 };
+
+/**
+ * Calls back every quarter of an hour while the component exists. Call it during its setup, to reload
+ * what depends on the day: the server goes by its own, which can begin at any hour here.
+ */
+export function everyQuarterHour(callback: () => void): void {
+	let last = quarterHour(Date.now());
+	$effect(() => {
+		subscribe();
+		const current = quarterHour(Date.now());
+		if (current === last) return;
+		last = current;
+		untrack(callback);
+	});
+}

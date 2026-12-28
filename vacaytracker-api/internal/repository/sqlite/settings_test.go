@@ -372,7 +372,7 @@ func TestMigration_IdempotentRerun(t *testing.T) {
 	db := testutil.SetupTestDB(t)
 
 	// Run migrations a second time; already-applied migrations should be skipped.
-	err := db.RunMigrations()
+	err := db.RunMigrations(time.Now())
 	require.NoError(t, err, "running migrations a second time should not error")
 
 	// Verify the database is still functional

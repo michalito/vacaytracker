@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+
 	"vacaytracker-api/internal/domain"
 )
 
@@ -84,7 +86,7 @@ func TestParseDDMMYYYY(t *testing.T) {
 	}
 }
 
-func TestCalculateBusinessDays(t *testing.T) {
+func TestBusinessDays(t *testing.T) {
 	// Helper to create dates
 	date := func(year, month, day int) time.Time {
 		return time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
@@ -95,7 +97,7 @@ func TestCalculateBusinessDays(t *testing.T) {
 		start  time.Time
 		end    time.Time
 		policy domain.WeekendPolicy
-		want   int
+		want   []int // days of the month
 	}{
 		{
 			name:  "single weekday - Monday",
@@ -105,7 +107,7 @@ func TestCalculateBusinessDays(t *testing.T) {
 				ExcludeWeekends: true,
 				ExcludedDays:    []int{0, 6}, // Sunday, Saturday
 			},
-			want: 1,
+			want: []int{1},
 		},
 		{
 			name:  "single weekend day - Saturday",
@@ -115,7 +117,7 @@ func TestCalculateBusinessDays(t *testing.T) {
 				ExcludeWeekends: true,
 				ExcludedDays:    []int{0, 6},
 			},
-			want: 0,
+			want: nil,
 		},
 		{
 			name:  "full week Mon-Sun excluding weekends",
@@ -125,7 +127,7 @@ func TestCalculateBusinessDays(t *testing.T) {
 				ExcludeWeekends: true,
 				ExcludedDays:    []int{0, 6},
 			},
-			want: 5, // Mon-Fri
+			want: []int{1, 2, 3, 4, 5},
 		},
 		{
 			name:  "full week Mon-Sun including weekends",
@@ -135,7 +137,7 @@ func TestCalculateBusinessDays(t *testing.T) {
 				ExcludeWeekends: false,
 				ExcludedDays:    []int{},
 			},
-			want: 7, // All days
+			want: []int{1, 2, 3, 4, 5, 6, 7},
 		},
 		{
 			name:  "two weeks excluding weekends",
@@ -145,7 +147,7 @@ func TestCalculateBusinessDays(t *testing.T) {
 				ExcludeWeekends: true,
 				ExcludedDays:    []int{0, 6},
 			},
-			want: 10, // 2 weeks x 5 weekdays
+			want: []int{1, 2, 3, 4, 5, 8, 9, 10, 11, 12},
 		},
 		{
 			name:  "Friday to Monday excluding weekends",
@@ -155,7 +157,7 @@ func TestCalculateBusinessDays(t *testing.T) {
 				ExcludeWeekends: true,
 				ExcludedDays:    []int{0, 6},
 			},
-			want: 2, // Friday + Monday
+			want: []int{5, 8},
 		},
 		{
 			name:  "only Saturday and Sunday",
@@ -165,7 +167,7 @@ func TestCalculateBusinessDays(t *testing.T) {
 				ExcludeWeekends: true,
 				ExcludedDays:    []int{0, 6},
 			},
-			want: 0,
+			want: nil,
 		},
 		{
 			name:  "custom excluded day - Friday only",
@@ -175,7 +177,7 @@ func TestCalculateBusinessDays(t *testing.T) {
 				ExcludeWeekends: true,
 				ExcludedDays:    []int{5}, // Friday only
 			},
-			want: 6, // Mon, Tue, Wed, Thu, Sat, Sun
+			want: []int{1, 2, 3, 4, 6, 7},
 		},
 		{
 			name:  "Middle East weekend - Friday and Saturday",
@@ -185,21 +187,22 @@ func TestCalculateBusinessDays(t *testing.T) {
 				ExcludeWeekends: true,
 				ExcludedDays:    []int{5, 6}, // Friday, Saturday
 			},
-			want: 5, // Sun, Mon, Tue, Wed, Thu
+			want: []int{1, 2, 3, 4, 7},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := calculateBusinessDays(tt.start, tt.end, tt.policy)
-			if got != tt.want {
-				t.Errorf("calculateBusinessDays() = %d, want %d", got, tt.want)
+			var got []int
+			for _, day := range businessDays(tt.start, tt.end, tt.policy) {
+				got = append(got, day.Day())
 			}
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
 
-func TestCalculateBusinessDays_EdgeCases(t *testing.T) {
+func TestBusinessDays_EdgeCases(t *testing.T) {
 	date := func(year, month, day int) time.Time {
 		return time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
 	}
@@ -216,7 +219,7 @@ func TestCalculateBusinessDays_EdgeCases(t *testing.T) {
 		// Wait - Jan 2025: 1st is Wednesday
 		// Weekends: 4-5, 11-12, 18-19, 25-26 = 8 weekend days
 		// 31 - 8 = 23 business days
-		got := calculateBusinessDays(date(2025, 1, 1), date(2025, 1, 31), standardPolicy)
+		got := len(businessDays(date(2025, 1, 1), date(2025, 1, 31), standardPolicy))
 		if got != 23 {
 			t.Errorf("January 2025 business days = %d, want 23", got)
 		}
@@ -227,7 +230,7 @@ func TestCalculateBusinessDays_EdgeCases(t *testing.T) {
 		// Feb 2024: Thu Feb 1 to Thu Feb 29 (leap year)
 		// Weekends: 3-4, 10-11, 17-18, 24-25 = 8 weekend days
 		// 29 - 8 = 21 business days
-		got := calculateBusinessDays(date(2024, 2, 1), date(2024, 2, 29), standardPolicy)
+		got := len(businessDays(date(2024, 2, 1), date(2024, 2, 29), standardPolicy))
 		if got != 21 {
 			t.Errorf("February 2024 business days = %d, want 21", got)
 		}
@@ -238,7 +241,7 @@ func TestCalculateBusinessDays_EdgeCases(t *testing.T) {
 		// Dec 30, 2025 is Tuesday, Dec 31 is Wednesday
 		// Jan 1, 2026 is Thursday, Jan 2 is Friday
 		// All weekdays = 4
-		got := calculateBusinessDays(date(2025, 12, 30), date(2026, 1, 2), standardPolicy)
+		got := len(businessDays(date(2025, 12, 30), date(2026, 1, 2), standardPolicy))
 		if got != 4 {
 			t.Errorf("Year crossing business days = %d, want 4", got)
 		}

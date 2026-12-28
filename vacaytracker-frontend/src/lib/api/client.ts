@@ -1,4 +1,4 @@
-import type { ApiError } from '#lib/types/index.js';
+import type { ApiError, SeenBalance } from '#lib/types/index.js';
 
 const API_BASE = '/api';
 
@@ -20,9 +20,9 @@ export function isStateConflict(error: unknown): boolean {
 }
 
 /** The current balance, if the server refused to replace one that has changed in the meantime */
-export function getChangedBalance(error: unknown): number | undefined {
+export function getChangedBalance(error: unknown): SeenBalance | undefined {
 	if (!(error instanceof ApiException) || error.code !== 'BALANCE_CHANGED') return undefined;
-	return Number(error.details?.current);
+	return error.details as SeenBalance;
 }
 
 function getAuthToken(): string | null {

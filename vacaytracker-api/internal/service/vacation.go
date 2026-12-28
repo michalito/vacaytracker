@@ -14,8 +14,7 @@ import (
 )
 
 // VacationService handles the life of a vacation request: created, then approved, rejected
-// or cancelled. A request's days leave the user's balance in the same transaction that
-// approves it.
+// or cancelled. A pending request reserves its days, an approved one takes them.
 //
 // Business rule violations are returned as *dto.AppError. Any other error is unexpected.
 type VacationService struct {
@@ -49,12 +48,9 @@ func (s *VacationService) Create(ctx context.Context, userID string, req dto.Cre
 	if endDate.Before(startDate) {
 		return nil, dto.ErrInvalidDateRangeError()
 	}
-	if startDate.Before(calendarDate(s.now())) {
-		return nil, dto.ErrDateInPastError()
-	}
 
 	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.VacationRequest, error) {
-		return createRequest(ctx, tx, userID, startDate, endDate, req.Reason)
+		return createRequest(ctx, tx, userID, startDate, endDate, req.Reason, calendarDate(s.now()))
 	})
 }
 
@@ -65,10 +61,10 @@ func (s *VacationService) Cancel(ctx context.Context, requestID, userID string) 
 	})
 }
 
-// Approve approves a pending request and deducts its days from the user's balance
+// Approve approves a pending request
 func (s *VacationService) Approve(ctx context.Context, requestID, adminID string) (*domain.VacationRequest, error) {
 	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.VacationRequest, error) {
-		return approveRequest(ctx, tx, requestID, adminID)
+		return approveRequest(ctx, tx, requestID, adminID, calendarDate(s.now()))
 	})
 }
 
@@ -84,19 +80,30 @@ func (s *VacationService) GetByID(ctx context.Context, requestID string) (*domai
 	return requireRequest(ctx, s.vacationRepo, requestID)
 }
 
-// ListByUser retrieves a user's vacation requests and balance. An approval changes both, so
-// they are read in one transaction.
-func (s *VacationService) ListByUser(ctx context.Context, userID string, status *domain.VacationStatus, year *int) (requests []*domain.VacationRequest, balance int, err error) {
+// ListByUser retrieves a user's vacation requests, and the balances of this vacation year and the
+// next. An approval changes both, so they are read in one transaction.
+func (s *VacationService) ListByUser(ctx context.Context, userID string, status *domain.VacationStatus, year *int) (requests []*domain.VacationRequest, balances []domain.Balance, err error) {
 	err = s.transactor.WithinTx(ctx, func(tx repository.Repositories) error {
-		user, err := requireUser(ctx, tx.Users, userID)
+		today := calendarDate(s.now())
+		settings, err := tx.Settings.Get(ctx)
 		if err != nil {
 			return err
 		}
-		balance = user.VacationBalance
+		thisYear := settings.VacationYear(today)
+		for _, vacationYear := range []domain.VacationYear{thisYear, thisYear.Next()} {
+			user, err := requireBalance(ctx, tx, userID, vacationYear, today)
+			if err != nil {
+				return err
+			}
+			balances = append(balances, user.Balance)
+		}
 		requests, err = tx.Vacations.ListByUser(ctx, userID, status, year)
 		return err
 	})
-	return requests, balance, err
+	if err != nil {
+		return nil, nil, err
+	}
+	return requests, balances, nil
 }
 
 // ListPending retrieves all pending vacation requests (for admin)
@@ -125,14 +132,21 @@ func (s *VacationService) ListTeam(ctx context.Context, month, year int) ([]*dom
 // only ones they can reach (see repository.Transactor).
 // ============================================
 
-func createRequest(ctx context.Context, tx repository.Repositories, userID string, startDate, endDate time.Time, reason string) (*domain.VacationRequest, error) {
+func createRequest(ctx context.Context, tx repository.Repositories, userID string, startDate, endDate time.Time, reason string, today time.Time) (*domain.VacationRequest, error) {
+	if startDate.Before(today) {
+		return nil, dto.ErrDateInPastError()
+	}
 	settings, err := tx.Settings.Get(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	totalDays := calculateBusinessDays(startDate, endDate, settings.WeekendPolicy)
-	if totalDays == 0 {
+	// Later, the yearly days and the vacation year itself are too likely to be different ones
+	if limit := settings.VacationYear(today).Next().Last; endDate.After(limit) {
+		return nil, dto.ErrTooFarAheadError(limit)
+	}
+	days := businessDays(startDate, endDate, settings.WeekendPolicy)
+	if len(days) == 0 {
 		return nil, dto.ErrValidationError("selected dates result in zero vacation days")
 	}
 
@@ -140,17 +154,17 @@ func createRequest(ctx context.Context, tx repository.Repositories, userID strin
 	if err != nil {
 		return nil, err
 	}
-	if user.VacationBalance < totalDays {
-		return nil, dto.ErrInsufficientBalanceError(totalDays, user.VacationBalance)
-	}
 
 	request := &domain.VacationRequest{
 		ID:        uuid.New().String(),
 		UserID:    userID,
 		StartDate: startDate.Format(time.DateOnly),
 		EndDate:   endDate.Format(time.DateOnly),
-		TotalDays: totalDays,
+		Days:      days,
 		Status:    domain.StatusPending,
+	}
+	if user.IsAdmin() {
+		request.Status = domain.StatusApproved
 	}
 	if reason != "" {
 		request.Reason = &reason
@@ -165,12 +179,10 @@ func createRequest(ctx context.Context, tx repository.Repositories, userID strin
 		return nil, dto.ErrOverlappingRequestError()
 	}
 
-	if user.IsAdmin() {
-		request.Status = domain.StatusApproved
-		if err := tx.Users.DeductVacationBalance(ctx, userID, totalDays); err != nil {
-			return nil, err
-		}
+	if err := requireDays(ctx, tx, settings, request, today, domain.Balance.Available); err != nil {
+		return nil, err
 	}
+
 	if err := tx.Vacations.Create(ctx, request); err != nil {
 		return nil, err
 	}
@@ -197,14 +209,14 @@ func cancelRequest(ctx context.Context, tx repository.Repositories, requestID, u
 	return tx.Vacations.DeletePending(ctx, requestID)
 }
 
-func approveRequest(ctx context.Context, tx repository.Repositories, requestID, adminID string) (*domain.VacationRequest, error) {
+func approveRequest(ctx context.Context, tx repository.Repositories, requestID, adminID string, today time.Time) (*domain.VacationRequest, error) {
 	request, err := requirePendingRequest(ctx, tx.Vacations, requestID)
 	if err != nil {
 		return nil, err
 	}
 
 	// New requests cannot overlap, but older versions let some through. Approving both would
-	// deduct the shared days twice.
+	// count the shared days twice.
 	overlaps, err := tx.Vacations.HasOverlap(ctx, request.UserID, request.StartDate, request.EndDate,
 		domain.StatusApproved)
 	if err != nil {
@@ -214,19 +226,17 @@ func approveRequest(ctx context.Context, tx repository.Repositories, requestID, 
 		return nil, dto.ErrOverlappingRequestError()
 	}
 
-	// The balance may have changed since the request was created
-	user, err := requireUser(ctx, tx.Users, request.UserID)
+	// The days were free when the request was created, but an admin may have reduced them since.
+	// What is left counts here: the available days are already without those of this request.
+	settings, err := tx.Settings.Get(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if user.VacationBalance < request.TotalDays {
-		return nil, dto.ErrInsufficientBalanceError(request.TotalDays, user.VacationBalance)
+	if err := requireDays(ctx, tx, settings, request, today, domain.Balance.Left); err != nil {
+		return nil, err
 	}
 
 	if err := tx.Vacations.Review(ctx, requestID, domain.StatusApproved, adminID, nil); err != nil {
-		return nil, err
-	}
-	if err := tx.Users.DeductVacationBalance(ctx, user.ID, request.TotalDays); err != nil {
 		return nil, err
 	}
 
@@ -313,18 +323,13 @@ func parseDDMMYYYY(dateStr string) (time.Time, error) {
 	return time.Parse("2006-01-02", isoDate)
 }
 
-// calculateBusinessDays counts business days between two dates
-func calculateBusinessDays(start, end time.Time, policy domain.WeekendPolicy) int {
-	if !policy.ExcludeWeekends {
-		// Include all days
-		return int(end.Sub(start).Hours()/24) + 1
-	}
-
-	count := 0
+// businessDays returns the days from start to end that the weekend policy counts
+func businessDays(start, end time.Time, policy domain.WeekendPolicy) []time.Time {
+	var days []time.Time
 	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
 		if !policy.IsDayExcluded(day.Weekday()) {
-			count++
+			days = append(days, day)
 		}
 	}
-	return count
+	return days
 }

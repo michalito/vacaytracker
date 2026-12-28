@@ -7,15 +7,21 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"vacaytracker-api/internal/domain"
 	"vacaytracker-api/internal/dto"
 )
 
 func TestRespondError(t *testing.T) {
+	year := domain.VacationYear{
+		First: time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC),
+		Last:  time.Date(2027, time.December, 31, 0, 0, 0, 0, time.UTC),
+	}
 	tests := []struct {
 		name       string
 		err        error
@@ -24,12 +30,12 @@ func TestRespondError(t *testing.T) {
 	}{
 		{
 			name:       "business error is sent as it is",
-			err:        dto.ErrInsufficientBalanceError(5, 3),
+			err:        dto.ErrInsufficientBalanceError(4, 3, year),
 			wantStatus: http.StatusUnprocessableEntity,
 			want: dto.ErrorResponse{
 				Code:    dto.ErrInsufficientBalance,
-				Message: "Insufficient vacation balance: requested 5 days, available 3 days",
-				Details: map[string]interface{}{"requested": 5.0, "available": 3.0},
+				Message: "Not enough vacation days from 1 January 2027 to 31 December 2027: 4 requested, 3 available",
+				Details: map[string]interface{}{"requested": 4.0, "available": 3.0, "from": "2027-01-01", "to": "2027-12-31"},
 			},
 		},
 		{

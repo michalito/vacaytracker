@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { isStateConflict } from '#lib/api/client.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import { changesBetween, withChanges } from '#lib/utils/changes.js';
@@ -14,8 +13,23 @@
 	import WeekendPolicy from '#lib/components/features/admin/WeekendPolicy.svelte';
 	import NewsletterSettings from '#lib/components/features/admin/NewsletterSettings.svelte';
 	import EmailTestPanel from '#lib/components/features/admin/EmailTestPanel.svelte';
-	import { Settings, Save, RotateCcw } from 'lucide-svelte';
+	import { Settings, Save } from 'lucide-svelte';
 	import type { Settings as SavedSettings, SettingsForm } from '#lib/types/index.js';
+
+	const months = [
+		{ value: '1', label: 'January' },
+		{ value: '2', label: 'February' },
+		{ value: '3', label: 'March' },
+		{ value: '4', label: 'April' },
+		{ value: '5', label: 'May' },
+		{ value: '6', label: 'June' },
+		{ value: '7', label: 'July' },
+		{ value: '8', label: 'August' },
+		{ value: '9', label: 'September' },
+		{ value: '10', label: 'October' },
+		{ value: '11', label: 'November' },
+		{ value: '12', label: 'December' }
+	];
 
 	// What the form shows, and the saved settings it is compared with. Null until they are loaded:
 	// made-up values in their place could be saved by mistake.
@@ -25,11 +39,10 @@
 	const hasChanges = $derived(Object.keys(changes).length > 0);
 
 	let isSaving = $state(false);
-	let isResetting = $state(false);
-	let resetDialogOpen = $state(false);
-	// The number of days that the reset dialog names. It stays the same while the dialog is open,
-	// even if the settings are loaded again, so the admin confirms what they have read.
-	let resetDays = $state(0);
+	let yearDialogOpen = $state(false);
+	const newMonth = $derived(
+		months.find(({ value }) => value === String(draft?.vacationResetMonth))?.label
+	);
 
 	function editable(settings: SavedSettings): SettingsForm {
 		const { enabled, frequency, dayOfMonth } = settings.newsletter;
@@ -55,8 +68,13 @@
 		});
 	});
 
-	async function saveSettings(event: SubmitEvent) {
+	function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
+		if (changes.vacationResetMonth === undefined) saveSettings();
+		else yearDialogOpen = true;
+	}
+
+	async function saveSettings() {
 		isSaving = true;
 		try {
 			await admin.updateSettings(changes);
@@ -65,44 +83,9 @@
 			toast.error('Failed to save settings', error instanceof Error ? error.message : undefined);
 		} finally {
 			isSaving = false;
+			yearDialogOpen = false;
 		}
 	}
-
-	function openResetDialog() {
-		if (!saved) return;
-		resetDays = saved.defaultVacationDays;
-		resetDialogOpen = true;
-	}
-
-	async function resetAllBalances() {
-		isResetting = true;
-		try {
-			const result = await admin.resetAllBalances(resetDays);
-			toast.success(`Reset ${result.usersUpdated} employee balances to ${result.newBalance} days`);
-			resetDialogOpen = false;
-		} catch (error) {
-			// Another admin has changed the default. The new one needs a new confirmation.
-			if (isStateConflict(error)) resetDialogOpen = false;
-			toast.error('Failed to reset balances', error instanceof Error ? error.message : undefined);
-		} finally {
-			isResetting = false;
-		}
-	}
-
-	const months = [
-		{ value: '1', label: 'January' },
-		{ value: '2', label: 'February' },
-		{ value: '3', label: 'March' },
-		{ value: '4', label: 'April' },
-		{ value: '5', label: 'May' },
-		{ value: '6', label: 'June' },
-		{ value: '7', label: 'July' },
-		{ value: '8', label: 'August' },
-		{ value: '9', label: 'September' },
-		{ value: '10', label: 'October' },
-		{ value: '11', label: 'November' },
-		{ value: '12', label: 'December' }
-	];
 </script>
 
 <svelte:head>
@@ -130,7 +113,7 @@
 	{/if}
 
 	{#if draft && saved}
-		<form id="settings" onsubmit={saveSettings}>
+		<form id="settings" onsubmit={handleSubmit}>
 			<LockableFields class="space-y-6" locked={isSaving}>
 				<!-- General Settings -->
 				<Card>
@@ -159,13 +142,14 @@
 								class="w-full max-w-xs px-4 py-2.5 rounded-lg border-2 border-ocean-500/40 bg-white text-ocean-900 transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-ocean-500/30 focus:border-ocean-500 hover:border-ocean-500"
 							/>
 							<p class="text-xs text-ocean-500 mt-1.5">
-								Number of vacation days new employees receive by default.
+								Per vacation year, for everybody without a number of their own. A new default also
+								applies to the current vacation year.
 							</p>
 						</div>
 
 						<div class="max-w-xs">
 							<Select
-								label="Vacation Reset Month"
+								label="Vacation Year Starts In"
 								bind:value={
 									() => String(draft?.vacationResetMonth),
 									(month) => draft && (draft.vacationResetMonth = Number(month))
@@ -173,8 +157,8 @@
 								options={months}
 							/>
 							<p class="text-xs text-ocean-500 mt-1.5">
-								A note of when to reset the balances. It does not happen by itself: use the button
-								below.
+								On the first of this month, everybody gets new vacation days. Days that are left do
+								not carry over.
 							</p>
 						</div>
 					</div>
@@ -185,27 +169,6 @@
 				<NewsletterSettings bind:config={draft.newsletter} />
 			</LockableFields>
 		</form>
-
-		<!-- Year-End Reset -->
-		<Card>
-			{#snippet header()}
-				<div class="flex items-center gap-2">
-					<RotateCcw class="w-5 h-5 text-ocean-500" />
-					<h2 class="text-lg font-semibold text-ocean-700">Year-End Balance Reset</h2>
-				</div>
-			{/snippet}
-
-			<div class="space-y-4">
-				<p class="text-sm text-ocean-600">
-					Reset all employee vacation balances to the saved default ({saved.defaultVacationDays} days).
-					This is typically done at the start of a new year.
-				</p>
-				<Button variant="outline" onclick={openResetDialog}>
-					<RotateCcw class="w-4 h-4 mr-2" />
-					Reset All Balances
-				</Button>
-			</div>
-		</Card>
 	{:else if !admin.errors.settings}
 		<ListSkeleton count={3} />
 	{/if}
@@ -213,17 +176,16 @@
 	<EmailTestPanel />
 </div>
 
-<!-- Reset Confirmation Dialog. The server resets to the saved default, not to an unsaved edit. -->
 <ConfirmDialog
-	bind:open={resetDialogOpen}
-	title="Reset All Balances"
-	confirmText="Reset Balances"
+	bind:open={yearDialogOpen}
+	title="Change the Vacation Year"
+	confirmText="Save Changes"
 	variant="warning"
-	isLoading={isResetting}
-	onConfirm={resetAllBalances}
+	isLoading={isSaving}
+	onConfirm={saveSettings}
 >
 	{#snippet description()}
-		This will reset vacation balances for <strong>all employees</strong> to
-		<strong>{resetDays} days</strong>. This action cannot be undone.
+		The vacation year will start on 1 {newMonth}. Everybody's balance is calculated again: every
+		vacation and every correction then counts in the vacation year that its days are in.
 	{/snippet}
 </ConfirmDialog>

@@ -26,7 +26,6 @@ describe('authApi', () => {
 					email: 'test@example.com',
 					name: 'Test User',
 					role: 'employee',
-					vacationBalance: 20,
 					emailPreferences: {
 						vacationUpdates: true,
 						weeklyDigest: true,
@@ -62,7 +61,6 @@ describe('authApi', () => {
 				email: 'test@example.com',
 				name: 'Test User',
 				role: 'employee',
-				vacationBalance: 20,
 				emailPreferences: {
 					vacationUpdates: true,
 					weeklyDigest: true,

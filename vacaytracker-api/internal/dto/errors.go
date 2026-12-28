@@ -3,7 +3,13 @@ package dto
 import (
 	"fmt"
 	"net/http"
+	"time"
+
+	"vacaytracker-api/internal/domain"
 )
+
+// dayLayout is how messages write a day
+const dayLayout = "2 January 2006"
 
 // Error codes
 const (
@@ -22,6 +28,7 @@ const (
 	ErrValidation       = "VALIDATION_ERROR"
 	ErrInvalidDateRange = "INVALID_DATE_RANGE"
 	ErrDateInPast       = "DATE_IN_PAST"
+	ErrTooFarAhead      = "TOO_FAR_AHEAD"
 
 	// Resource errors
 	ErrUserNotFound    = "USER_NOT_FOUND"
@@ -31,7 +38,6 @@ const (
 	// Business logic errors
 	ErrInsufficientBalance     = "INSUFFICIENT_BALANCE"
 	ErrBalanceChanged          = "BALANCE_CHANGED"
-	ErrDefaultChanged          = "DEFAULT_CHANGED"
 	ErrFrequencyChanged        = "FREQUENCY_CHANGED"
 	ErrPasswordChanged         = "PASSWORD_CHANGED"
 	ErrCannotCancelApproved    = "CANNOT_CANCEL_APPROVED"
@@ -149,6 +155,16 @@ func ErrDateInPastError() *AppError {
 	return NewAppError(ErrDateInPast, "Start date cannot be in the past", http.StatusBadRequest)
 }
 
+// ErrTooFarAheadError returns the error for a vacation that ends after the last day that can be
+// requested
+func ErrTooFarAheadError(limit time.Time) *AppError {
+	return NewAppError(
+		ErrTooFarAhead,
+		"Vacation can only be requested until "+limit.Format(dayLayout),
+		http.StatusUnprocessableEntity,
+	)
+}
+
 // ErrUserNotFoundError returns a user not found error
 func ErrUserNotFoundError() *AppError {
 	return NewAppError(ErrUserNotFound, "User not found", http.StatusNotFound)
@@ -159,39 +175,33 @@ func ErrRequestNotFoundError() *AppError {
 	return NewAppError(ErrRequestNotFound, "Vacation request not found", http.StatusNotFound)
 }
 
-// ErrInsufficientBalanceError returns an insufficient balance error
-func ErrInsufficientBalanceError(requested, available int) *AppError {
+// ErrInsufficientBalanceError returns the error for a request that takes more days from a vacation
+// year than there are
+func ErrInsufficientBalanceError(requested, available int, year domain.VacationYear) *AppError {
 	return NewAppError(
 		ErrInsufficientBalance,
-		fmt.Sprintf("Insufficient vacation balance: requested %d days, available %d days", requested, available),
+		fmt.Sprintf("Not enough vacation days from %s to %s: %d requested, %d available",
+			year.First.Format(dayLayout), year.Last.Format(dayLayout), requested, available),
 		http.StatusUnprocessableEntity,
 	).WithDetails(map[string]interface{}{
 		"requested": requested,
 		"available": available,
+		"from":      year.First.Format(time.DateOnly),
+		"to":        year.Last.Format(time.DateOnly),
 	})
 }
 
 // ErrBalanceChangedError returns the error for replacing a balance that is no longer the
 // expected one
-func ErrBalanceChangedError(current int) *AppError {
+func ErrBalanceChangedError(current domain.Balance) *AppError {
 	return NewAppError(
 		ErrBalanceChanged,
-		fmt.Sprintf("The balance has changed to %d in the meantime", current),
+		fmt.Sprintf("The balance has changed in the meantime. Days left from %s to %s: %d",
+			current.Year.First.Format(dayLayout), current.Year.Last.Format(dayLayout), current.Left()),
 		http.StatusConflict,
 	).WithDetails(map[string]interface{}{
-		"current": current,
-	})
-}
-
-// ErrDefaultChangedError returns the error for resetting the balances to a default that is not the
-// expected one
-func ErrDefaultChangedError(current int) *AppError {
-	return NewAppError(
-		ErrDefaultChanged,
-		fmt.Sprintf("The default has changed to %d days in the meantime", current),
-		http.StatusConflict,
-	).WithDetails(map[string]interface{}{
-		"current": current,
+		"from": current.Year.First.Format(time.DateOnly),
+		"left": current.Left(),
 	})
 }
 
