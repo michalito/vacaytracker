@@ -52,7 +52,7 @@ The API opens the database with one connection, WAL mode, foreign keys, and tran
 
 | Column | Meaning |
 |--------|---------|
-| `email` | Unique, used to sign in |
+| `email` | Used to sign in, in any case. The API refuses a second one that only differs in case, the database does not. |
 | `password_hash` | bcrypt |
 | `role` | `admin` or `employee` |
 | `yearly_days` | Days per vacation year. `NULL`: `default_vacation_days` from the settings |

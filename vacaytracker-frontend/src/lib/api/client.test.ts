@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { request, setAuthToken, clearAuthToken, onSessionEnd, ApiException } from './client';
+import {
+	request,
+	setAuthToken,
+	replaceAuthToken,
+	clearAuthToken,
+	onSessionEnd,
+	ApiException
+} from './client';
 
 function mockFetchResponse(body: unknown, init: { ok?: boolean; status?: number } = {}): Response {
 	const { ok = true, status = 200 } = init;
@@ -190,6 +197,30 @@ describe('client', () => {
 
 			expect(localStorage.getItem('auth_token')).toBe('new');
 			expect(ended).not.toHaveBeenCalled();
+		});
+
+		it('waits for the token that is about to replace it', async () => {
+			const answer = Promise.withResolvers<{ token: string }>();
+			const replacing = replaceAuthToken(answer.promise);
+			vi.mocked(globalThis.fetch).mockResolvedValue(refusal('AUTH_TOKEN_INVALID'));
+
+			await expect(request('/users')).rejects.toThrow();
+			expect(localStorage.getItem('auth_token')).toBe('old');
+
+			answer.resolve({ token: 'new' });
+			await replacing;
+			await new Promise((resolve) => setTimeout(resolve));
+			expect(localStorage.getItem('auth_token')).toBe('new');
+			expect(ended).not.toHaveBeenCalled();
+		});
+
+		it('ends the session if no other token replaces it', async () => {
+			vi.mocked(globalThis.fetch).mockResolvedValue(refusal('AUTH_TOKEN_EXPIRED'));
+
+			await expect(replaceAuthToken(request('/auth/password'))).rejects.toThrow();
+
+			await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce());
+			expect(localStorage.getItem('auth_token')).toBeNull();
 		});
 
 		it.each([

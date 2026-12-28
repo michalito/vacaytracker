@@ -3,10 +3,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('./client', () => ({
 	request: vi.fn(),
 	setAuthToken: vi.fn(),
+	replaceAuthToken: vi.fn(),
 	clearAuthToken: vi.fn()
 }));
 
-import { request, setAuthToken, clearAuthToken } from './client';
+import { request, setAuthToken, replaceAuthToken, clearAuthToken } from './client';
 import { authApi } from './auth';
 import type { LoginResponse, User, EmailPreferences } from '#lib/types/index.js';
 
@@ -77,7 +78,7 @@ describe('authApi', () => {
 	});
 
 	describe('changePassword', () => {
-		it('calls request with PUT /auth/password and correct body', async () => {
+		it('calls request with PUT /auth/password and takes the token from the answer', async () => {
 			vi.mocked(request).mockResolvedValue({ message: 'Password changed', token: 'renewed' });
 
 			await authApi.changePassword('oldPass', 'newPass');
@@ -86,7 +87,8 @@ describe('authApi', () => {
 				method: 'PUT',
 				body: JSON.stringify({ currentPassword: 'oldPass', newPassword: 'newPass' })
 			});
-			expect(setAuthToken).toHaveBeenCalledWith('renewed');
+			const [answer] = vi.mocked(replaceAuthToken).mock.lastCall!;
+			expect(await answer).toMatchObject({ token: 'renewed' });
 		});
 	});
 

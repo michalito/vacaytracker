@@ -1,4 +1,4 @@
-import { request, setAuthToken, clearAuthToken } from './client';
+import { request, setAuthToken, replaceAuthToken, clearAuthToken } from './client';
 import type { User, LoginResponse, EmailPreferences } from '#lib/types/index.js';
 
 export const authApi = {
@@ -20,12 +20,13 @@ export const authApi = {
 	},
 
 	/** Ends all of the user's sessions. This one continues with the token in the answer. */
-	changePassword: async (currentPassword: string, newPassword: string): Promise<void> => {
-		const { token } = await request<{ token: string }>('/auth/password', {
-			method: 'PUT',
-			body: JSON.stringify({ currentPassword, newPassword })
-		});
-		setAuthToken(token);
+	changePassword: (currentPassword: string, newPassword: string): Promise<void> => {
+		return replaceAuthToken(
+			request('/auth/password', {
+				method: 'PUT',
+				body: JSON.stringify({ currentPassword, newPassword })
+			})
+		);
 	},
 
 	updateEmailPreferences: (
