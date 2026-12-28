@@ -49,8 +49,12 @@
 
 	async function handlePreview() {
 		isLoadingPreview = true;
+		const { frequency } = config;
 		try {
-			preview = await adminApi.getNewsletterPreview();
+			const newsletter = await adminApi.getNewsletterPreview();
+			// It is no longer the newsletter that is being set up
+			if (config.frequency !== frequency) return;
+			preview = newsletter;
 			previewOpen = true;
 		} catch (error) {
 			toast.error('Failed to load the preview', error instanceof Error ? error.message : undefined);
@@ -189,7 +193,7 @@
 
 	{#snippet footer()}
 		<Button variant="outline" onclick={() => (previewOpen = false)}>Close</Button>
-		<Button onclick={handleSendNow} loading={isSending}>
+		<Button onclick={handleSendNow} loading={isSending} disabled={!isFrequencySaved}>
 			<Send class="mr-1 h-4 w-4" aria-hidden="true" />
 			Send Now
 		</Button>

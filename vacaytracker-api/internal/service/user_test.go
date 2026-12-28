@@ -97,6 +97,41 @@ func TestUserSetPassword_Refused(t *testing.T) {
 	}
 }
 
+// readHook calls a function after a user was read
+type readHook struct {
+	repository.UserRepository
+	after func()
+}
+
+func (r *readHook) GetByID(ctx context.Context, id string) (*domain.User, error) {
+	user, err := r.UserRepository.GetByID(ctx, id)
+	r.after()
+	return user, err
+}
+
+// Hashing the password takes a moment, in which another admin can edit or delete the user
+func TestUserSetPassword_WhileTheUserChanges(t *testing.T) {
+	ctx := context.Background()
+	f := newUserFixture(t)
+	users := &readHook{UserRepository: f.users}
+	auth := service.NewAuthService(f.users, "test-secret-key-for-jwt-signing")
+	svc := service.NewUserService(users, f.db, auth)
+
+	users.after = func() {
+		_, err := f.Update(ctx, "emp", dto.UpdateUserRequest{Email: "moved@test.com"}, "admin")
+		require.NoError(t, err)
+	}
+	user, err := svc.SetPassword(ctx, "emp", "a new password", "admin")
+	require.NoError(t, err)
+	assert.Equal(t, "moved@test.com", user.Email, "gets the password")
+	_, _, err = auth.Login(ctx, "moved@test.com", "a new password")
+	require.NoError(t, err)
+
+	users.after = func() { require.NoError(t, f.Delete(ctx, "emp", "admin")) }
+	_, err = svc.SetPassword(ctx, "emp", "another password", "admin")
+	requireAppError(t, err, dto.ErrUserNotFound)
+}
+
 // ============================================
 // ResetPassword (the command for whoever runs the server)
 // ============================================

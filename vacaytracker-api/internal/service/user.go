@@ -66,16 +66,9 @@ func (s *UserService) SetPassword(ctx context.Context, id, password, currentUser
 		return nil, err
 	}
 
-	// Hashing takes long enough for another change to come first. Whoever made that one has already
-	// told the user a password, or knows it.
-	err = s.userRepo.UpdatePassword(ctx, id, user.PasswordHash, hash)
-	if errors.Is(err, repository.ErrPasswordChanged) {
-		return nil, dto.ErrPasswordChangedError()
-	}
-	if err != nil {
-		return nil, err
-	}
-	return user, nil
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.User, error) {
+		return replacePassword(ctx, tx, id, user.PasswordHash, hash)
+	})
 }
 
 // Delete deletes a user
@@ -261,6 +254,24 @@ func setBalance(ctx context.Context, tx repository.Repositories, user *domain.Us
 	return tx.Users.UpdateVacationBalance(ctx, user.ID, balance)
 }
 
+// replacePassword returns the user as of now. Hashing takes long enough for other changes to come
+// first, and the new password must go to the user's current email address.
+func replacePassword(ctx context.Context, tx repository.Repositories, id, expectedHash, newHash string) (*domain.User, error) {
+	user, err := requireUser(ctx, tx.Users, id)
+	if err != nil {
+		return nil, err
+	}
+	err = tx.Users.UpdatePassword(ctx, id, expectedHash, newHash)
+	if errors.Is(err, repository.ErrPasswordChanged) {
+		// Whoever changed it has already told the user a password, or knows it
+		return nil, dto.ErrPasswordChangedError()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return user, nil
+}
+
 func deleteUser(ctx context.Context, tx repository.Repositories, id string) error {
 	user, err := requireUser(ctx, tx.Users, id)
 	if err != nil {
@@ -284,6 +295,19 @@ func requireUser(ctx context.Context, users repository.UserRepository, id string
 	}
 	if user == nil {
 		return nil, dto.ErrUserNotFoundError()
+	}
+	return user, nil
+}
+
+// requireAdmin loads a user that must be an admin. The middleware has checked that already, but
+// before the transaction in which it matters.
+func requireAdmin(ctx context.Context, users repository.UserRepository, id string) (*domain.User, error) {
+	user, err := requireUser(ctx, users, id)
+	if err != nil {
+		return nil, err
+	}
+	if !user.IsAdmin() {
+		return nil, dto.ErrAdminRequiredError()
 	}
 	return user, nil
 }

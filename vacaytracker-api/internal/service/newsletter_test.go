@@ -175,6 +175,7 @@ func TestNewsletter_IsFromOneMoment(t *testing.T) {
 	require.NoError(t, f.settings.Update(ctx, settings))
 	require.NoError(t, f.users.UpdateVacationBalance(ctx, "other", 2))
 	f.transactor.call = func() {
+		f.now = func() time.Time { return monday14June.AddDate(0, 0, 1) }
 		settings.Newsletter.Frequency = "monthly"
 		require.NoError(t, f.settings.Update(ctx, settings))
 		require.NoError(t, f.users.UpdateProfile(ctx, &domain.User{ID: "admin", Email: "admin@test.com", Name: "Admin", Role: domain.RoleEmployee}))
@@ -190,6 +191,51 @@ func TestNewsletter_IsFromOneMoment(t *testing.T) {
 	require.Len(t, texts, 2)
 	assert.Contains(t, texts["admin@test.com"], "VacayTracker Weekly Summary - 7 June - 13 June 2027\n")
 	assert.Contains(t, texts["admin@test.com"], "- Other Employee: 2 days remaining")
+	assert.True(t, f.lastSent(t).Equal(monday14June))
+}
+
+// waitingTransactor lets time pass before a transaction starts, as if another one took that long
+type waitingTransactor struct {
+	repository.Transactor
+	wait func()
+}
+
+func (w *waitingTransactor) WithinTx(ctx context.Context, fn func(tx repository.Repositories) error) error {
+	w.wait()
+	return w.Transactor.WithinTx(ctx, fn)
+}
+
+func TestNewsletter_IsFromTheDayItsTransactionStarts(t *testing.T) {
+	ctx := context.Background()
+	midnight := time.Date(2027, time.June, 14, 0, 0, 0, 0, time.UTC)
+	f := newNewsletterFixture(t, midnight.Add(-time.Second))
+	settings, err := f.settings.Get(ctx)
+	require.NoError(t, err)
+	settings.Newsletter = domain.NewsletterConfig{Enabled: true, Frequency: "weekly", DayOfMonth: 1}
+	require.NoError(t, f.settings.Update(ctx, settings))
+	f.NewsletterService.transactor = &waitingTransactor{f.db, func() {
+		f.now = func() time.Time { return midnight }
+	}}
+
+	require.NoError(t, f.sendIfDue(ctx))
+
+	require.NotNil(t, f.lastSent(t))
+	assert.True(t, f.lastSent(t).Equal(midnight))
+	preview, err := f.Preview(ctx, "admin")
+	require.NoError(t, err)
+	assert.Contains(t, preview.Content.Text, "7 June - 13 June 2027")
+}
+
+// The middleware has let them in as an admin, but that was before the preview is made
+func TestNewsletter_PreviewIsOnlyForAdmins(t *testing.T) {
+	f := newNewsletterFixture(t, monday14June)
+
+	preview, err := f.Preview(context.Background(), "emp")
+	assertAppError(t, err, dto.ErrAdminRequired)
+	assert.Nil(t, preview)
+
+	_, err = f.Preview(context.Background(), "nobody")
+	assertAppError(t, err, dto.ErrUserNotFound)
 }
 
 func TestNewsletter_NobodyToSendTo(t *testing.T) {
@@ -218,13 +264,11 @@ func TestNewsletter_NobodyToSendTo(t *testing.T) {
 // February has no 31st: a month before 31 March must not be a day in March
 func TestNewsletter_AtTheEndOfAMonth(t *testing.T) {
 	f := newNewsletterFixture(t, time.Date(2027, time.March, 31, 9, 0, 0, 0, time.UTC))
-	reader, err := f.users.GetByID(context.Background(), "admin")
-	require.NoError(t, err)
 
-	content, _, err := f.Render(context.Background(), reader)
+	preview, err := f.Preview(context.Background(), "admin")
 
 	require.NoError(t, err)
-	assert.Contains(t, content.Text, "Monthly Summary - February 2027")
+	assert.Contains(t, preview.Content.Text, "Monthly Summary - February 2027")
 }
 
 // Everybody learns their own balance, but only admins learn that of others
@@ -267,12 +311,11 @@ func TestNewsletter_WeeklyIsAboutTheLastWeek(t *testing.T) {
 		_, err := f.db.Exec("UPDATE vacation_requests SET created_at = ? WHERE id = ?", submitted, id)
 		require.NoError(t, err)
 	}
-	reader, err := f.users.GetByID(ctx, "emp")
-	require.NoError(t, err)
 
-	content, _, err := f.Render(ctx, reader)
+	preview, err := f.Preview(ctx, "admin")
 
 	require.NoError(t, err)
+	content := preview.Content
 	assert.Equal(t, "VacayTracker Weekly Summary", content.Subject)
 	assert.Contains(t, content.Text, "Weekly Summary - 7 June - 13 June 2027\n")
 	assert.Contains(t, content.Text, "Requests Submitted: 2\n")
@@ -308,12 +351,11 @@ func TestNewsletter_Contents(t *testing.T) {
 	add("rejected", "2026-12-15 08:00:00", "2027-02-01", "2027-02-02", 2, domain.StatusRejected)
 	add("next month", "2027-01-01 00:00:00", "2027-02-28", "2027-03-05", 6, domain.StatusApproved)
 	add("later", "2026-11-30 23:59:59", "2027-03-01", "2027-03-03", 3, domain.StatusApproved)
-	reader, err := f.users.GetByID(ctx, "admin")
-	require.NoError(t, err)
 
-	content, _, err := f.Render(ctx, reader)
+	preview, err := f.Preview(ctx, "admin")
 
 	require.NoError(t, err)
+	content := preview.Content
 	assert.Equal(t, "VacayTracker Monthly Summary", content.Subject)
 	assert.Equal(t, `VacayTracker Monthly Summary - December 2026
 

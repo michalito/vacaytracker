@@ -46,15 +46,31 @@ type edition struct {
 	recipients []*domain.User
 }
 
-// Render returns the newsletter as it would be sent to the given reader today, and the users who
-// subscribed to it
-func (s *NewsletterService) Render(ctx context.Context, reader *domain.User) (*EmailContent, []*domain.User, error) {
-	today, err := s.collect(ctx)
+// NewsletterPreview is the newsletter as it would be sent to an admin today
+type NewsletterPreview struct {
+	Content    *EmailContent
+	Admin      *domain.User
+	Recipients []*domain.User // who subscribed to it
+}
+
+// Preview returns today's newsletter for an admin, without sending it
+func (s *NewsletterService) Preview(ctx context.Context, adminID string) (*NewsletterPreview, error) {
+	var admin *domain.User
+	today, err := withinTx(ctx, s.transactor, func(tx repository.Repositories) (*edition, error) {
+		var err error
+		if admin, err = requireAdmin(ctx, tx.Users, adminID); err != nil {
+			return nil, err
+		}
+		return collectEdition(ctx, tx, s.now())
+	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	content, err := s.renderFor(reader, today.data)
-	return content, today.recipients, err
+	content, err := s.renderFor(admin, today.data)
+	if err != nil {
+		return nil, err
+	}
+	return &NewsletterPreview{Content: content, Admin: admin, Recipients: today.recipients}, nil
 }
 
 // Send sends the newsletter to everyone who subscribed to it and returns how many they are
@@ -103,9 +119,9 @@ func (s *NewsletterService) send(ctx context.Context, e *edition) (int, error) {
 }
 
 func (s *NewsletterService) collect(ctx context.Context) (*edition, error) {
-	now := s.now()
 	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*edition, error) {
-		return collectEdition(ctx, tx, now)
+		// The transaction may have waited for another one, even past midnight
+		return collectEdition(ctx, tx, s.now())
 	})
 }
 

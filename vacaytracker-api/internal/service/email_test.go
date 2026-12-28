@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -172,13 +173,13 @@ VacayTracker - Your vacation tracking companion
 
 	reset := emails[2]
 	assert.Equal(t, "Your New VacayTracker Password", reset.Subject)
-	assert.Equal(t, `Hi Pat O'Brien,
+	assert.Equal(t, strings.ReplaceAll(`Hi Pat O'Brien,
 
 An admin has given you a new password for VacayTracker. The old one no longer works, and you are signed out on all devices.
 
 Your login credentials:
 - Email: pat@test.com
-- Temporary Password:  an<other  one 
+- Temporary Password: {password}
 
 Please change your password in your settings after signing in. If you did not ask for a new one, tell your admin.
 
@@ -186,7 +187,7 @@ Login at: https://vacay.example.com
 
 ---
 VacayTracker - Your vacation tracking companion
-`, reset.Text)
+`, "{password}", " an<other  one "), reset.Text)
 	assert.Contains(t, reset.HTML, `white-space: pre-wrap;"> an&lt;other  one </code>`, "HTML would show one space")
 	assert.Contains(t, reset.HTML, "pat@test.com")
 }
