@@ -107,7 +107,7 @@ certbot changes the nginx configuration: it adds the certificate and sends every
 |----------|----------|---------|-------------|
 | `COMPOSE_FILE` | Recommended | `docker-compose.yml`, for development | Read by `docker compose` itself |
 | `APP_URL` | Yes | | The address people open. Emails link to it. |
-| `JWT_SECRET` | Yes | | Signs the sessions, at least 32 characters. Another value signs everybody out. |
+| `JWT_SECRET` | Yes | | Signs the sessions, at least 32 bytes. Another value signs everybody out. |
 | `ADMIN_PASSWORD` | Yes | | Password of the first admin, only used while there is no admin |
 | `ADMIN_EMAIL` | No | `admin@company.com` | Email address of the first admin, only used while there is no admin |
 | `ADMIN_NAME` | No | `Captain Admin` | Name of the first admin |

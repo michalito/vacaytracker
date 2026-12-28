@@ -83,7 +83,7 @@ The token is in `localStorage`, where every script of the page can read it. That
 
 ## Secrets and Data
 
-- Secrets are in `.env`, which Git ignores. `docker-compose.prod.yml` does not start without `JWT_SECRET` and `ADMIN_PASSWORD`, and the API refuses a `JWT_SECRET` with fewer than 32 characters.
+- Secrets are in `.env`, which Git ignores. `docker-compose.prod.yml` does not start without `JWT_SECRET` and `ADMIN_PASSWORD`, and the API refuses a `JWT_SECRET` with fewer than 32 bytes.
 - The development setup has passwords that everybody can read in this repository. Its ports are only published on the own computer.
 - Both containers run as users without privileges. The production ports are only published on the server itself, for the proxy.
 - The database and its backups contain names, email addresses and password hashes. The backup script makes its files readable for their owner only.

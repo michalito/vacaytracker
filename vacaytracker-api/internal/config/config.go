@@ -70,7 +70,7 @@ func Load() *Config {
 
 	// Validate JWT secret length
 	if len(cfg.JWTSecret) < 32 {
-		log.Fatal("JWT_SECRET must be at least 32 characters long")
+		log.Fatal("JWT_SECRET must be at least 32 bytes long")
 	}
 
 	return cfg

@@ -100,7 +100,7 @@ The `(app)/+layout.svelte` enforces authentication (redirects to `/` if not auth
 - Initialise form state when the dialog **opens** (`$effect.pre(() => { if (open) untrack(reset) })`, or in the function that opens it).
 - Put post-close cleanup in `onClosed`, which wraps Bits `onOpenChangeComplete` and fires after **every** close.
 - A dialog is `inert` from the moment it starts closing, so the second click of a double click cannot repeat its action.
-- While the dialog's action runs, pass `isSubmitting` (`Modal`) or `isLoading` (`ConfirmDialog`) and disable the Cancel button, so the dialog cannot be dismissed before the outcome is known.
+- While the dialog's action runs, pass `isSubmitting` (`Modal`) or `isLoading` (`ConfirmDialog`) and disable the Cancel button, so the dialog cannot be dismissed before the outcome is known. `Modal` also locks its fields then (`ui/LockableFields.svelte`, which forms outside of dialogs can use too).
 
 **Other Bits UI conventions:**
 - `ui/Tooltip.svelte` takes a `child` snippet: spread its `props` onto a single element instead of nesting a button inside Bits' trigger button.
@@ -241,7 +241,7 @@ Custom animations are defined in `app.css` (fadeIn, slideUp, scaleIn, wave, floa
 ## Environment Variables
 
 Required:
-- `JWT_SECRET` — Token signing key (32+ chars, enforced)
+- `JWT_SECRET` — Token signing key (32+ bytes, enforced)
 - `ADMIN_PASSWORD` — Initial admin password
 
 Email (optional):

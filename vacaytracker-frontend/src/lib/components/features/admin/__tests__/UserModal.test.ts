@@ -85,15 +85,42 @@ describe('UserModal', () => {
 	});
 
 	it('adopts a company default that arrives after the create form opened', async () => {
-		// Settings not loaded yet: the page passes undefined, so the prop falls back to 25
+		// Settings not loaded yet: the page passes undefined
 		const { rerender } = render(UserModalHarness, {
 			props: { open: true, user: null, defaultVacationDays: undefined }
 		});
-		expect((await balanceInput()).valueAsNumber).toBe(25);
+		expect(await balanceInput()).toHaveValue(null);
 
 		await rerender({ defaultVacationDays: 30 });
 
 		await waitFor(async () => expect((await balanceInput()).valueAsNumber).toBe(30));
+	});
+
+	it('rejects an emptied balance while the company default is unknown', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: null } });
+		await user.type(await nameInput(), 'Bob');
+		await user.type(screen.getByLabelText(/Email/), 'bob@example.com');
+		await user.type(screen.getByLabelText(/^Password/), 'password123');
+
+		// An emptied field is still a mistake
+		await user.type(await balanceInput(), '1{Backspace}');
+		await user.click(screen.getByRole('button', { name: 'Create User' }));
+		expect(await screen.findByText('Enter a whole number between 0 and 365')).toBeInTheDocument();
+		expect(admin.createUser).not.toHaveBeenCalled();
+	});
+
+	it('creates a user without a balance if the company default could not be loaded', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: null } });
+		await user.type(await nameInput(), 'Bob');
+		await user.type(screen.getByLabelText(/Email/), 'bob@example.com');
+		await user.type(screen.getByLabelText(/^Password/), 'password123');
+		await user.click(screen.getByRole('button', { name: 'Create User' }));
+
+		const [form] = vi.mocked(admin.createUser).mock.lastCall!;
+		expect(form.name).toBe('Bob');
+		expect(form.vacationBalance).toBeUndefined();
 	});
 
 	it('keeps a balance the admin typed when the company default arrives later', async () => {

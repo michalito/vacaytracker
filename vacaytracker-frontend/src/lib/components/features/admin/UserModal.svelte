@@ -25,25 +25,20 @@
 		open: boolean;
 		/** User to edit; `null` creates a new user. */
 		user?: User | null;
-		/** Balance pre-filled for new users (the company default). */
+		/** Balance pre-filled for new users (the company default), once it is known. */
 		defaultVacationDays?: number;
 		/** Runs once the modal has fully closed, however it was closed. */
 		onClosed?: () => void;
 	}
 
-	let {
-		open = $bindable(false),
-		user = null,
-		defaultVacationDays = 25,
-		onClosed
-	}: Props = $props();
+	let { open = $bindable(false), user = null, defaultVacationDays, onClosed }: Props = $props();
 
 	let name = $state('');
 	let email = $state('');
 	let password = $state('');
 	let role = $state<Role>('employee');
 	// Number inputs bind an empty field as null/undefined
-	let vacationBalance = $state<number | null | undefined>(25);
+	let vacationBalance = $state<number | null | undefined>();
 	let startDate = $state('');
 	let isSubmitting = $state(false);
 	let errors = $state<Record<string, string>>({});
@@ -78,7 +73,7 @@
 		role = current?.role ?? 'employee';
 		vacationBalance = current?.vacationBalance ?? defaultVacationDays;
 		balanceEdited = false;
-		baseBalance = vacationBalance;
+		baseBalance = vacationBalance ?? 0;
 		startDate = current?.startDate ?? '';
 		loaded = { name: name.trim(), email: email.trim(), role, startDate };
 		errors = {};
@@ -103,7 +98,9 @@
 			next.password = 'Password must be at least 8 characters';
 		}
 
-		if (!isValidBalance(vacationBalance)) {
+		// Without a balance, the server gives a new user the company default
+		const usesDefault = !user && !balanceEdited && defaultVacationDays === undefined;
+		if (!usesDefault && !isValidBalance(vacationBalance)) {
 			next.vacationBalance = INVALID_BALANCE_MESSAGE;
 		}
 
@@ -120,10 +117,10 @@
 		e.preventDefault();
 		if (!validate(e.currentTarget)) return;
 
-		const balance = vacationBalance ?? 0;
 		isSubmitting = true;
 		try {
 			if (user) {
+				const balance = vacationBalance ?? 0;
 				const profile = { name: name.trim(), email: email.trim(), role, startDate };
 				await admin.updateUser(user.id, {
 					...changesBetween(loaded, profile),
@@ -139,7 +136,7 @@
 					email: email.trim(),
 					password,
 					role,
-					vacationBalance: balance,
+					vacationBalance: vacationBalance ?? undefined,
 					startDate: startDate || undefined
 				});
 				toast.success('User created');
@@ -206,6 +203,7 @@
 					id="user-vacation-balance"
 					type="number"
 					bind:value={vacationBalance}
+					placeholder="Company default"
 					oninput={() => (balanceEdited = true)}
 					min="0"
 					max={MAX_VACATION_BALANCE}

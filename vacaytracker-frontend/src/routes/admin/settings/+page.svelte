@@ -9,6 +9,7 @@
 	import Select from '#lib/components/ui/Select.svelte';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import ListSkeleton from '#lib/components/ui/ListSkeleton.svelte';
+	import LockableFields from '#lib/components/ui/LockableFields.svelte';
 	import LoadError from '#lib/components/ui/LoadError.svelte';
 	import WeekendPolicy from '#lib/components/features/admin/WeekendPolicy.svelte';
 	import NewsletterSettings from '#lib/components/features/admin/NewsletterSettings.svelte';
@@ -130,8 +131,7 @@
 
 	{#if draft && saved}
 		<form id="settings" onsubmit={saveSettings}>
-			<!-- An edit made while saving could be lost when the answer arrives -->
-			<fieldset class="space-y-6" disabled={isSaving}>
+			<LockableFields class="space-y-6" locked={isSaving}>
 				<!-- General Settings -->
 				<Card>
 					{#snippet header()}
@@ -183,7 +183,7 @@
 				<WeekendPolicy bind:policy={draft.weekendPolicy} />
 
 				<NewsletterSettings bind:config={draft.newsletter} />
-			</fieldset>
+			</LockableFields>
 		</form>
 
 		<!-- Year-End Reset -->

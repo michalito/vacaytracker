@@ -68,6 +68,7 @@ Paths are relative to `vacaytracker-frontend/src/lib/`.
 | **Button**, **Input**, **Checkbox**, **Select** | Forms. `Input` and `Select` bring their label; `Input` shows its error. |
 | **Modal** | Every dialog. Handles focus, transitions and closing. |
 | **ConfirmDialog** | "Are you sure?" |
+| **LockableFields** | Fields that cannot be edited while they are being sent; part of every **Modal** |
 | **Tooltip** | Hint for one element |
 | **Card**, **StatsCard** | Boxes for content and for a single figure |
 | **Badge**, **StatusBadge**, **Avatar** | Labels, the status of a request, a user's initials |
