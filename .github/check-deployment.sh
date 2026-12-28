@@ -83,6 +83,8 @@ for copy in truncated foreign; do
 	if deploy/restore.sh "backups/$copy.db"; then fail "restored the $copy copy"; fi
 	expect admin@company.com "$(users)" "users after the $copy copy"
 done
+if flock docker-compose.prod.yml deploy/restore.sh "$backup"; then fail 'two restores at the same time'; fi
+expect admin@company.com "$(users)" 'users after the refused restore'
 
 step 'Made-up addresses do not get around the login limit'
 for attempt in 1 2 3 4 5; do

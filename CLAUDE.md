@@ -74,7 +74,7 @@ docker compose -f docker-compose.prod.yml up -d --build --wait   # Production se
 - Production serves the frontend with `node build` (adapter-node). There is no `/api` proxy in that server: nginx on the Docker host (`deploy/nginx.conf`) sends `/api` to the Go service. The browser therefore sees one origin, and the API has no CORS headers.
 - adapter-node no longer reads `ORIGIN`; behind a TLS proxy it needs `PROTOCOL_HEADER=x-forwarded-proto`.
 - Both images run as a user without privileges. Only the development setup runs the API as root, because of volumes from before that.
-- Never copy the database file of a running API (WAL). `deploy/backup.sh` uses `server backup <file>` (`internal/repository/sqlite/backup.go`), and `deploy/restore.sh` puts a copy back. It checks the copy first and goes back to the old database if the API does not start with it.
+- Never copy the database file of a running API (WAL). `deploy/backup.sh` uses `server backup <file>` (`internal/repository/sqlite/backup.go`), and `deploy/restore.sh` puts a copy back. It checks and migrates the copy (`server migrate`) before it stops the API.
 
 ## Architecture
 

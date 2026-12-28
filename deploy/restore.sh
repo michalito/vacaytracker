@@ -1,7 +1,7 @@
 #!/bin/sh
 # Replaces the production database with a copy that backup.sh made. The API is not available for a
-# few seconds. If the copy is damaged or the API does not start with it, the database stays as it
-# was. The replaced one stays in the volume, in /app/data/replaced-<date>.
+# few seconds. A copy that is damaged or does not belong to VacayTracker changes nothing. The
+# replaced database stays in the volume, in /app/data/replaced-<date>.
 # Usage: deploy/restore.sh <file>
 # shellcheck disable=SC2016 # the shell in the container expands the variables
 set -eu
@@ -20,6 +20,12 @@ replaced=replaced-$(date +%Y-%m-%d-%H%M%S)
 cd "$(dirname "$0")/.."
 compose() { docker compose -f docker-compose.prod.yml "$@"; }
 
+exec 9<docker-compose.prod.yml
+if ! flock -n 9; then
+	echo 'Another restore is running' >&2
+	exit 1
+fi
+
 # Runs commands in the volume; $1 is the directory for the replaced database. They run as root, who
 # may read the copy whoever it belongs to.
 in_volume() {
@@ -27,12 +33,16 @@ in_volume() {
 		sh -euc "cd /app/data; $1" sh "$replaced"
 }
 
-# The API is still running. Making a backup of the copy checks it.
+# Everything that can go wrong with the copy goes wrong here, while the API is still running with
+# the old database: the copy gets the current tables, and making a backup of it checks it.
 if ! in_volume '
 	rm -f restoring.db restoring.db.partial
 	cp /copy.db /tmp/copy.db
-	DB_PATH=/tmp/copy.db /app/server backup restoring.db
+	export DB_PATH=/tmp/copy.db
+	/app/server migrate
+	/app/server backup restoring.db
 	chown vacay:vacay restoring.db
+	mkdir "$1"
 '; then
 	echo "$file cannot be restored. Nothing has changed." >&2
 	exit 1
@@ -42,31 +52,22 @@ fi
 trap '' HUP INT TERM
 compose stop api
 
-# The write-ahead log (-wal, -shm) of the old database has to go with it: SQLite would apply it to
-# the restored one
-if in_volume '
-	mkdir "$1"
+# The old write-ahead log (-wal, -shm) has to go: SQLite would apply it to the restored database.
+# Nothing is removed before all three files are safe.
+if ! in_volume '
 	for old in vacaytracker.db vacaytracker.db-wal vacaytracker.db-shm; do
-		[ ! -e "$old" ] || mv "$old" "$1/"
+		[ ! -e "$old" ] || cp -p "$old" "$1/"
 	done
-	mv restoring.db vacaytracker.db
-' && compose up -d --wait --wait-timeout 60 api; then
-	echo "Restored. The replaced database is in the volume: /app/data/$replaced"
-	exit 0
+	rm -f vacaytracker.db-wal vacaytracker.db-shm
+	mv -f restoring.db vacaytracker.db
+'; then
+	echo 'The old database could not be replaced' >&2
+	compose up -d --wait api
+	exit 1
 fi
 
-echo 'The API does not start with this copy. Going back to the database from before.' >&2
-compose logs --no-color --tail 20 api >&2
-compose stop api
-in_volume '
-	# If it is gone, it has become vacaytracker.db
-	[ -e restoring.db ] || rm -f vacaytracker.db vacaytracker.db-wal vacaytracker.db-shm
-	rm -f restoring.db
-	[ -d "$1" ] || exit 0
-	for old in "$1"/*; do
-		[ ! -e "$old" ] || mv "$old" .
-	done
-	rmdir "$1"
-'
-compose up -d --wait api
-exit 1
+if ! compose up -d --wait api; then
+	echo 'The database is restored, but the API does not start: docker compose logs api' >&2
+	exit 1
+fi
+echo "Restored. The replaced database is in the volume: /app/data/$replaced"

@@ -1,6 +1,7 @@
 // Command server runs the VacayTracker API, configured with environment variables.
 //
 //	server                 runs the API
+//	server migrate         only brings the database to the current version
 //	server backup <file>   writes a copy of the database, also while the API is running
 package main
 
@@ -33,10 +34,16 @@ func run(ctx context.Context, args []string) error {
 	switch {
 	case len(args) == 0:
 		return serve(ctx, config.Load())
+	case len(args) == 1 && args[0] == "migrate":
+		db, err := openDatabase(config.Load().DBPath)
+		if err != nil {
+			return err
+		}
+		return db.Close()
 	case len(args) == 2 && args[0] == "backup":
 		return sqlite.Backup(ctx, config.Load().DBPath, args[1])
 	default:
-		return errors.New("usage: server [backup <file>]")
+		return errors.New("usage: server [migrate | backup <file>]")
 	}
 }
 
@@ -45,7 +52,7 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	db, err := sqlite.New(cfg.DBPath)
+	db, err := openDatabase(cfg.DBPath)
 	if err != nil {
 		return err
 	}
@@ -55,13 +62,21 @@ func serve(ctx context.Context, cfg *config.Config) error {
 		}
 	}()
 
-	if err := db.RunMigrations(); err != nil {
-		return err
-	}
-
 	app, err := server.New(ctx, cfg, db)
 	if err != nil {
 		return err
 	}
 	return app.Run(ctx)
+}
+
+// openDatabase opens the database and brings it to the current version
+func openDatabase(path string) (*sqlite.DB, error) {
+	db, err := sqlite.New(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.RunMigrations(); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	return db, nil
 }

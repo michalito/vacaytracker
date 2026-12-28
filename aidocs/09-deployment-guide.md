@@ -109,7 +109,7 @@ certbot changes the nginx configuration: it adds the certificate and sends every
 | `APP_URL` | Yes | | The address people open. Emails link to it. |
 | `JWT_SECRET` | Yes | | Signs the sessions, at least 32 characters. Another value signs everybody out. |
 | `ADMIN_PASSWORD` | Yes | | Password of the first admin, only used while there is no admin |
-| `ADMIN_EMAIL` | No | `admin@company.com` | Email address of the first admin |
+| `ADMIN_EMAIL` | No | `admin@company.com` | Email address of the first admin, only used while there is no admin |
 | `ADMIN_NAME` | No | `Captain Admin` | Name of the first admin |
 | `TZ` | No | `UTC` | Decides which day is "today", e.g. `Europe/Athens` |
 | `RESEND_API_KEY` | No | | API key from [resend.com](https://resend.com). Without it, or without the next one, nobody gets emails. |
@@ -163,7 +163,7 @@ To go back to a copy:
 deploy/restore.sh /var/backups/vacaytracker/vacaytracker-2026-12-28-020000.db
 ```
 
-This checks the copy, stops the API, replaces the database and starts the API again. If the copy is damaged or the API does not start with it, the script says so and the old database stays in use.
+This first checks a copy of the copy and brings it to the current version, while the API is still running. If that does not work, the script says so and changes nothing. Then it stops the API, replaces the database and starts the API again.
 
 Changes made after the backup are gone, but the replaced database stays in the volume (`/app/data/replaced-<date>`) in case it was the wrong decision.
 
