@@ -1,3 +1,7 @@
+// Command server runs the VacayTracker API, configured with environment variables.
+//
+//	server                 runs the API
+//	server backup <file>   writes a copy of the database, also while the API is running
 package main
 
 import (
@@ -16,17 +20,27 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	// The first signal asks to finish, a second one ends the program at once
+	context.AfterFunc(ctx, stop)
+
+	if err := run(ctx, os.Args[1:]); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(args []string) error {
-	if len(args) > 0 {
-		return errors.New("the server takes no arguments; it is configured with environment variables")
+func run(ctx context.Context, args []string) error {
+	switch {
+	case len(args) == 0:
+		return serve(ctx, config.Load())
+	case len(args) == 2 && args[0] == "backup":
+		return sqlite.Backup(ctx, config.Load().DBPath, args[1])
+	default:
+		return errors.New("usage: server [backup <file>]")
 	}
+}
 
-	cfg := config.Load()
+func serve(ctx context.Context, cfg *config.Config) error {
 	if cfg.IsProduction() {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -44,9 +58,6 @@ func run(args []string) error {
 	if err := db.RunMigrations(); err != nil {
 		return err
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	app, err := server.New(ctx, cfg, db)
 	if err != nil {

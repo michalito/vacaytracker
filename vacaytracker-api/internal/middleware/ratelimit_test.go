@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -77,7 +78,7 @@ func loginRouter(t *testing.T, rl *RateLimiter, trustedProxies ...string) *gin.E
 
 func login(router *gin.Engine, address string, status int, forwardedFor ...string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/login?status=%d", status), nil)
-	req.RemoteAddr = address + ":12345"
+	req.RemoteAddr = net.JoinHostPort(address, "12345")
 	if len(forwardedFor) > 0 {
 		req.Header["X-Forwarded-For"] = forwardedFor
 	}
@@ -105,6 +106,15 @@ func TestFailureMiddleware(t *testing.T) {
 		assert.Equal(t, "0", rec.Header().Get("X-RateLimit-Remaining"))
 
 		assert.Equal(t, http.StatusOK, login(router, "203.0.113.8", http.StatusOK).Code, "other addresses are not affected")
+	})
+
+	t.Run("counts IPv6 clients by network", func(t *testing.T) {
+		router := loginRouter(t, NewRateLimiter(2, time.Minute))
+		login(router, "2001:db8:1:1::1", http.StatusUnauthorized)
+		login(router, "2001:db8:1:1:ffff::2", http.StatusUnauthorized)
+
+		assert.Equal(t, http.StatusTooManyRequests, login(router, "2001:db8:1:1::3", http.StatusOK).Code)
+		assert.Equal(t, http.StatusOK, login(router, "2001:db8:1:2::1", http.StatusOK).Code)
 	})
 
 	t.Run("a whole office can sign in", func(t *testing.T) {

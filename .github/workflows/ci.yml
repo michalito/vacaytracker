@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: vacaytracker-api
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: vacaytracker-api/go.mod
+          cache-dependency-path: vacaytracker-api/go.sum
+      - run: make lint
+      - run: go test -race -shuffle=on ./...
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: vacaytracker-frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: vacaytracker-frontend/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run lint
+      - run: npx prettier --check .
+      - run: npm test
+      - run: npm run build
+      - name: Known vulnerabilities in what production runs
+        run: npm audit --omit=dev
+
+  deployment:
+    name: Deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the scripts
+        run: shellcheck deploy/*.sh .github/*.sh
+      # The steps of aidocs/09-deployment-guide.md, except for the certificate
+      - name: Configure
+        run: |
+          cp .env.example .env
+          sed -i \
+            -e 's|^#COMPOSE_FILE=|COMPOSE_FILE=|' \
+            -e 's|^#APP_URL=.*|APP_URL=http://127.0.0.1|' \
+            -e "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" \
+            -e "s|^ADMIN_PASSWORD=.*|ADMIN_PASSWORD=$(openssl rand -hex 12)|" \
+            .env
+      - name: Start
+        run: docker compose up -d --build --wait
+      - name: Install the reverse proxy
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy nginx
+          sudo rm -f /etc/nginx/sites-enabled/default
+          sudo cp deploy/nginx.conf /etc/nginx/conf.d/vacaytracker.conf
+          sudo nginx -t
+          sudo systemctl restart nginx
+      - name: Check it
+        run: .github/check-deployment.sh
+      - name: Logs
+        if: always()
+        run: docker compose logs --no-color
+      - name: Start the development setup
+        run: |
+          docker compose down
+          docker compose -f docker-compose.yml -p development up -d --build --wait
+          curl -fsS --retry 10 --retry-all-errors http://127.0.0.1:32805/ >/dev/null
+          curl -fsS http://127.0.0.1:32805/api/auth/login -H 'Content-Type: application/json' \
+            -d "{\"email\":\"admin@company.com\",\"password\":\"$(sed -n 's/^ADMIN_PASSWORD=//p' .env)\"}" >/dev/null

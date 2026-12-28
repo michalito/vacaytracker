@@ -1,0 +1,16 @@
+# Local secrets and databases must not end up in an image
+.env
+.env.*
+data
+*.db
+*.db-shm
+*.db-wal
+
+# Build and test output
+bin
+*.exe
+coverage.*
+
+Dockerfile
+.dockerignore
+.gitignore

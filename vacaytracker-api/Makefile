@@ -21,9 +21,11 @@ test-coverage:
 	go test -v -coverprofile=coverage.out ./...
 	go tool cover -html=coverage.out -o coverage.html
 
-## lint: Run linter
+## lint: Check the format, go vet and staticcheck
 lint:
-	golangci-lint run ./...
+	@test -z "$$(gofmt -l . | tee /dev/stderr)"
+	go vet ./...
+	go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
 ## clean: Clean build artifacts
 clean:

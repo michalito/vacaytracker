@@ -3,6 +3,7 @@ package middleware
 import (
 	"math"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"sync"
 	"time"
@@ -101,14 +102,14 @@ func (rl *RateLimiter) takeOrAbort(c *gin.Context, client string) *rateLimitWind
 	return window
 }
 
-// FailureMiddleware limits the failed requests per address, for the login.
+// FailureMiddleware limits the failed requests per client address, for the login.
 //
 // A request is counted before it is handled, so that many at once cannot get past the limit,
 // and no longer counts once it has succeeded. An office that shares one address can therefore
 // sign in at the same time of day.
 func (rl *RateLimiter) FailureMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		window := rl.takeOrAbort(c, c.ClientIP())
+		window := rl.takeOrAbort(c, network(c.ClientIP()))
 		if window == nil {
 			return
 		}
@@ -119,6 +120,20 @@ func (rl *RateLimiter) FailureMiddleware() gin.HandlerFunc {
 			rl.giveBack(window)
 		}
 	}
+}
+
+// network returns what an address counts by. An IPv6 client can pick any address of its network,
+// usually a /64, so that is what counts.
+func network(address string) string {
+	ip, err := netip.ParseAddr(address)
+	if err != nil || ip.Is4() || ip.Is4In6() {
+		return address
+	}
+	prefix, err := ip.WithZone("").Prefix(64)
+	if err != nil {
+		return address
+	}
+	return prefix.String()
 }
 
 // LoginRateLimiter creates the rate limiter for failed logins (5 per minute and address)

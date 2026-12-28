@@ -1,3 +1,7 @@
-# These files are embedded in the API, which must not depend on the system it was built on
+# These files run in Linux containers, are embedded in the API or break with Windows line endings,
+# whatever system they were checked out on
+*.sh text eol=lf
+Makefile text eol=lf
+deploy/* text eol=lf
 vacaytracker-api/internal/service/emails/* text eol=lf
 vacaytracker-api/migrations/*.sql text eol=lf

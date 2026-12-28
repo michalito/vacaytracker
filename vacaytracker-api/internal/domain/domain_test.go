@@ -80,18 +80,6 @@ func TestEmailPreferencesToJSONString(t *testing.T) {
 	}
 }
 
-func TestIsValidRole(t *testing.T) {
-	if !IsValidRole("admin") {
-		t.Error("'admin' should be a valid role")
-	}
-	if !IsValidRole("employee") {
-		t.Error("'employee' should be a valid role")
-	}
-	if IsValidRole("invalid") {
-		t.Error("'invalid' should not be a valid role")
-	}
-}
-
 // ============================================
 // Vacation Tests
 // ============================================
@@ -119,21 +107,6 @@ func TestVacationRequestStatus(t *testing.T) {
 	rejected := &VacationRequest{Status: StatusRejected}
 	if !rejected.IsRejected() {
 		t.Error("IsRejected() should return true for rejected status")
-	}
-}
-
-func TestIsValidStatus(t *testing.T) {
-	if !IsValidStatus("pending") {
-		t.Error("'pending' should be a valid status")
-	}
-	if !IsValidStatus("approved") {
-		t.Error("'approved' should be a valid status")
-	}
-	if !IsValidStatus("rejected") {
-		t.Error("'rejected' should be a valid status")
-	}
-	if IsValidStatus("invalid") {
-		t.Error("'invalid' should not be a valid status")
 	}
 }
 

@@ -41,23 +41,12 @@ func TestGetEnvList(t *testing.T) {
 	}
 }
 
-func TestConfigHelperMethods(t *testing.T) {
-	// Test IsDevelopment
-	cfg := &Config{Env: "development"}
-	if !cfg.IsDevelopment() {
-		t.Error("IsDevelopment() should return true for development env")
-	}
-	if cfg.IsProduction() {
-		t.Error("IsProduction() should return false for development env")
-	}
-
-	// Test IsProduction
-	cfg = &Config{Env: "production"}
-	if !cfg.IsProduction() {
-		t.Error("IsProduction() should return true for production env")
-	}
-	if cfg.IsDevelopment() {
-		t.Error("IsDevelopment() should return false for production env")
+func TestIsProduction(t *testing.T) {
+	for env, want := range map[string]bool{"production": true, "development": false, "": false} {
+		cfg := &Config{Env: env}
+		if got := cfg.IsProduction(); got != want {
+			t.Errorf("IsProduction() with ENV=%q = %v, want %v", env, got, want)
+		}
 	}
 }
 

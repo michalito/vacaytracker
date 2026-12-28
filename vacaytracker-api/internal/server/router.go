@@ -38,11 +38,6 @@ func newRouter(cfg *config.Config, authService *service.AuthService, h handlers)
 		middleware.SecurityHeaders(),
 		middleware.SecurityLogging(),
 	)
-	if cfg.IsDevelopment() {
-		router.Use(middleware.DefaultCORSMiddleware())
-	} else {
-		router.Use(middleware.CORSMiddleware([]string{cfg.AppURL}))
-	}
 
 	router.GET("/health", h.health.Check)
 	router.POST("/api/auth/login", middleware.LoginRateLimiter().FailureMiddleware(), h.auth.Login)

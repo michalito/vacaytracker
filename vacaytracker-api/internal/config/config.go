@@ -1,6 +1,8 @@
 package config
 
 import (
+	"errors"
+	"io/fs"
 	"log"
 	"os"
 	"strings"
@@ -35,17 +37,18 @@ type Config struct {
 	EmailFromName    string
 }
 
-// Load reads configuration from environment variables
-// It loads .env file if present (for development)
+// Load reads the configuration from environment variables, and from a .env file in the working
+// directory if there is one. It ends the program if a required setting is missing.
 func Load() *Config {
-	// Load .env file if it exists (ignore error for production)
-	_ = godotenv.Load()
+	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Fatalf("Failed to read .env: %v", err)
+	}
 
 	cfg := &Config{
 		// Server defaults
 		Port:   getEnv("PORT", "3000"),
 		Env:    getEnv("ENV", "development"),
-		AppURL: strings.TrimSuffix(getEnv("APP_URL", "http://localhost:3000"), "/"),
+		AppURL: strings.TrimSuffix(getEnv("APP_URL", "http://localhost:5173"), "/"),
 
 		TrustedProxies: getEnvList("TRUSTED_PROXIES"),
 
@@ -56,7 +59,7 @@ func Load() *Config {
 		JWTSecret:     mustGetEnv("JWT_SECRET"),
 		AdminPassword: mustGetEnv("ADMIN_PASSWORD"),
 		AdminEmail:    getEnv("ADMIN_EMAIL", "admin@company.com"),
-		AdminName:     getEnv("ADMIN_NAME", "Admin"),
+		AdminName:     getEnv("ADMIN_NAME", "Captain Admin"),
 
 		// Email (optional)
 		ResendAPIKey:     getEnv("RESEND_API_KEY", ""),
@@ -71,11 +74,6 @@ func Load() *Config {
 	}
 
 	return cfg
-}
-
-// IsDevelopment returns true if running in development mode
-func (c *Config) IsDevelopment() bool {
-	return c.Env == "development"
 }
 
 // IsProduction returns true if running in production mode

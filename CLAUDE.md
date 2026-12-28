@@ -49,7 +49,7 @@ make run                   # Run server (or: go run ./cmd/server)
 make build                 # CGO_ENABLED=0 go build
 make test                  # go test -v ./...
 make test-coverage         # Test with coverage report
-make lint                  # golangci-lint run
+make lint                  # gofmt, go vet, staticcheck (the same in CI)
 
 # Run tests for a specific package
 go test -v ./internal/service/...
@@ -64,10 +64,17 @@ docker compose up --build          # Start full stack (API: localhost:32804, Fro
 docker compose down                # Stop containers
 docker compose logs -f frontend    # Follow frontend logs
 docker compose logs -f api         # Follow API logs
-docker compose -f docker-compose.prod.yml up --build   # Production images (frontend: adapter-node, `node build`)
+docker compose -f docker-compose.prod.yml up -d --build --wait   # Production setup, needs a filled in .env
 ```
 
-Production serves the frontend with `node build` (adapter-node). There is no `/api` proxy in that server: a reverse proxy routes `/api` to the Go service (see `aidocs/09-deployment-guide.md`). adapter-node no longer reads `ORIGIN`; behind a TLS proxy set `PROTOCOL_HEADER=x-forwarded-proto`.
+### Deployment
+
+`aidocs/09-deployment-guide.md` leads from an empty server to a running installation. CI follows it with every pull request (`.github/workflows/ci.yml` and `.github/check-deployment.sh`), so change them together.
+
+- Production serves the frontend with `node build` (adapter-node). There is no `/api` proxy in that server: nginx on the Docker host (`deploy/nginx.conf`) sends `/api` to the Go service. The browser therefore sees one origin, and the API has no CORS headers.
+- adapter-node no longer reads `ORIGIN`; behind a TLS proxy it needs `PROTOCOL_HEADER=x-forwarded-proto`.
+- Both images run as a user without privileges. Only the development setup runs the API as root, because of volumes from before that.
+- Never copy the database file of a running API (WAL). `deploy/backup.sh` uses `server backup <file>` (`internal/repository/sqlite/backup.go`), and `deploy/restore.sh` puts a copy back.
 
 ## Architecture
 
@@ -140,7 +147,7 @@ DB → Repositories (user, vacation, settings)
     → Handlers (health, auth, vacation, admin, settings)
 ```
 
-**Middleware chain** (`internal/server/router.go`): Logger → Recovery → SecurityHeaders → SecurityLogging → CORS → (per-group: AuthMiddleware, AdminMiddleware)
+**Middleware chain** (`internal/server/router.go`): Logger → Recovery → SecurityHeaders → SecurityLogging → (per-group: AuthMiddleware, AdminMiddleware)
 
 **Route groups**:
 - `/health` — Public health check

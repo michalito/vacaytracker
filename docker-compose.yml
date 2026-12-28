@@ -1,28 +1,32 @@
-# VacayTracker Development Docker Compose
+# VacayTracker for development, with default passwords and only reachable from this computer
 # Usage: docker compose up --build
+# For a server, see docker-compose.prod.yml and aidocs/09-deployment-guide.md
 
 services:
   api:
     build: ./vacaytracker-api
+    # The image runs as a user without privileges. Volumes from before that belong to root, and
+    # this keeps them working. Production has no such volumes.
+    user: "0"
     ports:
-      - "32804:3000"  # Fixed port: localhost:32804 -> container 3000
+      - "127.0.0.1:32804:3000"
     environment:
       - PORT=3000
-      - TZ=${TZ:-UTC}  # decides which day is "today" for new requests
+      - TZ=${TZ:-UTC}
       - ENV=development
       - DB_PATH=/app/data/vacaytracker.db
       - JWT_SECRET=${JWT_SECRET:-docker-dev-secret-key-minimum-32-characters}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-password123}
-      - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@test.com}
-      - ADMIN_NAME=${ADMIN_NAME:-Captain Admin}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-}
+      - ADMIN_NAME=${ADMIN_NAME:-}
       - RESEND_API_KEY=${RESEND_API_KEY:-}
       - EMAIL_FROM_ADDRESS=${EMAIL_FROM_ADDRESS:-}
-      - EMAIL_FROM_NAME=${EMAIL_FROM_NAME:-VacayTracker}
+      - EMAIL_FROM_NAME=${EMAIL_FROM_NAME:-}
       - APP_URL=http://localhost:32805
     volumes:
       - vacaytracker-data:/app/data
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/health"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -32,7 +36,7 @@ services:
       context: ./vacaytracker-frontend
       dockerfile: Dockerfile.dev
     ports:
-      - "32805:5173"  # Fixed port: localhost:32805 -> container 5173
+      - "127.0.0.1:32805:5173"
     environment:
       - VITE_API_URL=http://api:3000
     volumes:
