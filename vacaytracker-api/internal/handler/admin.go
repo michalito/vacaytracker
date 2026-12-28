@@ -83,9 +83,9 @@ func (h *AdminHandler) ListUsers(c *gin.Context) {
 	}
 
 	// Convert to response DTOs
-	responses := make([]*dto.UserResponse, len(result.Users))
+	responses := make([]*dto.ManagedUserResponse, len(result.Users))
 	for i, user := range result.Users {
-		responses[i] = dto.ToUserResponse(user)
+		responses[i] = dto.ToManagedUserResponse(user)
 	}
 
 	totalPages := (result.Total + limit - 1) / limit
@@ -118,9 +118,9 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		return
 	}
 
-	h.emailService.UserCreated(user, req.Password)
+	h.emailService.UserCreated(user.User, req.Password)
 
-	c.JSON(http.StatusCreated, dto.ToUserResponse(user))
+	c.JSON(http.StatusCreated, dto.ToManagedUserResponse(user))
 }
 
 // GetUser handles GET /api/admin/users/:id
@@ -134,7 +134,7 @@ func (h *AdminHandler) GetUser(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, dto.ToUserResponse(user))
+	c.JSON(http.StatusOK, dto.ToManagedUserResponse(user))
 }
 
 // UpdateUser handles PUT /api/admin/users/:id
@@ -155,7 +155,7 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, dto.ToUserResponse(user))
+	c.JSON(http.StatusOK, dto.ToManagedUserResponse(user))
 }
 
 // SetPassword handles PUT /api/admin/users/:id/password
@@ -198,23 +198,23 @@ func (h *AdminHandler) DeleteUser(c *gin.Context) {
 }
 
 // UpdateBalance handles PUT /api/admin/users/:id/balance
-// Updates a user's vacation balance
+// Corrects how many days a user has left in the current vacation year
 func (h *AdminHandler) UpdateBalance(c *gin.Context) {
 	userID := c.Param("id")
 
-	var req dto.UpdateVacationBalanceRequest
+	var req dto.SetDaysLeftRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondInvalidBody(c, err)
 		return
 	}
 
-	user, err := h.userService.UpdateBalance(c.Request.Context(), userID, *req.VacationBalance, req.ExpectedBalance)
+	user, err := h.userService.SetDaysLeft(c.Request.Context(), userID, *req.DaysLeft, req.ExpectedDaysLeft)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
 
-	c.JSON(http.StatusOK, dto.ToUserResponse(user))
+	c.JSON(http.StatusOK, dto.ToManagedUserResponse(user))
 }
 
 // ============================================
@@ -282,34 +282,6 @@ func (h *AdminHandler) Review(c *gin.Context) {
 	h.emailService.RequestReviewed(c.Request.Context(), vacation)
 
 	c.JSON(http.StatusOK, dto.ToVacationRequestResponse(vacation))
-}
-
-// ============================================
-// Balance Reset Endpoint
-// ============================================
-
-// ResetBalances handles POST /api/admin/users/reset-balances
-// Resets all employee vacation balances to the default value from settings
-func (h *AdminHandler) ResetBalances(c *gin.Context) {
-	var req dto.ResetBalancesRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		respondInvalidBody(c, err)
-		return
-	}
-
-	balance := *req.ExpectedDefault
-	count, err := h.userService.ResetAllBalances(c.Request.Context(), balance)
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-
-	c.JSON(http.StatusOK, dto.ResetBalancesResponse{
-		Success:      true,
-		UsersUpdated: count,
-		NewBalance:   balance,
-		Message:      fmt.Sprintf("Reset vacation balance to %d days for %d employees", balance, count),
-	})
 }
 
 // ============================================
@@ -463,7 +435,7 @@ func (h *AdminHandler) exampleEmail(c *gin.Context) (template, address string, c
 
 	admin, err := h.userService.GetByID(ctx, adminID)
 	if err == nil {
-		content, err = h.emailService.Sample(req.Template, admin)
+		content, err = h.emailService.Sample(req.Template, admin.User)
 	}
 	if err != nil {
 		respondError(c, err)

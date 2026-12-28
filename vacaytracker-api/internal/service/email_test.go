@@ -135,7 +135,7 @@ func TestEmail_Contents(t *testing.T) {
 	}
 	s, fake := newTestEmailService(t, users)
 	s.RequestReviewed(context.Background(), &domain.VacationRequest{
-		StartDate: "2027-06-21", EndDate: "2027-06-25", TotalDays: 5, Status: domain.StatusRejected, RejectionReason: &reason,
+		StartDate: "2027-06-21", EndDate: "2027-06-25", Days: testutil.Days("2027-06-21", 5), Status: domain.StatusRejected, RejectionReason: &reason,
 	})
 	s.UserCreated(owner, "p&ss'word")
 	s.PasswordReset(owner, " an<other  one ")

@@ -33,12 +33,11 @@ func newTestAuthService(repo *testutil.MockUserRepository) *service.AuthService 
 // testUser returns a sample domain.User for testing.
 func testUser() *domain.User {
 	return &domain.User{
-		ID:              "usr_test001",
-		Email:           "employee@example.com",
-		PasswordHash:    "", // populated as needed per test
-		Name:            "Test Employee",
-		Role:            domain.RoleEmployee,
-		VacationBalance: 25,
+		ID:           "usr_test001",
+		Email:        "employee@example.com",
+		PasswordHash: "", // populated as needed per test
+		Name:         "Test Employee",
+		Role:         domain.RoleEmployee,
 		EmailPreferences: domain.EmailPreferences{
 			VacationUpdates:   true,
 			WeeklyDigest:      false,
@@ -815,7 +814,7 @@ func TestCreateInitialAdmin(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "Captain Admin", admin.Name)
 		assert.Equal(t, domain.RoleAdmin, admin.Role)
-		assert.Equal(t, 25, admin.VacationBalance)
+		assert.Nil(t, admin.YearlyDays, "the default")
 		assert.Equal(t, domain.DefaultEmailPreferences(), admin.EmailPreferences)
 	})
 
@@ -829,10 +828,10 @@ func TestCreateInitialAdmin(t *testing.T) {
 
 		require.NoError(t, start(svc))
 
-		page, err := users.GetAll(ctx, nil, "", 10, 0)
+		admins, err := users.GetByRole(ctx, domain.RoleAdmin)
 		require.NoError(t, err)
-		require.Len(t, page.Users, 1)
-		assert.Equal(t, "anna@example.com", page.Users[0].Email)
+		require.Len(t, admins, 1)
+		assert.Equal(t, "anna@example.com", admins[0].Email)
 	})
 
 	t.Run("a deleted initial admin stays deleted", func(t *testing.T) {

@@ -27,7 +27,7 @@ type User struct {
 	PasswordHash     string           `json:"-"` // Never expose password hash
 	Name             string           `json:"name"`
 	Role             Role             `json:"role"`
-	VacationBalance  int              `json:"vacationBalance"`
+	YearlyDays       *int             `json:"yearlyDays,omitempty"` // nil means the company's default
 	StartDate        *string          `json:"startDate,omitempty"`
 	EmailPreferences EmailPreferences `json:"emailPreferences"`
 	CreatedAt        time.Time        `json:"createdAt"`

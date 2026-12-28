@@ -3,7 +3,6 @@ package sqlite_test
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,13 +25,13 @@ func TestUserCreate_AndGetByID(t *testing.T) {
 
 	startDate := "2024-01-15"
 	user := &domain.User{
-		ID:              "test-user-1",
-		Email:           "alice@example.com",
-		PasswordHash:    "hashed-password-abc",
-		Name:            "Alice Wonderland",
-		Role:            domain.RoleEmployee,
-		VacationBalance: 25,
-		StartDate:       &startDate,
+		ID:           "test-user-1",
+		Email:        "alice@example.com",
+		PasswordHash: "hashed-password-abc",
+		Name:         "Alice Wonderland",
+		Role:         domain.RoleEmployee,
+		YearlyDays:   new(25),
+		StartDate:    &startDate,
 		EmailPreferences: domain.EmailPreferences{
 			VacationUpdates:   true,
 			WeeklyDigest:      false,
@@ -52,7 +51,7 @@ func TestUserCreate_AndGetByID(t *testing.T) {
 	assert.Equal(t, "hashed-password-abc", fetched.PasswordHash)
 	assert.Equal(t, "Alice Wonderland", fetched.Name)
 	assert.Equal(t, domain.RoleEmployee, fetched.Role)
-	assert.Equal(t, 25, fetched.VacationBalance)
+	assert.Equal(t, 25, *fetched.YearlyDays)
 	require.NotNil(t, fetched.StartDate)
 	assert.Equal(t, "2024-01-15", *fetched.StartDate)
 	assert.True(t, fetched.EmailPreferences.VacationUpdates)
@@ -77,7 +76,6 @@ func TestUserCreate_DuplicateEmail(t *testing.T) {
 		PasswordHash:     "hash",
 		Name:             "First User",
 		Role:             domain.RoleEmployee,
-		VacationBalance:  25,
 		EmailPreferences: domain.DefaultEmailPreferences(),
 	}
 	err := repo.Create(ctx, user1)
@@ -89,7 +87,6 @@ func TestUserCreate_DuplicateEmail(t *testing.T) {
 		PasswordHash:     "hash",
 		Name:             "Second User",
 		Role:             domain.RoleEmployee,
-		VacationBalance:  25,
 		EmailPreferences: domain.DefaultEmailPreferences(),
 	}
 	err = repo.Create(ctx, user2)
@@ -141,123 +138,6 @@ func TestUserGetByEmail_NotFound(t *testing.T) {
 	fetched, err := repo.GetByEmail(ctx, "nobody@example.com")
 	assert.NoError(t, err)
 	assert.Nil(t, fetched)
-}
-
-// ---------------------------------------------------------------------------
-// GetAll with pagination
-// ---------------------------------------------------------------------------
-
-func TestUserGetAll_Pagination(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	// Create 5 users
-	for i := 1; i <= 5; i++ {
-		testutil.CreateTestUser(t, repo,
-			fmt.Sprintf("pag-user-%d", i),
-			fmt.Sprintf("pag%d@example.com", i),
-			fmt.Sprintf("User %d", i),
-			domain.RoleEmployee,
-			25,
-		)
-	}
-
-	// Fetch first page (limit 2, offset 0)
-	page, err := repo.GetAll(ctx, nil, "", 2, 0)
-	require.NoError(t, err)
-	assert.Equal(t, 5, page.Total)
-	assert.Len(t, page.Users, 2)
-
-	// Fetch second page
-	page, err = repo.GetAll(ctx, nil, "", 2, 2)
-	require.NoError(t, err)
-	assert.Equal(t, 5, page.Total)
-	assert.Len(t, page.Users, 2)
-
-	// Fetch third page (only 1 remaining)
-	page, err = repo.GetAll(ctx, nil, "", 2, 4)
-	require.NoError(t, err)
-	assert.Equal(t, 5, page.Total)
-	assert.Equal(t, 125, page.TotalBalance) // of all pages, not of this one
-	assert.Len(t, page.Users, 1)
-
-	// Beyond range
-	page, err = repo.GetAll(ctx, nil, "", 2, 10)
-	require.NoError(t, err)
-	assert.Equal(t, 5, page.Total)
-	assert.Len(t, page.Users, 0)
-}
-
-// ---------------------------------------------------------------------------
-// GetAll with role filter
-// ---------------------------------------------------------------------------
-
-func TestUserGetAll_RoleFilter(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, repo, "rf-admin-1", "admin1@example.com", "Admin One", domain.RoleAdmin, 0)
-	testutil.CreateTestUser(t, repo, "rf-admin-2", "admin2@example.com", "Admin Two", domain.RoleAdmin, 0)
-	testutil.CreateTestUser(t, repo, "rf-emp-1", "emp1@example.com", "Employee One", domain.RoleEmployee, 25)
-	testutil.CreateTestUser(t, repo, "rf-emp-2", "emp2@example.com", "Employee Two", domain.RoleEmployee, 25)
-	testutil.CreateTestUser(t, repo, "rf-emp-3", "emp3@example.com", "Employee Three", domain.RoleEmployee, 25)
-
-	// Filter admins
-	adminRole := domain.RoleAdmin
-	page, err := repo.GetAll(ctx, &adminRole, "", 100, 0)
-	require.NoError(t, err)
-	assert.Equal(t, 2, page.Total)
-	assert.Len(t, page.Users, 2)
-	for _, u := range page.Users {
-		assert.Equal(t, domain.RoleAdmin, u.Role)
-	}
-
-	// Filter employees
-	empRole := domain.RoleEmployee
-	page, err = repo.GetAll(ctx, &empRole, "", 100, 0)
-	require.NoError(t, err)
-	assert.Equal(t, 3, page.Total)
-	assert.Equal(t, 75, page.TotalBalance)
-	assert.Len(t, page.Users, 3)
-	for _, u := range page.Users {
-		assert.Equal(t, domain.RoleEmployee, u.Role)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// GetAll with search
-// ---------------------------------------------------------------------------
-
-func TestUserGetAll_Search(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, repo, "s-1", "charlie@example.com", "Charlie Brown", domain.RoleEmployee, 25)
-	testutil.CreateTestUser(t, repo, "s-2", "charlie.delta@other.com", "Delta Force", domain.RoleEmployee, 25)
-	testutil.CreateTestUser(t, repo, "s-3", "echo@example.com", "Echo Chamber", domain.RoleEmployee, 25)
-
-	// Search by name substring — "Brown" only matches one user by name
-	page, err := repo.GetAll(ctx, nil, "Brown", 100, 0)
-	require.NoError(t, err)
-	assert.Equal(t, 1, page.Total)
-	assert.Len(t, page.Users, 1)
-	assert.Equal(t, "Charlie Brown", page.Users[0].Name)
-
-	// Search by email substring — "charlie" matches both by email (LIKE is case-insensitive in SQLite)
-	page, err = repo.GetAll(ctx, nil, "charlie", 100, 0)
-	require.NoError(t, err)
-	assert.Equal(t, 2, page.Total)
-	assert.Len(t, page.Users, 2)
-
-	// Search that matches no one
-	page, err = repo.GetAll(ctx, nil, "zzzzz", 100, 0)
-	require.NoError(t, err)
-	assert.Equal(t, 0, page.Total)
-	assert.Equal(t, 0, page.TotalBalance)
-	assert.Len(t, page.Users, 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -325,12 +205,12 @@ func TestUserUpdateProfile(t *testing.T) {
 
 	newStartDate := "2025-06-01"
 	updated := &domain.User{
-		ID:              "upd-1",
-		Email:           "new@example.com",
-		Name:            "New Name",
-		Role:            domain.RoleAdmin,
-		VacationBalance: 30,
-		StartDate:       &newStartDate,
+		ID:         "upd-1",
+		Email:      "new@example.com",
+		Name:       "New Name",
+		Role:       domain.RoleAdmin,
+		YearlyDays: new(30),
+		StartDate:  &newStartDate,
 		EmailPreferences: domain.EmailPreferences{
 			VacationUpdates:   false,
 			WeeklyDigest:      true,
@@ -351,8 +231,9 @@ func TestUserUpdateProfile(t *testing.T) {
 	require.NotNil(t, fetched.StartDate)
 	assert.Equal(t, "2025-06-01", *fetched.StartDate)
 
-	// The balance and email preferences are not part of the profile
-	assert.Equal(t, 20, fetched.VacationBalance)
+	assert.Equal(t, 30, *fetched.YearlyDays)
+
+	// The email preferences are not part of the profile
 	assert.Equal(t, domain.DefaultEmailPreferences(), fetched.EmailPreferences)
 }
 
@@ -370,7 +251,6 @@ func TestUserUpdateProfile_NotFound(t *testing.T) {
 		Email:            "ghost@example.com",
 		Name:             "Ghost",
 		Role:             domain.RoleEmployee,
-		VacationBalance:  25,
 		EmailPreferences: domain.DefaultEmailPreferences(),
 	}
 
@@ -441,71 +321,6 @@ func TestUserUpdateEmailPreferences_NotFound(t *testing.T) {
 
 	err := repo.UpdateEmailPreferences(ctx, "no-such-id", domain.DefaultEmailPreferences())
 	assert.ErrorIs(t, err, sql.ErrNoRows)
-}
-
-// ---------------------------------------------------------------------------
-// UpdateVacationBalance
-// ---------------------------------------------------------------------------
-
-func TestUserUpdateVacationBalance(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, repo, "bal-1", "bal@example.com", "Balance User", domain.RoleEmployee, 25)
-
-	err := repo.UpdateVacationBalance(ctx, "bal-1", 10)
-	require.NoError(t, err)
-
-	fetched, err := repo.GetByID(ctx, "bal-1")
-	require.NoError(t, err)
-	require.NotNil(t, fetched)
-	assert.Equal(t, 10, fetched.VacationBalance)
-}
-
-func TestUserUpdateVacationBalance_NotFound(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	err := repo.UpdateVacationBalance(ctx, "no-such-id", 5)
-	assert.ErrorIs(t, err, sql.ErrNoRows)
-}
-
-// ---------------------------------------------------------------------------
-// DeductVacationBalance
-// ---------------------------------------------------------------------------
-
-func TestUserDeductVacationBalance(t *testing.T) {
-	tests := []struct {
-		name        string
-		userID      string
-		days        int
-		wantErr     error
-		wantBalance int
-	}{
-		{"part of the balance", "user-1", 3, nil, 7},
-		{"the whole balance", "user-1", 10, nil, 0},
-		{"more than the balance", "user-1", 11, repository.ErrInsufficientBalance, 10},
-		{"missing user", "no-such-id", 1, repository.ErrInsufficientBalance, 10},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			db := testutil.SetupTestDB(t)
-			repo := sqlite.NewUserRepository(db)
-			ctx := context.Background()
-			testutil.CreateTestUser(t, repo, "user-1", "user@example.com", "User", domain.RoleEmployee, 10)
-
-			err := repo.DeductVacationBalance(ctx, tt.userID, tt.days)
-			assert.ErrorIs(t, err, tt.wantErr)
-
-			fetched, err := repo.GetByID(ctx, "user-1")
-			require.NoError(t, err)
-			require.NotNil(t, fetched)
-			assert.Equal(t, tt.wantBalance, fetched.VacationBalance)
-		})
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -589,155 +404,6 @@ func TestUserEmailExistsExcluding(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// GetNewsletterRecipients
-// ---------------------------------------------------------------------------
-
-func TestUserGetNewsletterRecipients(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	// Create users with default preferences (weeklyDigest=false)
-	testutil.CreateTestUser(t, repo, "nl-1", "nl1@example.com", "No Digest", domain.RoleEmployee, 25)
-	testutil.CreateTestUser(t, repo, "nl-2", "nl2@example.com", "No Digest Either", domain.RoleEmployee, 25)
-
-	// Create users with weeklyDigest=true by creating then updating preferences
-	testutil.CreateTestUser(t, repo, "nl-3", "nl3@example.com", "Digest Alice", domain.RoleEmployee, 25)
-	err := repo.UpdateEmailPreferences(ctx, "nl-3", domain.EmailPreferences{
-		VacationUpdates:   true,
-		WeeklyDigest:      true,
-		TeamNotifications: true,
-	})
-	require.NoError(t, err)
-
-	testutil.CreateTestUser(t, repo, "nl-4", "nl4@example.com", "Digest Bob", domain.RoleAdmin, 0)
-	err = repo.UpdateEmailPreferences(ctx, "nl-4", domain.EmailPreferences{
-		VacationUpdates:   true,
-		WeeklyDigest:      true,
-		TeamNotifications: true,
-	})
-	require.NoError(t, err)
-
-	recipients, err := repo.GetNewsletterRecipients(ctx)
-	require.NoError(t, err)
-	require.Len(t, recipients, 2)
-
-	// Ordered by name ASC: "Digest Alice" before "Digest Bob"
-	assert.Equal(t, "Digest Alice", recipients[0].Name)
-	assert.Equal(t, "Digest Bob", recipients[1].Name)
-}
-
-func TestUserGetNewsletterRecipients_NoneOptedIn(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	// All users have default preferences (weeklyDigest=false)
-	testutil.CreateTestUser(t, repo, "nl-none-1", "nn1@example.com", "User A", domain.RoleEmployee, 25)
-	testutil.CreateTestUser(t, repo, "nl-none-2", "nn2@example.com", "User B", domain.RoleEmployee, 25)
-
-	recipients, err := repo.GetNewsletterRecipients(ctx)
-	require.NoError(t, err)
-	assert.Empty(t, recipients)
-}
-
-// ---------------------------------------------------------------------------
-// GetLowBalanceUsers
-// ---------------------------------------------------------------------------
-
-func TestUserGetLowBalanceUsers(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	// Employees with various balances
-	testutil.CreateTestUser(t, repo, "lb-1", "lb1@example.com", "Low One", domain.RoleEmployee, 3)
-	testutil.CreateTestUser(t, repo, "lb-2", "lb2@example.com", "Low Two", domain.RoleEmployee, 5)
-	testutil.CreateTestUser(t, repo, "lb-3", "lb3@example.com", "High Balance", domain.RoleEmployee, 20)
-	testutil.CreateTestUser(t, repo, "lb-4", "lb4@example.com", "Zero Balance", domain.RoleEmployee, 0)
-
-	// Admin with low balance — should NOT be returned
-	testutil.CreateTestUser(t, repo, "lb-admin", "lba@example.com", "Admin Low", domain.RoleAdmin, 2)
-
-	users, err := repo.GetLowBalanceUsers(ctx, 5)
-	require.NoError(t, err)
-	require.Len(t, users, 3) // 0, 3, 5 — all <= 5
-
-	// Ordered by vacation_balance ASC
-	assert.Equal(t, 0, users[0].VacationBalance)
-	assert.Equal(t, 3, users[1].VacationBalance)
-	assert.Equal(t, 5, users[2].VacationBalance)
-
-	// Verify no admin in the results
-	for _, u := range users {
-		assert.Equal(t, domain.RoleEmployee, u.Role)
-	}
-}
-
-func TestUserGetLowBalanceUsers_NoneBelow(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, repo, "lb-high-1", "lbh1@example.com", "Rich User", domain.RoleEmployee, 25)
-
-	users, err := repo.GetLowBalanceUsers(ctx, 5)
-	require.NoError(t, err)
-	assert.Empty(t, users)
-}
-
-// ---------------------------------------------------------------------------
-// UpdateAllBalances
-// ---------------------------------------------------------------------------
-
-func TestUserUpdateAllBalances(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	// Create mix of employees and admins
-	testutil.CreateTestUser(t, repo, "ub-emp-1", "ub1@example.com", "Emp One", domain.RoleEmployee, 10)
-	testutil.CreateTestUser(t, repo, "ub-emp-2", "ub2@example.com", "Emp Two", domain.RoleEmployee, 5)
-	testutil.CreateTestUser(t, repo, "ub-emp-3", "ub3@example.com", "Emp Three", domain.RoleEmployee, 0)
-	testutil.CreateTestUser(t, repo, "ub-admin-1", "ub-admin@example.com", "Admin One", domain.RoleAdmin, 99)
-
-	affected, err := repo.UpdateAllBalances(ctx, 25)
-	require.NoError(t, err)
-	assert.Equal(t, int64(3), affected, "only 3 employees should be affected")
-
-	// Verify employee balances reset
-	emp1, err := repo.GetByID(ctx, "ub-emp-1")
-	require.NoError(t, err)
-	assert.Equal(t, 25, emp1.VacationBalance)
-
-	emp2, err := repo.GetByID(ctx, "ub-emp-2")
-	require.NoError(t, err)
-	assert.Equal(t, 25, emp2.VacationBalance)
-
-	emp3, err := repo.GetByID(ctx, "ub-emp-3")
-	require.NoError(t, err)
-	assert.Equal(t, 25, emp3.VacationBalance)
-
-	// Verify admin balance unchanged
-	admin, err := repo.GetByID(ctx, "ub-admin-1")
-	require.NoError(t, err)
-	assert.Equal(t, 99, admin.VacationBalance, "admin balance should not be changed")
-}
-
-func TestUserUpdateAllBalances_NoEmployees(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	// Only admins in the database
-	testutil.CreateTestUser(t, repo, "ub-only-admin", "only-admin@example.com", "Admin Only", domain.RoleAdmin, 50)
-
-	affected, err := repo.UpdateAllBalances(ctx, 25)
-	require.NoError(t, err)
-	assert.Equal(t, int64(0), affected)
-}
-
-// ---------------------------------------------------------------------------
 // Additional edge cases
 // ---------------------------------------------------------------------------
 
@@ -752,7 +418,6 @@ func TestUserCreate_NilStartDate(t *testing.T) {
 		PasswordHash:     "hash",
 		Name:             "No Start Date",
 		Role:             domain.RoleEmployee,
-		VacationBalance:  25,
 		StartDate:        nil,
 		EmailPreferences: domain.DefaultEmailPreferences(),
 	}
@@ -764,39 +429,4 @@ func TestUserCreate_NilStartDate(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, fetched)
 	assert.Nil(t, fetched.StartDate)
-}
-
-func TestUserGetAll_CombinedRoleAndSearch(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	testutil.CreateTestUser(t, repo, "cs-1", "alice.admin@example.com", "Alice Admin", domain.RoleAdmin, 0)
-	testutil.CreateTestUser(t, repo, "cs-2", "alice.emp@example.com", "Alice Employee", domain.RoleEmployee, 25)
-	testutil.CreateTestUser(t, repo, "cs-3", "bob.emp@example.com", "Bob Employee", domain.RoleEmployee, 25)
-
-	// Search for "Alice" among employees only
-	empRole := domain.RoleEmployee
-	page, err := repo.GetAll(ctx, &empRole, "Alice", 100, 0)
-	require.NoError(t, err)
-	assert.Equal(t, 1, page.Total)
-	require.Len(t, page.Users, 1)
-	assert.Equal(t, "Alice Employee", page.Users[0].Name)
-}
-
-func TestUserGetAll_OrderByCreatedAtDesc(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	// Create users sequentially — in SQLite with datetime('now') they may share the
-	// same second, so we verify the general query succeeds and returns all users.
-	testutil.CreateTestUser(t, repo, "ord-1", "ord1@example.com", "First Created", domain.RoleEmployee, 25)
-	testutil.CreateTestUser(t, repo, "ord-2", "ord2@example.com", "Second Created", domain.RoleEmployee, 25)
-	testutil.CreateTestUser(t, repo, "ord-3", "ord3@example.com", "Third Created", domain.RoleEmployee, 25)
-
-	page, err := repo.GetAll(ctx, nil, "", 100, 0)
-	require.NoError(t, err)
-	assert.Equal(t, 3, page.Total)
-	assert.Len(t, page.Users, 3)
 }

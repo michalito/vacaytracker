@@ -1,6 +1,8 @@
 package dto
 
 import (
+	"time"
+
 	"vacaytracker-api/internal/domain"
 )
 
@@ -27,7 +29,6 @@ type UserResponse struct {
 	Email            string                  `json:"email"`
 	Name             string                  `json:"name"`
 	Role             string                  `json:"role"`
-	VacationBalance  int                     `json:"vacationBalance"`
 	StartDate        *string                 `json:"startDate,omitempty"`
 	EmailPreferences domain.EmailPreferences `json:"emailPreferences"`
 	CreatedAt        string                  `json:"createdAt"`
@@ -41,7 +42,6 @@ func ToUserResponse(user *domain.User) *UserResponse {
 		Email:            user.Email,
 		Name:             user.Name,
 		Role:             string(user.Role),
-		VacationBalance:  user.VacationBalance,
 		StartDate:        user.StartDate,
 		EmailPreferences: user.EmailPreferences,
 		CreatedAt:        user.CreatedAt.Format("2006-01-02T15:04:05Z"),
@@ -50,14 +50,31 @@ func ToUserResponse(user *domain.User) *UserResponse {
 }
 
 // ============================================
-// User List Response
+// User Management Responses (Admin)
 // ============================================
+
+// ManagedUserResponse represents a user as admins see them
+type ManagedUserResponse struct {
+	*UserResponse
+	// YearlyDays is null if the user gets the company's default
+	YearlyDays *int             `json:"yearlyDays"`
+	Balance    *BalanceResponse `json:"balance"` // of the current vacation year
+}
+
+// ToManagedUserResponse converts a user with their balance to ManagedUserResponse
+func ToManagedUserResponse(user *domain.UserBalance) *ManagedUserResponse {
+	return &ManagedUserResponse{
+		UserResponse: ToUserResponse(user.User),
+		YearlyDays:   user.YearlyDays,
+		Balance:      ToBalanceResponse(user.Balance),
+	}
+}
 
 // UserListResponse represents a paginated list of users
 type UserListResponse struct {
-	Users      []*UserResponse `json:"users"`
-	Pagination *PaginationInfo `json:"pagination"`
-	// TotalBalance is the sum over all pages, like Pagination.Total
+	Users      []*ManagedUserResponse `json:"users"`
+	Pagination *PaginationInfo        `json:"pagination"`
+	// TotalBalance is the number of days left, over all pages like Pagination.Total
 	TotalBalance int `json:"totalBalance"`
 }
 
@@ -72,6 +89,32 @@ type PaginationInfo struct {
 // ============================================
 // Vacation Responses
 // ============================================
+
+// BalanceResponse represents what a user has of a vacation year, in days
+type BalanceResponse struct {
+	From      string `json:"from"` // The first and the last day of the vacation year
+	To        string `json:"to"`
+	Total     int    `json:"total"`
+	Used      int    `json:"used"`
+	Upcoming  int    `json:"upcoming"`
+	Pending   int    `json:"pending"`
+	Left      int    `json:"left"`
+	Available int    `json:"available"`
+}
+
+// ToBalanceResponse converts a domain Balance to BalanceResponse
+func ToBalanceResponse(balance domain.Balance) *BalanceResponse {
+	return &BalanceResponse{
+		From:      balance.Year.First.Format(time.DateOnly),
+		To:        balance.Year.Last.Format(time.DateOnly),
+		Total:     balance.Total,
+		Used:      balance.Used,
+		Upcoming:  balance.Upcoming,
+		Pending:   balance.Pending,
+		Left:      balance.Left(),
+		Available: balance.Available(),
+	}
+}
 
 // VacationRequestResponse represents a vacation request in API responses
 type VacationRequestResponse struct {
@@ -100,7 +143,7 @@ func ToVacationRequestResponse(req *domain.VacationRequest) *VacationRequestResp
 		UserEmail:       req.UserEmail,
 		StartDate:       req.StartDate,
 		EndDate:         req.EndDate,
-		TotalDays:       req.TotalDays,
+		TotalDays:       req.TotalDays(),
 		Reason:          req.Reason,
 		Status:          string(req.Status),
 		ReviewedBy:      req.ReviewedBy,
@@ -123,10 +166,11 @@ type VacationListResponse struct {
 	Total    int                        `json:"total"`
 }
 
-// OwnVacationListResponse represents the requests of the current user with the days they have left
+// OwnVacationListResponse represents the requests of the current user with their balances of this
+// vacation year and the next, in this order
 type OwnVacationListResponse struct {
 	VacationListResponse
-	VacationBalance int `json:"vacationBalance"`
+	Balances []*BalanceResponse `json:"balances"`
 }
 
 // TeamVacationResponse represents team vacation data for calendar
@@ -207,18 +251,6 @@ type EmailPreviewResponse struct {
 	Subject  string `json:"subject"`
 	HTMLBody string `json:"htmlBody"`
 	TextBody string `json:"textBody"`
-}
-
-// ============================================
-// Balance Reset Response
-// ============================================
-
-// ResetBalancesResponse represents the result of resetting vacation balances
-type ResetBalancesResponse struct {
-	Success      bool   `json:"success"`
-	UsersUpdated int    `json:"usersUpdated"`
-	NewBalance   int    `json:"newBalance"`
-	Message      string `json:"message"`
 }
 
 // ============================================

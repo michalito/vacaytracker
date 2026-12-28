@@ -64,7 +64,7 @@ Tools: Vitest with jsdom, Testing Library, `user-event`.
 | Function | next to it | Dates, colours |
 
 - Find elements the way people do: `getByRole`, `getByLabelText`. A test that needs a CSS class often points to missing semantics.
-- SvelteKit's `$app` modules have doubles in `src/lib/__mocks__`.
+- SvelteKit's `$app` modules have doubles in `src/lib/__mocks__`. `mockBalance` there makes balances that add up.
 - Stores live as long as the test file. Get a fresh one with `vi.resetModules()`, or give the scenario its own file.
 - jsdom has no layout and only part of the browser's form handling. Look at such things in a browser.
 

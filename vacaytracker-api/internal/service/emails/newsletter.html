@@ -64,7 +64,7 @@
         {{range .LowBalance}}
         <tr>
             <td style="padding: 8px 0; color: #00384F; font-size: 14px; font-weight: 500;">{{.Name}}</td>
-            <td style="padding: 8px 0; color: #92400e; font-size: 14px; font-weight: 600; text-align: right;">{{template "days" .VacationBalance}}</td>
+            <td style="padding: 8px 0; color: #92400e; font-size: 14px; font-weight: 600; text-align: right;">{{template "days" .Balance.Left}}</td>
         </tr>
         {{end}}
     </table>

@@ -57,7 +57,7 @@ func TestVacationCreate_AndGetByID(t *testing.T) {
 	assert.Equal(t, "alice@test.com", req.UserEmail)
 	assert.Equal(t, "2027-06-14", req.StartDate)
 	assert.Equal(t, "2027-06-18", req.EndDate)
-	assert.Equal(t, 5, req.TotalDays)
+	assert.Equal(t, testutil.Days("2027-06-14", 5), req.Days)
 	assert.Equal(t, domain.StatusPending, req.Status)
 	assert.Nil(t, req.Reason)
 	assert.Nil(t, req.ReviewedBy)
@@ -82,7 +82,7 @@ func TestVacationCreate_WithReason(t *testing.T) {
 		UserID:    "user1",
 		StartDate: "2027-07-01",
 		EndDate:   "2027-07-05",
-		TotalDays: 5,
+		Days:      testutil.Days("2027-07-01", 5),
 		Reason:    strPtr("Family vacation to the coast"),
 		Status:    domain.StatusPending,
 	}
@@ -758,7 +758,7 @@ func TestVacationCreate_NilReason(t *testing.T) {
 		UserID:    "user1",
 		StartDate: "2027-11-01",
 		EndDate:   "2027-11-05",
-		TotalDays: 5,
+		Days:      testutil.Days("2027-11-01", 5),
 		Reason:    nil,
 		Status:    domain.StatusPending,
 	}

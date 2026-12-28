@@ -11,23 +11,17 @@ import (
 // MockUserRepository is a mock implementation of repository.UserRepository.
 // Set function fields to customize behavior per test.
 type MockUserRepository struct {
-	CreateFn                  func(ctx context.Context, user *domain.User) error
-	GetByIDFn                 func(ctx context.Context, id string) (*domain.User, error)
-	GetByEmailFn              func(ctx context.Context, email string) (*domain.User, error)
-	GetAllFn                  func(ctx context.Context, role *domain.Role, search string, limit, offset int) (*repository.UserPage, error)
-	GetByRoleFn               func(ctx context.Context, role domain.Role) ([]*domain.User, error)
-	CountByRoleFn             func(ctx context.Context, role domain.Role) (int, error)
-	UpdateProfileFn           func(ctx context.Context, user *domain.User) error
-	UpdatePasswordFn          func(ctx context.Context, id, currentHash, newHash string) error
-	UpdateEmailPreferencesFn  func(ctx context.Context, id string, prefs domain.EmailPreferences) error
-	UpdateVacationBalanceFn   func(ctx context.Context, id string, balance int) error
-	DeductVacationBalanceFn   func(ctx context.Context, id string, days int) error
-	DeleteFn                  func(ctx context.Context, id string) error
-	EmailExistsFn             func(ctx context.Context, email string) (bool, error)
-	EmailExistsExcludingFn    func(ctx context.Context, email, excludeID string) (bool, error)
-	GetNewsletterRecipientsFn func(ctx context.Context) ([]*domain.User, error)
-	GetLowBalanceUsersFn      func(ctx context.Context, threshold int) ([]*domain.User, error)
-	UpdateAllBalancesFn       func(ctx context.Context, balance int) (int64, error)
+	CreateFn                 func(ctx context.Context, user *domain.User) error
+	GetByIDFn                func(ctx context.Context, id string) (*domain.User, error)
+	GetByEmailFn             func(ctx context.Context, email string) (*domain.User, error)
+	GetByRoleFn              func(ctx context.Context, role domain.Role) ([]*domain.User, error)
+	CountByRoleFn            func(ctx context.Context, role domain.Role) (int, error)
+	UpdateProfileFn          func(ctx context.Context, user *domain.User) error
+	UpdatePasswordFn         func(ctx context.Context, id, currentHash, newHash string) error
+	UpdateEmailPreferencesFn func(ctx context.Context, id string, prefs domain.EmailPreferences) error
+	DeleteFn                 func(ctx context.Context, id string) error
+	EmailExistsFn            func(ctx context.Context, email string) (bool, error)
+	EmailExistsExcludingFn   func(ctx context.Context, email, excludeID string) (bool, error)
 }
 
 func (m *MockUserRepository) Create(ctx context.Context, user *domain.User) error {
@@ -49,13 +43,6 @@ func (m *MockUserRepository) GetByEmail(ctx context.Context, email string) (*dom
 		return m.GetByEmailFn(ctx, email)
 	}
 	return nil, nil
-}
-
-func (m *MockUserRepository) GetAll(ctx context.Context, role *domain.Role, search string, limit, offset int) (*repository.UserPage, error) {
-	if m.GetAllFn != nil {
-		return m.GetAllFn(ctx, role, search, limit, offset)
-	}
-	return &repository.UserPage{}, nil
 }
 
 func (m *MockUserRepository) GetByRole(ctx context.Context, role domain.Role) ([]*domain.User, error) {
@@ -93,20 +80,6 @@ func (m *MockUserRepository) UpdateEmailPreferences(ctx context.Context, id stri
 	return nil
 }
 
-func (m *MockUserRepository) UpdateVacationBalance(ctx context.Context, id string, balance int) error {
-	if m.UpdateVacationBalanceFn != nil {
-		return m.UpdateVacationBalanceFn(ctx, id, balance)
-	}
-	return nil
-}
-
-func (m *MockUserRepository) DeductVacationBalance(ctx context.Context, id string, days int) error {
-	if m.DeductVacationBalanceFn != nil {
-		return m.DeductVacationBalanceFn(ctx, id, days)
-	}
-	return nil
-}
-
 func (m *MockUserRepository) Delete(ctx context.Context, id string) error {
 	if m.DeleteFn != nil {
 		return m.DeleteFn(ctx, id)
@@ -128,25 +101,32 @@ func (m *MockUserRepository) EmailExistsExcluding(ctx context.Context, email, ex
 	return false, nil
 }
 
-func (m *MockUserRepository) GetNewsletterRecipients(ctx context.Context) ([]*domain.User, error) {
-	if m.GetNewsletterRecipientsFn != nil {
-		return m.GetNewsletterRecipientsFn(ctx)
+// MockBalanceRepository is a mock implementation of repository.BalanceRepository.
+type MockBalanceRepository struct {
+	GetFn     func(ctx context.Context, userID string, year domain.VacationYear, today time.Time) (*domain.UserBalance, error)
+	ListFn    func(ctx context.Context, role *domain.Role, search string, year domain.VacationYear, today time.Time) ([]*domain.UserBalance, error)
+	CorrectFn func(ctx context.Context, userID string, day time.Time, days int) error
+}
+
+func (m *MockBalanceRepository) Get(ctx context.Context, userID string, year domain.VacationYear, today time.Time) (*domain.UserBalance, error) {
+	if m.GetFn != nil {
+		return m.GetFn(ctx, userID, year, today)
 	}
 	return nil, nil
 }
 
-func (m *MockUserRepository) GetLowBalanceUsers(ctx context.Context, threshold int) ([]*domain.User, error) {
-	if m.GetLowBalanceUsersFn != nil {
-		return m.GetLowBalanceUsersFn(ctx, threshold)
+func (m *MockBalanceRepository) List(ctx context.Context, role *domain.Role, search string, year domain.VacationYear, today time.Time) ([]*domain.UserBalance, error) {
+	if m.ListFn != nil {
+		return m.ListFn(ctx, role, search, year, today)
 	}
 	return nil, nil
 }
 
-func (m *MockUserRepository) UpdateAllBalances(ctx context.Context, balance int) (int64, error) {
-	if m.UpdateAllBalancesFn != nil {
-		return m.UpdateAllBalancesFn(ctx, balance)
+func (m *MockBalanceRepository) Correct(ctx context.Context, userID string, day time.Time, days int) error {
+	if m.CorrectFn != nil {
+		return m.CorrectFn(ctx, userID, day, days)
 	}
-	return 0, nil
+	return nil
 }
 
 // MockVacationRepository is a mock implementation of repository.VacationRepository.

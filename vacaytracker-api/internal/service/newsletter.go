@@ -1,8 +1,10 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -13,7 +15,8 @@ import (
 )
 
 const (
-	// lowBalanceThreshold is the balance in days up to which the newsletter tells admins about a user
+	// lowBalanceThreshold is the number of days left up to which the newsletter tells admins about a
+	// user
 	lowBalanceThreshold = 5
 	// scheduleInterval is how often the newsletter's schedule is checked
 	scheduleInterval = time.Hour
@@ -44,30 +47,35 @@ type edition struct {
 	time       time.Time
 	frequency  string
 	data       newsletterData
-	recipients []*domain.User
+	recipients []*domain.UserBalance
 }
 
 // NewsletterPreview is the newsletter as it would be sent to an admin today
 type NewsletterPreview struct {
 	Frequency  string // it decides what the newsletter is about
 	Content    *EmailContent
-	Admin      *domain.User
-	Recipients []*domain.User // who subscribed to it
+	Admin      *domain.UserBalance
+	Recipients []*domain.UserBalance // who subscribed to it
 }
 
 // Preview returns today's newsletter for an admin, without sending it
 func (s *NewsletterService) Preview(ctx context.Context, adminID string) (*NewsletterPreview, error) {
-	var admin *domain.User
+	var admin *domain.UserBalance
 	today, err := withinTx(ctx, s.transactor, func(tx repository.Repositories) (*edition, error) {
-		var err error
-		if admin, err = requireAdmin(ctx, tx.Users, adminID); err != nil {
-			return nil, err
-		}
 		settings, err := tx.Settings.Get(ctx)
 		if err != nil {
 			return nil, err
 		}
-		return collectEdition(ctx, tx, settings, s.now())
+		now := s.now()
+		day := calendarDate(now)
+		if admin, err = requireBalance(ctx, tx, adminID, settings.VacationYear(day), day); err != nil {
+			return nil, err
+		}
+		// The middleware has checked that already, but before the transaction
+		if !admin.IsAdmin() {
+			return nil, dto.ErrAdminRequiredError()
+		}
+		return collectEdition(ctx, tx, settings, now)
 	})
 	if err != nil {
 		return nil, err
@@ -168,14 +176,24 @@ func collectEdition(ctx context.Context, tx repository.Repositories, settings *d
 	if err != nil {
 		return nil, err
 	}
-	lowBalance, err := tx.Users.GetLowBalanceUsers(ctx, lowBalanceThreshold)
+	today := calendarDate(now)
+	users, err := tx.Balances.List(ctx, nil, "", settings.VacationYear(today), today)
 	if err != nil {
 		return nil, err
 	}
-	recipients, err := tx.Users.GetNewsletterRecipients(ctx)
-	if err != nil {
-		return nil, err
+	slices.SortFunc(users, func(a, b *domain.UserBalance) int { return cmp.Compare(a.Name, b.Name) })
+	var recipients, lowBalance []*domain.UserBalance
+	for _, user := range users {
+		if user.EmailPreferences.WeeklyDigest {
+			recipients = append(recipients, user)
+		}
+		if user.Balance.Left() <= lowBalanceThreshold {
+			lowBalance = append(lowBalance, user)
+		}
 	}
+	slices.SortStableFunc(lowBalance, func(a, b *domain.UserBalance) int {
+		return cmp.Compare(a.Balance.Left(), b.Balance.Left())
+	})
 
 	return &edition{
 		time:      now,
@@ -199,9 +217,9 @@ func lastWeek(now time.Time) (from, until time.Time) {
 	return until.AddDate(0, 0, -7), until
 }
 
-func (s *NewsletterService) renderFor(reader *domain.User, data newsletterData) (*EmailContent, error) {
+func (s *NewsletterService) renderFor(reader *domain.UserBalance, data newsletterData) (*EmailContent, error) {
 	data.UserName = reader.Name
-	data.DaysLeft = reader.VacationBalance
+	data.DaysLeft = reader.Balance.Left()
 	// How many days a colleague has left is only for the admins
 	if !reader.IsAdmin() {
 		data.LowBalance = nil

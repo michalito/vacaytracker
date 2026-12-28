@@ -15,7 +15,8 @@ import (
 // selectRequests reads vacation requests with the requester's name and email, in the
 // column order scanRequest expects
 const selectRequests = `
-	SELECT vr.id, vr.user_id, u.name, u.email, vr.start_date, vr.end_date, vr.total_days,
+	SELECT vr.id, vr.user_id, u.name, u.email, vr.start_date, vr.end_date,
+	       (SELECT group_concat(day, ' ' ORDER BY day) FROM vacation_days WHERE request_id = vr.id),
 	       vr.reason, vr.status, vr.reviewed_by, vr.reviewed_at, vr.rejection_reason,
 	       vr.created_at, vr.updated_at
 	FROM vacation_requests vr
@@ -32,23 +33,30 @@ func NewVacationRepository(db querier) *VacationRepository {
 	return &VacationRepository{db: db}
 }
 
-// Create creates a new vacation request
+// Create creates a new vacation request and stores the days it takes
 func (r *VacationRepository) Create(ctx context.Context, req *domain.VacationRequest) error {
 	query := `
-		INSERT INTO vacation_requests (id, user_id, start_date, end_date, total_days, reason, status)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO vacation_requests (id, user_id, start_date, end_date, reason, status)
+		VALUES (?, ?, ?, ?, ?, ?)
 	`
 	_, err := r.db.ExecContext(ctx, query,
 		req.ID,
 		req.UserID,
 		req.StartDate,
 		req.EndDate,
-		req.TotalDays,
 		req.Reason,
 		req.Status,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create vacation request: %w", err)
+	}
+
+	for _, day := range req.Days {
+		_, err := r.db.ExecContext(ctx, "INSERT INTO vacation_days (request_id, day) VALUES (?, ?)",
+			req.ID, day.Format(time.DateOnly))
+		if err != nil {
+			return fmt.Errorf("failed to store a day of a vacation request: %w", err)
+		}
 	}
 	return nil
 }
@@ -88,7 +96,8 @@ func (r *VacationRepository) ListPending(ctx context.Context) ([]*domain.Vacatio
 // ListTeam retrieves the approved vacations that touch the given range
 func (r *VacationRepository) ListTeam(ctx context.Context, from, to string) ([]*domain.TeamVacation, error) {
 	query := `
-		SELECT vr.id, vr.user_id, u.name, vr.start_date, vr.end_date, vr.total_days
+		SELECT vr.id, vr.user_id, u.name, vr.start_date, vr.end_date,
+		       (SELECT COUNT(*) FROM vacation_days WHERE request_id = vr.id)
 		FROM vacation_requests vr
 		JOIN users u ON vr.user_id = u.id
 		WHERE vr.status = 'approved' AND vr.start_date <= ? AND vr.end_date >= ?
@@ -145,11 +154,11 @@ func (r *VacationRepository) DeletePending(ctx context.Context, id string) error
 func (r *VacationRepository) GetStats(ctx context.Context, from, until time.Time) (*repository.RequestStats, error) {
 	query := `
 		SELECT
-			COUNT(*) as total,
-			COALESCE(SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END), 0) as approved,
-			COALESCE(SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END), 0) as rejected,
-			COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) as pending,
-			COALESCE(SUM(CASE WHEN status = 'approved' THEN total_days ELSE 0 END), 0) as days_approved
+			COUNT(*),
+			COUNT(*) FILTER (WHERE status = 'approved'),
+			COUNT(*) FILTER (WHERE status = 'rejected'),
+			COUNT(*) FILTER (WHERE status = 'pending'),
+			COALESCE(SUM((SELECT COUNT(*) FROM vacation_days WHERE request_id = vacation_requests.id)) FILTER (WHERE status = 'approved'), 0)
 		FROM vacation_requests
 		WHERE created_at >= ? AND created_at < ?
 	`
@@ -197,6 +206,7 @@ func (r *VacationRepository) HasOverlap(ctx context.Context, userID, startDate, 
 // scanRequest scans one row of selectRequests
 func scanRequest(row scanner) (*domain.VacationRequest, error) {
 	var req domain.VacationRequest
+	var days sql.NullString
 	var reviewedAt sql.Null[timestamp]
 	var createdAt, updatedAt timestamp
 
@@ -207,7 +217,7 @@ func scanRequest(row scanner) (*domain.VacationRequest, error) {
 		&req.UserEmail,
 		&req.StartDate,
 		&req.EndDate,
-		&req.TotalDays,
+		&days,
 		&req.Reason,
 		&req.Status,
 		&req.ReviewedBy,
@@ -220,6 +230,13 @@ func scanRequest(row scanner) (*domain.VacationRequest, error) {
 		return nil, fmt.Errorf("failed to scan vacation request: %w", err)
 	}
 
+	for _, text := range strings.Fields(days.String) {
+		day, err := time.Parse(time.DateOnly, text)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read a day of a vacation request: %w", err)
+		}
+		req.Days = append(req.Days, day)
+	}
 	if reviewedAt.Valid {
 		req.ReviewedAt = &reviewedAt.V.Time
 	}

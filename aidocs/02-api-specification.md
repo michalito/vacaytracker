@@ -220,7 +220,6 @@ Content-Type: application/json
     "email": "user@company.com",
     "name": "John Doe",
     "role": "employee",
-    "vacationBalance": 25,
     "startDate": "2023-01-15",
     "emailPreferences": {
       "vacationUpdates": true,
@@ -239,7 +238,6 @@ Content-Type: application/json
 | `email` | string | User email address |
 | `name` | string | Display name |
 | `role` | string | `admin` or `employee` |
-| `vacationBalance` | number | Remaining vacation days |
 | `startDate` | string (date) | Employment start date (YYYY-MM-DD) |
 | `emailPreferences` | object | Email notification settings |
 
@@ -279,7 +277,6 @@ Authorization: Bearer <token>
   "email": "user@company.com",
   "name": "John Doe",
   "role": "employee",
-  "vacationBalance": 25,
   "startDate": "2023-01-15",
   "emailPreferences": {
     "vacationUpdates": true,
@@ -419,8 +416,8 @@ Authorization: Bearer <token>
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `defaultVacationDays` | number | Balance given to new employees |
-| `vacationResetMonth` | number | Month (1-12) in which an admin wants to reset the balances. Only a note: nothing happens by itself |
+| `defaultVacationDays` | number | Days per vacation year for everybody without a number of their own |
+| `vacationResetMonth` | number | Month (1-12) that begins with a new vacation year |
 | `weekendPolicy.excludeWeekends` | boolean | Whether `excludedDays` are skipped when counting days |
 | `weekendPolicy.excludedDays` | number[] | Weekdays not counted (0 = Sunday … 6 = Saturday) |
 
@@ -491,20 +488,21 @@ Content-Type: application/json
 
 **Business Rules:**
 - `totalDays` calculated as business days (excludes weekends if `excludeWeekends` setting is true)
-- Cannot request dates in the past
-- Cannot exceed vacation balance
+- Cannot request dates in the past, or after the end of the next vacation year
+- Every day counts in the [vacation year](#balances) it is in, and cannot exceed what is `available` there
 - Cannot overlap another `pending` or `approved` request of the same user
-- A `pending` request does not reserve days: the balance is checked again on approval
-- Requests from admins are approved immediately and deducted from their balance
+- A `pending` request reserves its days
+- Requests from admins are approved immediately
 
 **Errors:**
 
 | Code | Status | Condition |
 |------|--------|-----------|
-| `INSUFFICIENT_BALANCE` | 422 | Not enough vacation days |
+| `INSUFFICIENT_BALANCE` | 422 | Not enough vacation days in one of the vacation years |
 | `OVERLAPPING_REQUEST` | 409 | Overlaps another pending or approved request |
 | `INVALID_DATE_RANGE` | 400 | End date before start date |
 | `DATE_IN_PAST` | 400 | Start date is in the past |
+| `TOO_FAR_AHEAD` | 400 | End date is after the end of the next vacation year |
 | `VALIDATION_ERROR` | 400 | Invalid date format, or no business days in the range |
 
 **Implementation File:** `internal/handler/vacation.go`
@@ -513,7 +511,7 @@ Content-Type: application/json
 
 ### GET /api/vacation/requests
 
-Get the current user's vacation requests, with optional filtering, and the days they have left.
+Get the current user's vacation requests, with optional filtering, and their balances of this vacation year and the next.
 
 **Auth Required:** Yes (Employee or Admin)
 
@@ -550,11 +548,46 @@ Authorization: Bearer <token>
     }
   ],
   "total": 1,
-  "vacationBalance": 15
+  "balances": [
+    {
+      "from": "2024-01-01",
+      "to": "2024-12-31",
+      "total": 25,
+      "used": 0,
+      "upcoming": 5,
+      "pending": 2,
+      "left": 20,
+      "available": 18
+    },
+    {
+      "from": "2025-01-01",
+      "to": "2025-12-31",
+      "total": 25,
+      "used": 0,
+      "upcoming": 0,
+      "pending": 0,
+      "left": 25,
+      "available": 25
+    }
+  ]
 }
 ```
 
-`vacationBalance` does not depend on the filters. It is read in the same transaction as the requests, because an approval changes both.
+#### Balances
+
+A vacation year begins on the first day of the month `vacationResetMonth`. Balances are computed when they are asked for, and nothing carries over to the next year.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `from`, `to` | string (date) | First and last day of the vacation year |
+| `total` | number | The user's days per year with the corrections by admins |
+| `used` | number | Approved days until today |
+| `upcoming` | number | Approved days from tomorrow on |
+| `pending` | number | Days of requests that wait for a review |
+| `left` | number | `total - used - upcoming`. Negative if `total` was reduced to less than what had been approved |
+| `available` | number | `left - pending`, for new requests |
+
+`balances` does not depend on the filters. It is read in the same transaction as the requests, because an approval changes both.
 
 **Errors:**
 
@@ -731,7 +764,17 @@ Authorization: Bearer <token>
       "email": "john@company.com",
       "name": "John Doe",
       "role": "employee",
-      "vacationBalance": 25,
+      "yearlyDays": null,
+      "balance": {
+        "from": "2024-01-01",
+        "to": "2024-12-31",
+        "total": 25,
+        "used": 0,
+        "upcoming": 5,
+        "pending": 0,
+        "left": 20,
+        "available": 20
+      },
       "startDate": "2023-01-15",
       "createdAt": "2023-01-15T10:00:00Z"
     }
@@ -746,7 +789,12 @@ Authorization: Bearer <token>
 }
 ```
 
-`pagination.total` and `totalBalance` (the sum of `vacationBalance`) cover all matching users, not only this page. A `page` after the last one returns an empty list.
+| Field | Type | Description |
+|-------|------|-------------|
+| `yearlyDays` | number | Days per vacation year, or `null` for the `defaultVacationDays` setting |
+| `balance` | object | The current vacation year, see [Balances](#balances) |
+
+`pagination.total` and `totalBalance` (the sum of `balance.left`) cover all matching users, not only this page. A `page` after the last one returns an empty list.
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -770,7 +818,8 @@ Content-Type: application/json
   "password": "temporaryPassword123",
   "name": "New User",
   "role": "employee",
-  "vacationBalance": 25,
+  "yearlyDays": 30,
+  "daysLeft": 12,
   "startDate": "2024-01-15"
 }
 ```
@@ -783,7 +832,8 @@ Content-Type: application/json
 | `password` | string | Yes | Min 8 characters, max 72 bytes, no line breaks |
 | `name` | string | Yes | Min 1, max 100 chars |
 | `role` | string | Yes | `admin` or `employee` |
-| `vacationBalance` | number | No | Whole number, 0-365. Default: the `defaultVacationDays` setting |
+| `yearlyDays` | number | No | Days per vacation year, whole number, 0-365. Default: the `defaultVacationDays` setting |
+| `daysLeft` | number | No | Days left in the current vacation year, whole number, 0-365, for somebody who starts in the middle of it. Default: all of the yearly days |
 | `startDate` | string | No | YYYY-MM-DD |
 
 **Response (201 Created):**
@@ -793,7 +843,8 @@ Content-Type: application/json
   "email": "newuser@company.com",
   "name": "New User",
   "role": "employee",
-  "vacationBalance": 25,
+  "yearlyDays": 30,
+  "balance": { "total": 12, "left": 12, "...": "..." },
   "startDate": "2024-01-15",
   "createdAt": "2024-01-10T15:00:00Z"
 }
@@ -830,7 +881,17 @@ Authorization: Bearer <token>
   "email": "john@company.com",
   "name": "John Doe",
   "role": "employee",
-  "vacationBalance": 25,
+  "yearlyDays": null,
+  "balance": {
+    "from": "2024-01-01",
+    "to": "2024-12-31",
+    "total": 25,
+    "used": 0,
+    "upcoming": 5,
+    "pending": 0,
+    "left": 20,
+    "available": 20
+  },
   "startDate": "2023-01-15",
   "emailPreferences": {
     "vacationUpdates": true,
@@ -868,7 +929,7 @@ Content-Type: application/json
 {
   "name": "John Updated",
   "role": "admin",
-  "vacationBalance": 30
+  "yearlyDays": 30
 }
 ```
 
@@ -879,8 +940,7 @@ Content-Type: application/json
 | `email` | string | As in [POST /api/admin/users](#post-apiadminusers) |
 | `name` | string | Min 1, max 100 chars |
 | `role` | string | `admin` or `employee` |
-| `vacationBalance` | number | Whole number, 0-365. Leave it out unless it should change |
-| `expectedBalance` | number | Only together with `vacationBalance`; see [PUT /api/admin/users/:id/balance](#put-apiadminusersidbalance) |
+| `yearlyDays` | number | Whole number, 0-365, or `null` for the `defaultVacationDays` setting. Also applies to the current vacation year |
 | `startDate` | string | YYYY-MM-DD, or empty to remove the date |
 
 **Response (200 OK):**
@@ -890,7 +950,8 @@ Content-Type: application/json
   "email": "john@company.com",
   "name": "John Updated",
   "role": "admin",
-  "vacationBalance": 30,
+  "yearlyDays": 30,
+  "balance": { "total": 30, "left": 25, "...": "..." },
   "startDate": "2023-01-15",
   "updatedAt": "2024-01-10T16:00:00Z"
 }
@@ -906,7 +967,6 @@ Content-Type: application/json
 |------|--------|-----------|
 | `USER_NOT_FOUND` | 404 | User doesn't exist |
 | `ALREADY_EXISTS` | 409 | New email already taken |
-| `BALANCE_CHANGED` | 409 | The balance is not `expectedBalance` (nothing is saved) |
 | `FORBIDDEN` | 403 | Would leave no admins, or changes the caller's own role |
 
 **Implementation File:** `internal/handler/admin.go`
@@ -995,7 +1055,7 @@ Content-Type: application/json
 
 ### PUT /api/admin/users/:id/balance
 
-Set a user's remaining vacation days (admin correction).
+Correct how many days a user has left in the current vacation year.
 
 **Auth Required:** Yes (Admin only)
 
@@ -1007,8 +1067,8 @@ Authorization: Bearer <token>
 Content-Type: application/json
 
 {
-  "vacationBalance": 18,
-  "expectedBalance": 15
+  "daysLeft": 18,
+  "expectedDaysLeft": 15
 }
 ```
 
@@ -1016,11 +1076,12 @@ Content-Type: application/json
 
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
-| `vacationBalance` | number | Yes | Whole number, 0-365 |
-| `expectedBalance` | number | No | The balance the new one is based on |
+| `daysLeft` | number | Yes | What `balance.left` will be: whole number, 0-365 |
+| `expectedDaysLeft` | number | No | The `balance.left` that the new number is based on |
 
 **Business Rules:**
-- The balance is set to an absolute value, which takes back every approval since the caller read it. Send the balance that was read as `expectedBalance` to have the update refused if the current balance is a different one. Without it the balance is replaced whatever it is
+- The difference is stored as a correction of this vacation year. The next one starts without it
+- The new number takes back every approval since the caller read the old one. Send that one as `expectedDaysLeft` to have the correction refused if it is no longer the current one
 
 **Response (200 OK):** the updated user, as in `GET /api/admin/users/:id`
 
@@ -1029,52 +1090,8 @@ Content-Type: application/json
 | Code | Status | Condition |
 |------|--------|-----------|
 | `USER_NOT_FOUND` | 404 | User doesn't exist |
-| `VALIDATION_ERROR` | 400 | Missing or out-of-range balance |
-| `BALANCE_CHANGED` | 409 | The balance is not `expectedBalance` (`details`: `current`) |
-
-**Implementation File:** `internal/handler/admin.go`
-
----
-
-### POST /api/admin/users/reset-balances
-
-Set every employee's balance to the `defaultVacationDays` setting.
-
-**Auth Required:** Yes (Admin only)
-
-**Request:**
-```json
-{
-  "expectedDefault": 25
-}
-```
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `expectedDefault` | number | Yes | The `defaultVacationDays` the admin has seen |
-
-**Response (200 OK):**
-```json
-{
-  "success": true,
-  "usersUpdated": 12,
-  "newBalance": 25,
-  "message": "Reset vacation balance to 25 days for 12 employees"
-}
-```
-
-**Business Rules:**
-- The balance is overwritten, not topped up: unused days do not carry over
-- Vacations approved before the reset but taken after it are **not** deducted again
-- Admins keep their balance
-- Only this endpoint resets balances. The `vacationResetMonth` setting does not trigger it
-- A reset cannot be undone, so it is refused if the setting is not the number the admin has seen
-
-**Error Responses:**
-
-| Code | HTTP Status | Condition |
-|------|-------------|-----------|
-| `DEFAULT_CHANGED` | 409 | `defaultVacationDays` is not `expectedDefault` (`details`: `current`) |
+| `VALIDATION_ERROR` | 400 | `daysLeft` is missing or out of range |
+| `BALANCE_CHANGED` | 409 | `balance.left` is not `expectedDaysLeft` (`details`: `current`) |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1156,7 +1173,7 @@ Content-Type: application/json
 ```
 
 **Side Effects:**
-- On approval, the user's `vacationBalance` is decremented by `totalDays` in the same transaction
+- On approval, the days are no longer `pending` but `used` or `upcoming` in the user's [balance](#balances). That is refused if they are more than what is `left`, which only a correction or a change of the yearly days can cause
 - Email notification sent to user (if enabled)
 
 **Errors:**
@@ -1245,8 +1262,8 @@ Content-Type: application/json
 | `newsletter.enabled` | boolean | Enable newsletter feature |
 | `newsletter.frequency` | string | `weekly` or `monthly` |
 | `newsletter.dayOfMonth` | number | Day to send (1-28) |
-| `defaultVacationDays` | number | Default balance for new users |
-| `vacationResetMonth` | number | Month (1-12) in which an admin wants to reset the balances. Only a note: nothing happens by itself |
+| `defaultVacationDays` | number | Days per vacation year for everybody without `yearlyDays` of their own. Also applies to the current vacation year |
+| `vacationResetMonth` | number | Month (1-12) that begins with a new vacation year |
 
 **Response (200 OK):**
 ```json
@@ -1411,6 +1428,7 @@ Send the email of the preview to the requesting admin, and to nobody else. Unlik
 | `VALIDATION_ERROR` | 400 | Depends on the field |
 | `INVALID_DATE_RANGE` | 400 | End date cannot be before the start date |
 | `DATE_IN_PAST` | 400 | Start date cannot be in the past |
+| `TOO_FAR_AHEAD` | 400 | Vacation can only be requested until the end of the next vacation year |
 
 ### Resource Errors (404)
 
@@ -1425,7 +1443,6 @@ Send the email of the preview to the requesting admin, and to nobody else. Unlik
 |------|-------------|---------|
 | `ALREADY_EXISTS` | 409 | Duplicate resource, e.g. a registered email |
 | `BALANCE_CHANGED` | 409 | The balance has changed to `current` in the meantime (`details`: `current`) |
-| `DEFAULT_CHANGED` | 409 | The default has changed to `current` days in the meantime (`details`: `current`) |
 | `FREQUENCY_CHANGED` | 409 | The newsletter has been changed to a `current` one in the meantime (`details`: `current`) |
 | `PASSWORD_CHANGED` | 409 | The password was changed by somebody else at the same time |
 | `OVERLAPPING_REQUEST` | 409 | Request overlaps with an existing vacation |
@@ -1437,7 +1454,7 @@ Send the email of the preview to the requesting admin, and to nobody else. Unlik
 
 | Code | HTTP Status | Message |
 |------|-------------|---------|
-| `INSUFFICIENT_BALANCE` | 422 | Insufficient vacation balance (`details`: `requested`, `available`) |
+| `INSUFFICIENT_BALANCE` | 422 | Not enough vacation days in a vacation year (`details`: `requested`, `available`, `from`, `to`) |
 | `WRONG_PASSWORD` | 422 | Current password is incorrect |
 | `EMAIL_NOT_CONFIGURED` | 422 | Email is not configured on the server |
 

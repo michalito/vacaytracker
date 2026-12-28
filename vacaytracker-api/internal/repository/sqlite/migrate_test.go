@@ -1,0 +1,123 @@
+package sqlite_test
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"vacaytracker-api/internal/domain"
+	"vacaytracker-api/internal/repository/sqlite"
+	"vacaytracker-api/migrations"
+)
+
+// newDatabaseVersion1 creates a database as it was before the vacation years
+func newDatabaseVersion1(t *testing.T) *sqlite.DB {
+	t.Helper()
+	db, err := sqlite.New(filepath.Join(t.TempDir(), "old.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	first, err := migrations.Files.ReadFile("001_init.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(first) + `
+		CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')));
+		INSERT INTO schema_migrations (version) VALUES ('001')`)
+	require.NoError(t, err)
+	return db
+}
+
+// The old balance was a number that every approval reduced, whatever the year of the vacation.
+// Everybody keeps the days they have left. Anna gets back the two days she has already given for
+// next year's vacation, because they count in that year now.
+func TestMigrateToVacationYears_KeepsWhatIsLeft(t *testing.T) {
+	ctx := context.Background()
+	db := newDatabaseVersion1(t)
+	settings := &domain.Settings{VacationResetMonth: 4}
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	thisYear := settings.VacationYear(today)
+	monday := func(year domain.VacationYear, week int) time.Time {
+		day := year.First.AddDate(0, 0, 7*week)
+		return day.AddDate(0, 0, (8-int(day.Weekday()))%7)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		_, err := db.Exec(query, args...)
+		require.NoError(t, err)
+	}
+	exec("UPDATE settings SET vacation_reset_month = 4, default_vacation_days = 25")
+	for id, balance := range map[string]int{"anna": 12, "ben": 25, "cleo": 30} {
+		exec("INSERT INTO users (id, email, password_hash, name, vacation_balance) VALUES (?, ? || '@test.com', '', ?, ?)", id, id, id, balance)
+	}
+	request := func(id string, start time.Time, days int, status domain.VacationStatus) {
+		t.Helper()
+		exec("INSERT INTO vacation_requests (id, user_id, start_date, end_date, total_days, status) VALUES (?, 'anna', ?, ?, ?, ?)",
+			id, start.Format(time.DateOnly), start.AddDate(0, 0, days-1).Format(time.DateOnly), days, status)
+	}
+	request("last year", monday(thisYear, -3), 5, domain.StatusApproved)
+	request("this year", monday(thisYear, 1), 3, domain.StatusApproved)
+	request("pending", monday(thisYear, 40), 4, domain.StatusPending)
+	request("rejected", monday(thisYear, 41), 5, domain.StatusRejected)
+	request("next year", monday(thisYear.Next(), 1), 2, domain.StatusApproved)
+
+	require.NoError(t, db.RunMigrations())
+
+	balances := sqlite.NewBalanceRepository(db)
+	for _, want := range []struct {
+		id                        string
+		left, available, nextYear int
+	}{{"anna", 14, 10, 23}, {"ben", 25, 25, 25}, {"cleo", 30, 30, 25}} {
+		user, err := balances.Get(ctx, want.id, thisYear, today)
+		require.NoError(t, err)
+		assert.Nil(t, user.YearlyDays)
+		assert.Equal(t, want.left, user.Balance.Left(), want.id)
+		assert.Equal(t, want.available, user.Balance.Available(), want.id)
+		user, err = balances.Get(ctx, want.id, thisYear.Next(), today)
+		require.NoError(t, err)
+		assert.Equal(t, want.nextYear, user.Balance.Left(), want.id)
+	}
+	requests, err := sqlite.NewVacationRepository(db).ListByUser(ctx, "anna", nil, nil)
+	require.NoError(t, err)
+	total := map[string]int{}
+	for _, request := range requests {
+		total[request.ID] = request.TotalDays()
+	}
+	assert.Equal(t, map[string]int{"last year": 5, "this year": 3, "pending": 4, "rejected": 5, "next year": 2}, total)
+	require.NoError(t, db.RunMigrations(), "it only runs once")
+}
+
+// The number of days of a request does not change, even if the weekend policy has
+func TestMigrateToVacationYears_FindsTheDaysOfARequest(t *testing.T) {
+	for name, tt := range map[string]struct {
+		policy string
+		total  int
+		want   []string
+	}{
+		"same policy":                    {`{"excludeWeekends":true,"excludedDays":[0,6]}`, 2, []string{"2027-06-18", "2027-06-21"}},
+		"weekends counted then":          {`{"excludeWeekends":true,"excludedDays":[0,6]}`, 4, []string{"2027-06-18", "2027-06-19", "2027-06-20", "2027-06-21"}},
+		"weekends count now":             {`{"excludeWeekends":false,"excludedDays":[0,6]}`, 2, []string{"2027-06-18", "2027-06-19"}},
+		"Friday was the weekend instead": {`{"excludeWeekends":true,"excludedDays":[0,6]}`, 3, []string{"2027-06-18", "2027-06-19", "2027-06-21"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := newDatabaseVersion1(t)
+			_, err := db.Exec("UPDATE settings SET weekend_policy = ?", tt.policy)
+			require.NoError(t, err)
+			_, err = db.Exec(`
+				INSERT INTO users (id, email, password_hash, name) VALUES ('anna', 'anna@test.com', '', 'Anna');
+				INSERT INTO vacation_requests (id, user_id, start_date, end_date, total_days) VALUES ('r1', 'anna', '2027-06-18', '2027-06-21', ?)`, tt.total)
+			require.NoError(t, err)
+
+			require.NoError(t, db.RunMigrations())
+
+			request, err := sqlite.NewVacationRepository(db).GetByID(context.Background(), "r1")
+			require.NoError(t, err)
+			var days []string
+			for _, day := range request.Days {
+				days = append(days, day.Format(time.DateOnly))
+			}
+			assert.Equal(t, tt.want, days)
+		})
+	}
+}

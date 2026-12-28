@@ -68,7 +68,7 @@ func TestBackup_OfARunningServer(t *testing.T) {
 	// The server is in the middle of a change, which must neither be part of the backup nor stop it
 	tx, err := db.Begin()
 	require.NoError(t, err)
-	_, err = tx.Exec("UPDATE users SET vacation_balance = 5")
+	_, err = tx.Exec("UPDATE users SET yearly_days = 5")
 	require.NoError(t, err)
 	require.NoError(t, sqlite.Backup(ctx, path, target))
 	require.NoError(t, tx.Rollback())
@@ -80,7 +80,7 @@ func TestBackup_OfARunningServer(t *testing.T) {
 	anna, err := sqlite.NewUserRepository(copied).GetByID(ctx, "anna")
 	require.NoError(t, err)
 	require.NotNil(t, anna)
-	assert.Equal(t, 20, anna.VacationBalance)
+	assert.Equal(t, 20, *anna.YearlyDays)
 	assert.NoFileExists(t, target+".partial")
 }
 
@@ -131,6 +131,8 @@ func TestBackup_Refuses(t *testing.T) {
 		"a database without an admin":      "UPDATE users SET role = 'employee'",
 		"a database with incomplete users": "ALTER TABLE users DROP COLUMN password_hash",
 		"a database without requests":      "DROP TABLE vacation_requests",
+		"a database without days":          "DROP TABLE vacation_days",
+		"a database without corrections":   "DROP TABLE balance_corrections",
 		"a database without settings":      "DROP TABLE settings",
 	} {
 		t.Run(name+", without leaving anything behind", func(t *testing.T) {

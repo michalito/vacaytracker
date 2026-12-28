@@ -13,8 +13,6 @@ import (
 var (
 	// ErrNotPending means no pending vacation request has the given ID
 	ErrNotPending = errors.New("no pending vacation request with this ID")
-	// ErrInsufficientBalance means the user is missing or has fewer days than requested
-	ErrInsufficientBalance = errors.New("vacation balance too low")
 	// ErrPasswordChanged means the user is missing or has another password by now
 	ErrPasswordChanged = errors.New("password has changed in the meantime")
 )
@@ -23,6 +21,7 @@ var (
 type Repositories struct {
 	Users     UserRepository
 	Vacations VacationRepository
+	Balances  BalanceRepository
 	Settings  SettingsRepository
 }
 
@@ -36,15 +35,6 @@ type Transactor interface {
 	WithinTx(ctx context.Context, fn func(tx Repositories) error) error
 }
 
-// UserPage is one page of the users that match a query, with figures over all of them
-type UserPage struct {
-	Users []*domain.User
-	// Total is the number of matching users on all pages
-	Total int
-	// TotalBalance is the number of days left of the matching users on all pages
-	TotalBalance int
-}
-
 // UserRepository defines user data access operations
 //
 // Email addresses are kept as they were entered but compared without regard to case.
@@ -52,26 +42,29 @@ type UserRepository interface {
 	Create(ctx context.Context, user *domain.User) error
 	GetByID(ctx context.Context, id string) (*domain.User, error)
 	GetByEmail(ctx context.Context, email string) (*domain.User, error)
-	GetAll(ctx context.Context, role *domain.Role, search string, limit, offset int) (*UserPage, error)
 	GetByRole(ctx context.Context, role domain.Role) ([]*domain.User, error)
 	CountByRole(ctx context.Context, role domain.Role) (int, error)
-	// UpdateProfile saves the email, name, role and start date. The balance and the email
-	// preferences have their own methods, so a profile edit cannot overwrite them.
+	// UpdateProfile saves the email, name, role, yearly days and start date. The email preferences
+	// have their own method, so a profile edit cannot overwrite them.
 	UpdateProfile(ctx context.Context, user *domain.User) error
 	// UpdatePassword replaces the password hash the caller has read, or returns ErrPasswordChanged
 	UpdatePassword(ctx context.Context, id, currentHash, newHash string) error
 	UpdateEmailPreferences(ctx context.Context, id string, prefs domain.EmailPreferences) error
-	// UpdateVacationBalance sets the balance to an absolute value (admin correction)
-	UpdateVacationBalance(ctx context.Context, id string, balance int) error
-	// DeductVacationBalance subtracts days from the current balance. It returns
-	// ErrInsufficientBalance instead of letting the balance go below zero.
-	DeductVacationBalance(ctx context.Context, id string, days int) error
 	Delete(ctx context.Context, id string) error
 	EmailExists(ctx context.Context, email string) (bool, error)
 	EmailExistsExcluding(ctx context.Context, email, excludeID string) (bool, error)
-	GetNewsletterRecipients(ctx context.Context) ([]*domain.User, error)
-	GetLowBalanceUsers(ctx context.Context, threshold int) ([]*domain.User, error)
-	UpdateAllBalances(ctx context.Context, balance int) (int64, error)
+}
+
+// BalanceRepository computes the balances of a vacation year. They are as current as what they are
+// computed from, so a transaction that checks one also has to write what depends on it.
+type BalanceRepository interface {
+	// Get returns a user with their balance, or nil if there is no such user
+	Get(ctx context.Context, userID string, year domain.VacationYear, today time.Time) (*domain.UserBalance, error)
+	// List returns the users with a role, or all of them, whose name or email address contains the
+	// search text
+	List(ctx context.Context, role *domain.Role, search string, year domain.VacationYear, today time.Time) ([]*domain.UserBalance, error)
+	// Correct adds days to a user's days, or takes them away, in the vacation year of the given day
+	Correct(ctx context.Context, userID string, day time.Time, days int) error
 }
 
 // VacationRepository defines vacation request data access operations
@@ -85,8 +78,7 @@ type VacationRepository interface {
 	ListTeam(ctx context.Context, from, to string) ([]*domain.TeamVacation, error)
 	// Review records the decision on a pending request, or returns ErrNotPending
 	Review(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error
-	// DeletePending deletes a pending request, or returns ErrNotPending. A review is final:
-	// deleting an approved request would lose the days it deducted.
+	// DeletePending deletes a pending request, or returns ErrNotPending: a review is final
 	DeletePending(ctx context.Context, id string) error
 	// HasOverlap checks if a user has a request with one of the statuses that shares at least
 	// one day with the given range

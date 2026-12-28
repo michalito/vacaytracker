@@ -43,8 +43,8 @@ func FailWrites(t *testing.T, db *sqlite.DB, write string) {
 	require.NoError(t, err)
 }
 
-// CreateTestUser creates a user in the database and returns it.
-func CreateTestUser(t *testing.T, repo *sqlite.UserRepository, id, email, name string, role domain.Role, balance int) *domain.User {
+// CreateTestUser creates a user with a number of yearly days in the database and returns it.
+func CreateTestUser(t *testing.T, repo *sqlite.UserRepository, id, email, name string, role domain.Role, yearlyDays int) *domain.User {
 	t.Helper()
 
 	hash, err := bcrypt.GenerateFromPassword([]byte("password123"), bcrypt.MinCost)
@@ -56,7 +56,7 @@ func CreateTestUser(t *testing.T, repo *sqlite.UserRepository, id, email, name s
 		PasswordHash:     string(hash),
 		Name:             name,
 		Role:             role,
-		VacationBalance:  balance,
+		YearlyDays:       &yearlyDays,
 		EmailPreferences: domain.DefaultEmailPreferences(),
 	}
 
@@ -66,7 +66,21 @@ func CreateTestUser(t *testing.T, repo *sqlite.UserRepository, id, email, name s
 	return user
 }
 
-// CreateTestVacation creates a vacation request in the database.
+// Days returns a number of days in a row, the first one given as YYYY-MM-DD
+func Days(first string, count int) []time.Time {
+	day, err := time.Parse(time.DateOnly, first)
+	if err != nil {
+		panic(err)
+	}
+	days := make([]time.Time, count)
+	for i := range days {
+		days[i] = day.AddDate(0, 0, i)
+	}
+	return days
+}
+
+// CreateTestVacation creates a vacation request in the database. It takes the first days of its
+// range, as many as given.
 func CreateTestVacation(t *testing.T, repo *sqlite.VacationRepository, id, userID, startDate, endDate string, totalDays int, status domain.VacationStatus) *domain.VacationRequest {
 	t.Helper()
 
@@ -75,7 +89,7 @@ func CreateTestVacation(t *testing.T, repo *sqlite.VacationRepository, id, userI
 		UserID:    userID,
 		StartDate: startDate,
 		EndDate:   endDate,
-		TotalDays: totalDays,
+		Days:      Days(startDate, totalDays),
 		Status:    status,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),

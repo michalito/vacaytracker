@@ -24,12 +24,12 @@ func TestRespondError(t *testing.T) {
 	}{
 		{
 			name:       "business error is sent as it is",
-			err:        dto.ErrInsufficientBalanceError(5, 3),
-			wantStatus: http.StatusUnprocessableEntity,
+			err:        dto.ErrBalanceChangedError(3),
+			wantStatus: http.StatusConflict,
 			want: dto.ErrorResponse{
-				Code:    dto.ErrInsufficientBalance,
-				Message: "Insufficient vacation balance: requested 5 days, available 3 days",
-				Details: map[string]interface{}{"requested": 5.0, "available": 3.0},
+				Code:    dto.ErrBalanceChanged,
+				Message: "The balance has changed to 3 in the meantime",
+				Details: map[string]interface{}{"current": 3.0},
 			},
 		},
 		{

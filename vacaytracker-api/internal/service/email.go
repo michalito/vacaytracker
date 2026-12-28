@@ -158,7 +158,7 @@ func newRequestEmailData(owner *domain.User, request *domain.VacationRequest, re
 		UserName:  owner.Name,
 		StartDate: request.StartDate,
 		EndDate:   request.EndDate,
-		TotalDays: request.TotalDays,
+		TotalDays: request.TotalDays(),
 	}
 	if reason != nil {
 		data.Reason = *reason

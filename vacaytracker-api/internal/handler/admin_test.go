@@ -30,6 +30,7 @@ import (
 type adminTestDeps struct {
 	userRepo     *testutil.MockUserRepository
 	vacRepo      *testutil.MockVacationRepository
+	balances     *testutil.MockBalanceRepository
 	settingsRepo *testutil.MockSettingsRepository
 	handler      *handler.AdminHandler
 	router       *gin.Engine
@@ -42,8 +43,9 @@ func setupAdminTest(t *testing.T) *adminTestDeps {
 	userRepo := &testutil.MockUserRepository{}
 	vacRepo := &testutil.MockVacationRepository{}
 	settingsRepo := &testutil.MockSettingsRepository{}
+	balances := balancesOf(userRepo)
 	transactor := &testutil.MockTransactor{
-		Repos: repository.Repositories{Users: userRepo, Vacations: vacRepo, Settings: settingsRepo},
+		Repos: repository.Repositories{Users: userRepo, Vacations: vacRepo, Balances: balances, Settings: settingsRepo},
 	}
 
 	cfg := &config.Config{
@@ -70,7 +72,6 @@ func setupAdminTest(t *testing.T) *adminTestDeps {
 		admin.PUT("/users/:id", h.UpdateUser)
 		admin.DELETE("/users/:id", h.DeleteUser)
 		admin.PUT("/users/:id/balance", h.UpdateBalance)
-		admin.POST("/users/reset-balances", h.ResetBalances)
 		admin.GET("/vacation/pending", h.ListPending)
 		admin.PUT("/vacation/:id/review", h.Review)
 		admin.GET("/settings", h.GetSettings)
@@ -80,21 +81,45 @@ func setupAdminTest(t *testing.T) *adminTestDeps {
 	return &adminTestDeps{
 		userRepo:     userRepo,
 		vacRepo:      vacRepo,
+		balances:     balances,
 		settingsRepo: settingsRepo,
 		handler:      h,
 		router:       r,
 	}
 }
 
+// balancesOf returns a balance repository for the users of another one. None of them has requested
+// any days.
+func balancesOf(users *testutil.MockUserRepository) *testutil.MockBalanceRepository {
+	corrections := 0
+	return &testutil.MockBalanceRepository{
+		GetFn: func(ctx context.Context, userID string, year domain.VacationYear, _ time.Time) (*domain.UserBalance, error) {
+			user, err := users.GetByID(ctx, userID)
+			if user == nil || err != nil {
+				return nil, err
+			}
+			total := domain.DefaultSettings().DefaultVacationDays
+			if user.YearlyDays != nil {
+				total = *user.YearlyDays
+			}
+			return &domain.UserBalance{User: user, Balance: domain.Balance{Year: year, Total: total + corrections}}, nil
+		},
+		CorrectFn: func(_ context.Context, _ string, _ time.Time, days int) error {
+			corrections += days
+			return nil
+		},
+	}
+}
+
 // sampleUser builds a domain.User for testing.
-func sampleUser(id, email, name string, role domain.Role, balance int) *domain.User {
+func sampleUser(id, email, name string, role domain.Role, yearlyDays int) *domain.User {
 	now := time.Now()
 	return &domain.User{
 		ID:               id,
 		Email:            email,
 		Name:             name,
 		Role:             role,
-		VacationBalance:  balance,
+		YearlyDays:       &yearlyDays,
 		PasswordHash:     "$2a$04$fakehashfortest",
 		EmailPreferences: domain.DefaultEmailPreferences(),
 		CreatedAt:        now,
@@ -112,7 +137,7 @@ func sampleVacation(id, userID string, status domain.VacationStatus, totalDays i
 		UserEmail: "employee@test.com",
 		StartDate: "2026-03-01",
 		EndDate:   "2026-03-05",
-		TotalDays: totalDays,
+		Days:      testutil.Days("2026-03-01", totalDays),
 		Status:    status,
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -126,13 +151,14 @@ func sampleVacation(id, userID string, status domain.VacationStatus, totalDays i
 func TestAdminListUsers_Success(t *testing.T) {
 	deps := setupAdminTest(t)
 
-	users := []*domain.User{
-		sampleUser("u1", "alice@test.com", "Alice", domain.RoleEmployee, 20),
-		sampleUser("u2", "bob@test.com", "Bob", domain.RoleAdmin, 25),
-	}
-
-	deps.userRepo.GetAllFn = func(ctx context.Context, role *domain.Role, search string, limit, offset int) (*repository.UserPage, error) {
-		return &repository.UserPage{Users: users, Total: 2, TotalBalance: 45}, nil
+	deps.balances.ListFn = func(_ context.Context, _ *domain.Role, _ string, year domain.VacationYear, _ time.Time) ([]*domain.UserBalance, error) {
+		return []*domain.UserBalance{
+			{
+				User:    sampleUser("u1", "alice@test.com", "Alice", domain.RoleEmployee, 20),
+				Balance: domain.Balance{Year: year, Total: 21, Used: 3, Upcoming: 4, Pending: 5},
+			},
+			{User: &domain.User{ID: "u2", Role: domain.RoleAdmin}, Balance: domain.Balance{Year: year, Total: 25}},
+		}, nil
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/users", nil)
@@ -149,21 +175,24 @@ func TestAdminListUsers_Success(t *testing.T) {
 	assert.Equal(t, 20, resp.Pagination.Limit)
 	assert.Equal(t, 2, resp.Pagination.Total)
 	assert.Equal(t, 1, resp.Pagination.TotalPages)
-	assert.Equal(t, 45, resp.TotalBalance)
+	assert.Equal(t, 14+25, resp.TotalBalance)
 	assert.Equal(t, "u1", resp.Users[0].ID)
+	assert.Equal(t, 20, *resp.Users[0].YearlyDays)
+	year := time.Now().Format("2006")
+	assert.Equal(t, &dto.BalanceResponse{
+		From: year + "-01-01", To: year + "-12-31", Total: 21, Used: 3, Upcoming: 4, Pending: 5, Left: 14, Available: 9,
+	}, resp.Users[0].Balance)
 	assert.Equal(t, "u2", resp.Users[1].ID)
+	assert.Nil(t, resp.Users[1].YearlyDays)
 }
 
 func TestAdminListUsers_WithRoleFilter(t *testing.T) {
 	deps := setupAdminTest(t)
 
 	var capturedRole *domain.Role
-	deps.userRepo.GetAllFn = func(ctx context.Context, role *domain.Role, search string, limit, offset int) (*repository.UserPage, error) {
+	deps.balances.ListFn = func(_ context.Context, role *domain.Role, _ string, _ domain.VacationYear, _ time.Time) ([]*domain.UserBalance, error) {
 		capturedRole = role
-		return &repository.UserPage{
-			Users: []*domain.User{sampleUser("u1", "alice@test.com", "Alice", domain.RoleEmployee, 20)},
-			Total: 1,
-		}, nil
+		return []*domain.UserBalance{{User: sampleUser("u1", "alice@test.com", "Alice", domain.RoleEmployee, 20)}}, nil
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/users?role=employee", nil)
@@ -221,12 +250,13 @@ func TestAdminCreateUser_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusCreated, w.Code)
 
-	var resp dto.UserResponse
+	var resp dto.ManagedUserResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "new@test.com", resp.Email)
 	assert.Equal(t, "New User", resp.Name)
 	assert.Equal(t, "employee", resp.Role)
-	assert.Equal(t, 25, resp.VacationBalance) // default
+	assert.Nil(t, resp.YearlyDays)
+	assert.Equal(t, 25, resp.Balance.Left) // default
 }
 
 func TestAdminCreateUser_InvalidBody(t *testing.T) {
@@ -324,12 +354,12 @@ func TestAdminGetUser_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
-	var resp dto.UserResponse
+	var resp dto.ManagedUserResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "user-42", resp.ID)
 	assert.Equal(t, "jane@test.com", resp.Email)
 	assert.Equal(t, "Jane Doe", resp.Name)
-	assert.Equal(t, 18, resp.VacationBalance)
+	assert.Equal(t, 18, resp.Balance.Left)
 }
 
 func TestAdminGetUser_NotFound(t *testing.T) {
@@ -532,12 +562,8 @@ func TestAdminUpdateBalance_Success(t *testing.T) {
 		}
 		return nil, nil
 	}
-	deps.userRepo.UpdateVacationBalanceFn = func(ctx context.Context, id string, balance int) error {
-		user.VacationBalance = balance
-		return nil
-	}
 
-	body := `{"vacationBalance":30}`
+	body := `{"daysLeft":30}`
 	req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42/balance", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -546,10 +572,10 @@ func TestAdminUpdateBalance_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 
-	var resp dto.UserResponse
+	var resp dto.ManagedUserResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "user-42", resp.ID)
-	assert.Equal(t, 30, resp.VacationBalance)
+	assert.Equal(t, 30, resp.Balance.Left)
 }
 
 func TestAdminUpdateBalance_UserNotFound(t *testing.T) {
@@ -559,7 +585,7 @@ func TestAdminUpdateBalance_UserNotFound(t *testing.T) {
 		return nil, nil
 	}
 
-	body := `{"vacationBalance":30}`
+	body := `{"daysLeft":30}`
 	req := httptest.NewRequest(http.MethodPut, "/api/admin/users/nonexistent/balance", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -576,7 +602,7 @@ func TestAdminUpdateBalance_UserNotFound(t *testing.T) {
 func TestAdminUpdateBalance_InvalidBody(t *testing.T) {
 	deps := setupAdminTest(t)
 
-	// Missing required vacationBalance field
+	// Missing required daysLeft field
 	body := `{}`
 	req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42/balance", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -591,44 +617,53 @@ func TestAdminUpdateBalance_InvalidBody(t *testing.T) {
 	assert.Equal(t, dto.ErrValidation, resp.Code)
 }
 
-// The expected balance of 0 checks that it is not mistaken for a missing one
+// The expected number of 0 checks that it is not mistaken for a missing one
 func TestAdminUpdateBalance_ChangedInTheMeantime(t *testing.T) {
-	for _, path := range []string{"/api/admin/users/user-42/balance", "/api/admin/users/user-42"} {
-		t.Run(path, func(t *testing.T) {
-			deps := setupAdminTest(t)
-			deps.userRepo.GetByIDFn = func(ctx context.Context, id string) (*domain.User, error) {
-				return sampleUser("user-42", "emp@test.com", "Employee", domain.RoleEmployee, 20), nil
-			}
-			deps.userRepo.UpdateVacationBalanceFn = func(ctx context.Context, id string, balance int) error {
-				t.Error("must not replace the balance")
-				return nil
-			}
+	deps := setupAdminTest(t)
+	deps.userRepo.GetByIDFn = func(ctx context.Context, id string) (*domain.User, error) {
+		return sampleUser("user-42", "emp@test.com", "Employee", domain.RoleEmployee, 20), nil
+	}
+	deps.balances.CorrectFn = func(context.Context, string, time.Time, int) error {
+		t.Error("must not correct the balance")
+		return nil
+	}
 
-			body := `{"vacationBalance":30,"expectedBalance":0}`
-			req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
-			req.Header.Set("Content-Type", "application/json")
+	body := `{"daysLeft":30,"expectedDaysLeft":0}`
+	req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42/balance", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	deps.router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+	var resp dto.ErrorResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, dto.ErrBalanceChanged, resp.Code)
+	assert.EqualValues(t, 20, resp.Details["current"])
+}
+
+// null is a value for the yearly days, so it must not be mistaken for a missing field
+func TestAdminUpdateUser_YearlyDays(t *testing.T) {
+	for body, want := range map[string]*int{
+		`{"name":"Renamed"}`:   new(20),
+		`{"yearlyDays":28}`:    new(28),
+		`{"yearlyDays":0}`:     new(0),
+		`{"yearlyDays":null}`:  nil,
+		`{"yearlyDays": null}`: nil,
+	} {
+		t.Run(body, func(t *testing.T) {
+			deps := setupAdminTest(t)
+			user := sampleUser("user-42", "emp@test.com", "Employee", domain.RoleEmployee, 20)
+			deps.userRepo.GetByIDFn = func(context.Context, string) (*domain.User, error) { return user, nil }
+
+			req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42", strings.NewReader(body))
 			w := httptest.NewRecorder()
 			deps.router.ServeHTTP(w, req)
 
-			assert.Equal(t, http.StatusConflict, w.Code)
-			var resp dto.ErrorResponse
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var resp dto.ManagedUserResponse
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-			assert.Equal(t, dto.ErrBalanceChanged, resp.Code)
-			assert.EqualValues(t, 20, resp.Details["current"])
+			assert.Equal(t, want, resp.YearlyDays)
 		})
-	}
-}
-
-func TestAdminUpdateUser_ExpectedBalanceNeedsNewBalance(t *testing.T) {
-	deps := setupAdminTest(t)
-
-	for _, body := range []string{`{"expectedBalance":20}`, `{"expectedBalance":0}`} {
-		req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42", strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		deps.router.ServeHTTP(w, req)
-
-		assert.Equal(t, http.StatusBadRequest, w.Code, body)
 	}
 }
 
@@ -704,13 +739,6 @@ func TestAdminReview_ApproveSuccess(t *testing.T) {
 		return nil
 	}
 
-	deducted := 0
-	deps.userRepo.DeductVacationBalanceFn = func(ctx context.Context, id string, days int) error {
-		assert.Equal(t, "user-10", id)
-		deducted += days
-		return nil
-	}
-
 	body := `{"status":"approved"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/admin/vacation/vac-1/review", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -724,7 +752,6 @@ func TestAdminReview_ApproveSuccess(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, "vac-1", resp.ID)
 	assert.Equal(t, "approved", resp.Status)
-	assert.Equal(t, 3, deducted)
 }
 
 func TestAdminReview_RejectSuccess(t *testing.T) {
@@ -900,67 +927,17 @@ func TestAdminUpdateSettings_InvalidBody(t *testing.T) {
 }
 
 // ===================================================================
-// ResetBalances tests
-// ===================================================================
-
-func TestAdminResetBalances_Success(t *testing.T) {
-	deps := setupAdminTest(t)
-
-	settings := domain.DefaultSettings()
-	settings.DefaultVacationDays = 25
-
-	deps.settingsRepo.GetFn = func(ctx context.Context) (*domain.Settings, error) {
-		return &settings, nil
-	}
-
-	deps.userRepo.UpdateAllBalancesFn = func(ctx context.Context, balance int) (int64, error) {
-		assert.Equal(t, 25, balance)
-		return 10, nil
-	}
-
-	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", strings.NewReader(`{"expectedDefault":25}`))
-	w := httptest.NewRecorder()
-	deps.router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-
-	var resp dto.ResetBalancesResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.True(t, resp.Success)
-	assert.Equal(t, 10, resp.UsersUpdated)
-	assert.Equal(t, 25, resp.NewBalance)
-	assert.Contains(t, resp.Message, "Reset vacation balance to 25 days for 10 employees")
-}
-
-func TestAdminResetBalances_NeedsTheExpectedDefault(t *testing.T) {
-	deps := setupAdminTest(t)
-	deps.userRepo.UpdateAllBalancesFn = func(context.Context, int) (int64, error) {
-		t.Error("nobody confirmed a number")
-		return 0, nil
-	}
-
-	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", strings.NewReader(`{}`))
-	w := httptest.NewRecorder()
-	deps.router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-}
-
-// ===================================================================
 // Additional edge-case tests
 // ===================================================================
 
 func TestAdminListUsers_WithPagination(t *testing.T) {
 	deps := setupAdminTest(t)
-
-	var capturedLimit, capturedOffset int
-	deps.userRepo.GetAllFn = func(ctx context.Context, role *domain.Role, search string, limit, offset int) (*repository.UserPage, error) {
-		capturedLimit = limit
-		capturedOffset = offset
-		return &repository.UserPage{
-			Users: []*domain.User{sampleUser("u1", "a@test.com", "A", domain.RoleEmployee, 20)},
-			Total: 50,
-		}, nil
+	deps.balances.ListFn = func(context.Context, *domain.Role, string, domain.VacationYear, time.Time) ([]*domain.UserBalance, error) {
+		users := make([]*domain.UserBalance, 25)
+		for i := range users {
+			users[i] = &domain.UserBalance{User: &domain.User{ID: fmt.Sprint("u", i)}, Balance: domain.Balance{Total: 2}}
+		}
+		return users, nil
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/users?page=3&limit=10", nil)
@@ -968,15 +945,12 @@ func TestAdminListUsers_WithPagination(t *testing.T) {
 	deps.router.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, 10, capturedLimit)
-	assert.Equal(t, 20, capturedOffset) // (page-1) * limit = (3-1) * 10
-
 	var resp dto.UserListResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, 3, resp.Pagination.Page)
-	assert.Equal(t, 10, resp.Pagination.Limit)
-	assert.Equal(t, 50, resp.Pagination.Total)
-	assert.Equal(t, 5, resp.Pagination.TotalPages)
+	assert.Equal(t, &dto.PaginationInfo{Page: 3, Limit: 10, Total: 25, TotalPages: 3}, resp.Pagination)
+	assert.Equal(t, 50, resp.TotalBalance)
+	require.Len(t, resp.Users, 5)
+	assert.Equal(t, "u20", resp.Users[0].ID)
 }
 
 func TestAdminReview_VacationNotFound(t *testing.T) {
@@ -1122,7 +1096,7 @@ func TestAdminCreateUser_WithCustomBalance(t *testing.T) {
 		return nil
 	}
 
-	body := `{"email":"custom@test.com","password":"securePass1","name":"Custom Balance","role":"employee","vacationBalance":15}`
+	body := `{"email":"custom@test.com","password":"securePass1","name":"Custom Balance","role":"employee","yearlyDays":30,"daysLeft":15}`
 	req := httptest.NewRequest(http.MethodPost, "/api/admin/users", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -1131,9 +1105,10 @@ func TestAdminCreateUser_WithCustomBalance(t *testing.T) {
 
 	assert.Equal(t, http.StatusCreated, w.Code)
 
-	var resp dto.UserResponse
+	var resp dto.ManagedUserResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, 15, resp.VacationBalance)
+	assert.Equal(t, 30, *resp.YearlyDays)
+	assert.Equal(t, 15, resp.Balance.Left)
 }
 
 func TestAdminListPending_Empty(t *testing.T) {
@@ -1190,48 +1165,32 @@ func TestAdminReview_ApproveInsufficientBalance(t *testing.T) {
 	assert.Equal(t, dto.ErrInsufficientBalance, resp.Code)
 }
 
-func TestAdminResetBalances_SettingsRepoError(t *testing.T) {
-	deps := setupAdminTest(t)
-
-	deps.settingsRepo.GetFn = func(ctx context.Context) (*domain.Settings, error) {
-		return nil, fmt.Errorf("settings database error")
-	}
-
-	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", strings.NewReader(`{"expectedDefault":25}`))
-	w := httptest.NewRecorder()
-	deps.router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusInternalServerError, w.Code)
-
-	var resp dto.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrInternal, resp.Code)
-}
-
 // ===================================================================
-// Balance limits, the same wherever a balance can be set
+// Limits, the same wherever days can be set
 // ===================================================================
 
-func TestAdminBalanceLimits(t *testing.T) {
+func TestAdminDayLimits(t *testing.T) {
+	const newUser = `{"email":"new@test.com","password":"securePass1","name":"New User","role":"employee",`
 	routes := []struct {
 		name, method, path, body string
 		okStatus                 int
 	}{
-		{"create user", http.MethodPost, "/api/admin/users", `{"email":"new@test.com","password":"securePass1","name":"New User","role":"employee","vacationBalance":%s}`, http.StatusCreated},
-		{"update user", http.MethodPut, "/api/admin/users/user-42", `{"vacationBalance":%s}`, http.StatusOK},
-		{"update balance", http.MethodPut, "/api/admin/users/user-42/balance", `{"vacationBalance":%s}`, http.StatusOK},
+		{"yearly days of a new user", http.MethodPost, "/api/admin/users", newUser + `"yearlyDays":%s}`, http.StatusCreated},
+		{"days left of a new user", http.MethodPost, "/api/admin/users", newUser + `"daysLeft":%s}`, http.StatusCreated},
+		{"yearly days", http.MethodPut, "/api/admin/users/user-42", `{"yearlyDays":%s}`, http.StatusOK},
+		{"days left", http.MethodPut, "/api/admin/users/user-42/balance", `{"daysLeft":%s}`, http.StatusOK},
 	}
-	balances := map[string]bool{"0": true, "365": true, "-1": false, "366": false, "1.5": false}
+	numbers := map[string]bool{"0": true, "365": true, "-1": false, "366": false, "1.5": false, `"1"`: false}
 
 	for _, route := range routes {
-		for balance, valid := range balances {
-			t.Run(route.name+" "+balance, func(t *testing.T) {
+		for number, valid := range numbers {
+			t.Run(route.name+" "+number, func(t *testing.T) {
 				deps := setupAdminTest(t)
 				deps.userRepo.GetByIDFn = func(ctx context.Context, id string) (*domain.User, error) {
 					return sampleUser(id, "emp@test.com", "Employee", domain.RoleEmployee, 20), nil
 				}
 
-				req := httptest.NewRequest(route.method, route.path, strings.NewReader(fmt.Sprintf(route.body, balance)))
+				req := httptest.NewRequest(route.method, route.path, strings.NewReader(fmt.Sprintf(route.body, number)))
 				req.Header.Set("Content-Type", "application/json")
 				w := httptest.NewRecorder()
 				deps.router.ServeHTTP(w, req)
