@@ -35,7 +35,7 @@ users() {
 
 step 'The pages and the API are behind the proxy'
 expect 200 "$(request GET /)" 'login page'
-grep -q VacayTracker "$answer" || fail 'the login page is something else'
+grep -q '/_app/immutable/entry/start' "$answer" || fail 'the login page is something else'
 curl -sS -o /dev/null -D "$answer" "$site/"
 grep -qi "^content-security-policy: .*script-src 'self'" "$answer" || fail 'no content security policy'
 expect 200 "$(request GET /logo.png)" 'logo in the emails'
@@ -70,6 +70,19 @@ expect admin@company.com "$(users)" 'users after the deletion'
 deploy/restore.sh "$backup"
 expect "$everyone" "$(users)" 'users after the restore'
 expect 200 "$(request DELETE "/api/admin/users/$anna")" 'change the restored database'
+
+step 'A copy that does not work changes nothing'
+head -c 8192 "$backup" >backups/truncated.db
+python3 - <<'EOF_PYTHON'
+import sqlite3
+with sqlite3.connect('backups/foreign.db') as database:
+    database.execute('CREATE TABLE users (id)')
+    database.execute('INSERT INTO users VALUES (1)')
+EOF_PYTHON
+for copy in truncated foreign; do
+	if deploy/restore.sh "backups/$copy.db"; then fail "restored the $copy copy"; fi
+	expect admin@company.com "$(users)" "users after the $copy copy"
+done
 
 step 'Made-up addresses do not get around the login limit'
 for attempt in 1 2 3 4 5; do

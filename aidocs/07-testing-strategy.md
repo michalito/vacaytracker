@@ -17,7 +17,7 @@
 ```bash
 cd vacaytracker-api
 make test                                            # Everything
-go test ./internal/service/ -run TestApprove -v      # Some of it
+go test ./internal/service/ -run TestVacation -v     # Some of it
 make test-coverage                                   # Report in coverage.html
 ```
 
@@ -72,7 +72,7 @@ Tools: Vitest with jsdom, Testing Library, `user-event`.
 
 ## Deployment
 
-The CI job "Deployment" builds the images, installs nginx, follows [the deployment guide](./09-deployment-guide.md) and runs `.github/check-deployment.sh`: signing in, an update, backup and restore, the login limit behind the proxy, the security headers.
+The CI job "Deployment" builds the images, installs nginx, follows [the deployment guide](./09-deployment-guide.md) and runs `.github/check-deployment.sh`: signing in, an update, backup and restore (also of a copy that does not work), the login limit behind the proxy, the security headers.
 
 There is no suite of end-to-end tests in a browser.
 

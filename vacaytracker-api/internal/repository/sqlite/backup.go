@@ -13,7 +13,7 @@ import (
 
 // Backup writes a copy of the database to a new file, also while a server is using the database.
 // Copying the file itself would miss what is still in the write-ahead log. The new file only gets
-// its name once it is complete and checked.
+// its name once it is complete and checked. That makes this a check of a backup, too.
 func Backup(ctx context.Context, dbPath, target string) (err error) {
 	if _, err := os.Stat(dbPath); err != nil {
 		return fmt.Errorf("there is no database to back up: %w", err)
@@ -44,7 +44,7 @@ func Backup(ctx context.Context, dbPath, target string) (err error) {
 		return fmt.Errorf("failed to copy the database: %w", err)
 	}
 	if err := checkDatabase(ctx, partial); err != nil {
-		return fmt.Errorf("the copy is damaged: %w", err)
+		return fmt.Errorf("the copy cannot be used: %w", err)
 	}
 	if err := syncFile(partial); err != nil {
 		return fmt.Errorf("failed to save the copy: %w", err)
@@ -74,6 +74,16 @@ func checkDatabase(ctx context.Context, path string) error {
 	}
 	if result != "ok" {
 		return errors.New(result)
+	}
+
+	// There is always an admin. A database file that was copied without its write-ahead log can be
+	// intact, but empty.
+	var hasUsers bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM users)").Scan(&hasUsers); err != nil {
+		return err
+	}
+	if !hasUsers {
+		return errors.New("it has no users")
 	}
 	return nil
 }

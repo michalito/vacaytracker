@@ -14,7 +14,7 @@ import (
 	"vacaytracker-api/internal/testutil"
 )
 
-// newDatabase creates a database in a directory whose name needs escaping in a URI
+// newDatabase creates a database with one user in a directory whose name needs escaping in a URI
 func newDatabase(t *testing.T) (db *sqlite.DB, path string) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "50% & more #1", "vacay tracker.db")
@@ -22,13 +22,13 @@ func newDatabase(t *testing.T) (db *sqlite.DB, path string) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	require.NoError(t, db.RunMigrations())
+	testutil.CreateTestUser(t, sqlite.NewUserRepository(db), "anna", "anna@test.com", "Anna", domain.RoleEmployee, 20)
 	return db, path
 }
 
 func TestBackup_OfARunningServer(t *testing.T) {
 	ctx := context.Background()
 	db, path := newDatabase(t)
-	testutil.CreateTestUser(t, sqlite.NewUserRepository(db), "anna", "anna@test.com", "Anna", domain.RoleEmployee, 20)
 	target := filepath.Join(t.TempDir(), "backup.db")
 
 	// The server is in the middle of a change, which must neither be part of the backup nor stop it
@@ -89,17 +89,22 @@ func TestBackup_Refuses(t *testing.T) {
 		assert.NoFileExists(t, target+".partial")
 	})
 
-	t.Run("a database with damaged data, without leaving anything behind", func(t *testing.T) {
-		db, path := newDatabase(t)
-		testutil.CreateTestUser(t, sqlite.NewUserRepository(db), "anna", "anna@test.com", "Anna", domain.RoleEmployee, 20)
-		_, err := db.Exec(`
+	for name, change := range map[string]string{
+		"a database with damaged data": `
 			ALTER TABLE users ADD COLUMN damaged TEXT;
 			PRAGMA writable_schema = ON;
-			UPDATE sqlite_schema SET sql = replace(sql, 'damaged TEXT', 'damaged TEXT NOT NULL') WHERE name = 'users'`)
-		require.NoError(t, err)
-		target := filepath.Join(dir, "backup.db")
-		assert.ErrorContains(t, sqlite.Backup(ctx, path, target), "the copy is damaged")
-		assert.NoFileExists(t, target)
-		assert.NoFileExists(t, target+".partial")
-	})
+			UPDATE sqlite_schema SET sql = replace(sql, 'damaged TEXT', 'damaged TEXT NOT NULL') WHERE name = 'users'`,
+		"a database without users":          "DELETE FROM users",
+		"a database of another application": "DROP TABLE users",
+	} {
+		t.Run(name+", without leaving anything behind", func(t *testing.T) {
+			db, path := newDatabase(t)
+			_, err := db.Exec(change)
+			require.NoError(t, err)
+			target := filepath.Join(dir, "backup.db")
+			assert.ErrorContains(t, sqlite.Backup(ctx, path, target), "the copy cannot be used")
+			assert.NoFileExists(t, target)
+			assert.NoFileExists(t, target+".partial")
+		})
+	}
 }

@@ -125,7 +125,7 @@ Without Docker, the API also reads `PORT` (`3000`), `DB_PATH` (`./data/vacaytrac
 
 ```bash
 cd /opt/vacaytracker
-deploy/backup.sh /var/backups/vacaytracker
+deploy/backup.sh /var/backups/vacaytracker   # see Backup and Restore
 git pull
 docker compose up -d --build --wait
 ```
@@ -138,14 +138,18 @@ The API gets 30 seconds to end: it finishes the requests that have begun and sen
 
 ## Backup and Restore
 
-The database is a single file in the Docker volume. Do not copy that file while the API is running: the newest changes are in a second file next to it, so the copy can be incomplete or damaged. `deploy/backup.sh` makes a complete copy without stopping the API, checks it and puts it into a directory of the server:
+The database is a single file in the Docker volume. Do not copy that file while the API is running: the newest changes are in a second file next to it, so the copy can be incomplete or damaged. `deploy/backup.sh` makes a complete copy without stopping the API, checks it and puts it into a directory of the server. Create the directory once, for the user who makes the backups:
+
+```bash
+sudo install -d -m 700 -o "$USER" /var/backups/vacaytracker
+```
 
 ```bash
 deploy/backup.sh /var/backups/vacaytracker      # keeps the copies of the last 30 days
 deploy/backup.sh /var/backups/vacaytracker 90   # or of the last 90
 ```
 
-For a daily backup, add a line like this with `crontab -e`, as a user who may use Docker and write to the directory:
+For a daily backup, add a line like this with `crontab -e`, as that user, who also has to be allowed to use Docker:
 
 ```cron
 0 2 * * * /opt/vacaytracker/deploy/backup.sh /var/backups/vacaytracker >/dev/null
@@ -159,7 +163,9 @@ To go back to a copy:
 deploy/restore.sh /var/backups/vacaytracker/vacaytracker-2026-12-28-020000.db
 ```
 
-This stops the API, replaces the database and starts the API again. Changes made after the backup are gone, but the replaced database stays in the volume (`/app/data/replaced-<date>`) in case it was the wrong decision.
+This checks the copy, stops the API, replaces the database and starts the API again. If the copy is damaged or the API does not start with it, the script says so and the old database stays in use.
+
+Changes made after the backup are gone, but the replaced database stays in the volume (`/app/data/replaced-<date>`) in case it was the wrong decision.
 
 ---
 
