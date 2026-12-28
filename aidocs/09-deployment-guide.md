@@ -163,7 +163,13 @@ To go back to a copy:
 deploy/restore.sh /var/backups/vacaytracker/vacaytracker-2026-12-28-020000.db
 ```
 
-This first checks a copy of the copy and brings it to the current version, while the API is still running. If that does not work, the script says so and changes nothing. Then it stops the API, replaces the database and starts the API again. Should it be interrupted, run it again.
+This first checks a copy of the copy and brings it to the current version, while the API is still running. If that does not work, the script says so and changes nothing. Then it stops the API, replaces the database and starts the API again. Should it not finish, run it again.
+
+If that does not help because the old database is damaged, move it out of the way and run the script once more:
+
+```bash
+docker compose run --rm --no-deps -u root api sh -c 'cd /app/data && mkdir damaged && mv vacaytracker.db* damaged/'
+```
 
 Changes made after the backup are gone, but the replaced database stays in the volume in case it was the wrong decision. The script prints its directory. To go back to it, make a copy of it and restore that:
 

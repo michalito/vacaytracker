@@ -232,19 +232,24 @@ func TestAdminCreateUser_Success(t *testing.T) {
 func TestAdminCreateUser_InvalidBody(t *testing.T) {
 	deps := setupAdminTest(t)
 
-	// Missing required fields (email, password, name, role)
-	body := `{"email":"notanemail"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/admin/users", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
+	for name, body := range map[string]string{
+		"missing fields":             `{"email":"notanemail"}`,
+		"a line break in a password": `{"email":"new@test.com","password":"securePass1\n","name":"New User","role":"employee"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/api/admin/users", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
 
-	deps.router.ServeHTTP(w, req)
+			deps.router.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
 
-	var resp dto.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrValidation, resp.Code)
+			var resp dto.ErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, dto.ErrValidation, resp.Code)
+		})
+	}
 }
 
 // These are email addresses, but the login form does not take them

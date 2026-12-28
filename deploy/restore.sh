@@ -55,15 +55,13 @@ compose stop api
 # Whenever this is interrupted, one complete database is in place: the old one or the restored one
 if ! in_volume '
 	# There only is a write-ahead log (-wal, -shm) if the API did not end properly. Opening the old
-	# database merges it. If that fails, the database is damaged, and the log is saved with it.
-	if [ -e vacaytracker.db-wal ] && /app/server migrate; then
+	# database merges it. SQLite would apply it to the restored one, so it has to be gone.
+	if [ -e vacaytracker.db-wal ]; then
+		/app/server migrate
 		[ ! -e vacaytracker.db-wal ]
 	fi
-	for old in vacaytracker.db vacaytracker.db-wal; do
-		[ ! -e "$old" ] || cp -p "$old" "$1/"
-	done
-	# SQLite would apply an old log to the restored database
-	rm -f vacaytracker.db-wal vacaytracker.db-shm
+	[ ! -e vacaytracker.db ] || cp -p vacaytracker.db "$1/"
+	rm -f vacaytracker.db-shm
 	mv -f restoring.db vacaytracker.db
 	if [ -e "$1/vacaytracker.db" ]; then
 		echo "The replaced database is in the volume: /app/data/$1"

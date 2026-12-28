@@ -209,7 +209,7 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `email` | string | Yes | Valid email format, case does not matter |
-| `password` | string | Yes | Min 6 characters |
+| `password` | string | Yes | Min 6, max 72 characters |
 
 **Response (200 OK):**
 ```json
