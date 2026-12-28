@@ -16,7 +16,11 @@ describe('LockableFields', () => {
 
 		await rerender({ locked: true });
 		expect(name).toBeDisabled();
-		name.blur(); // browsers do this for a disabled field
+		// Browsers take the focus away from a disabled field, jsdom does not
+		const other = document.body.appendChild(document.createElement('button'));
+		other.focus();
+		other.remove();
+		expect(document.body).toHaveFocus();
 
 		await rerender({ locked: false });
 		expect(name).toBeEnabled();
