@@ -20,7 +20,10 @@ compose() { docker compose -f docker-compose.prod.yml "$@"; }
 # Wait for another backup or a restore to finish
 exec 9<docker-compose.prod.yml
 flock 9
-name=vacaytracker-$(date +%Y-%m-%d-%H%M%S).db
+until
+	name=vacaytracker-$(date +%Y-%m-%d-%H%M%S).db
+	[ ! -e "$directory/$name" ]
+do sleep 1; done
 
 trap 'rm -f "$directory/$name.partial"; compose exec -T api rm -f "/tmp/$name"' EXIT
 compose exec -T api ./server backup "/tmp/$name"

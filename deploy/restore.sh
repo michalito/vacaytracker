@@ -52,27 +52,26 @@ fi
 trap '' HUP INT TERM
 compose stop api
 
-# Files are only renamed here, so none can end up incomplete. The write-ahead log (-wal, -shm) goes
-# away with the old database, because SQLite would apply it to the restored one. If a step fails, it
-# comes back, and status 10 says that the old database is complete.
-status=0
-in_volume '
-	undo() {
-		[ ! -e "$1/vacaytracker.db-wal" ] || mv "$1/vacaytracker.db-wal" . || exit 1
-		rm -rf "$1" restoring.db || true
-		exit 10
-	}
-	[ ! -e vacaytracker.db ] || ln vacaytracker.db "$1/" || undo "$1"
-	[ ! -e vacaytracker.db-wal ] || mv vacaytracker.db-wal "$1/" || undo "$1"
-	rm -f vacaytracker.db-shm || undo "$1"
-	mv -f restoring.db vacaytracker.db || undo "$1"
-' || status=$?
-if [ "$status" -eq 10 ]; then
-	echo 'The old database could not be replaced. It stays in use.' >&2
-	compose up -d --wait api
-	exit 1
-elif [ "$status" -ne 0 ]; then
-	echo 'The database may be incomplete, so the API stays stopped. Run this script again before you start it.' >&2
+# Whenever this is interrupted, one complete database is in place: the old one or the restored one
+if ! in_volume '
+	# There only is a write-ahead log (-wal, -shm) if the API did not end properly. Opening the old
+	# database merges it. If that fails, the database is damaged, and the log is saved with it.
+	if [ -e vacaytracker.db-wal ] && /app/server migrate; then
+		[ ! -e vacaytracker.db-wal ]
+	fi
+	for old in vacaytracker.db vacaytracker.db-wal; do
+		[ ! -e "$old" ] || cp -p "$old" "$1/"
+	done
+	# SQLite would apply an old log to the restored database
+	rm -f vacaytracker.db-wal vacaytracker.db-shm
+	mv -f restoring.db vacaytracker.db
+	if [ -e "$1/vacaytracker.db" ]; then
+		echo "The replaced database is in the volume: /app/data/$1"
+	else
+		rmdir "$1"
+	fi
+'; then
+	echo 'The restore did not finish, and the API is stopped. Run this script again, or start the API without it: docker compose start api' >&2
 	exit 1
 fi
 
@@ -80,4 +79,4 @@ if ! compose up -d --wait api; then
 	echo 'The database is restored, but the API does not start: docker compose logs api' >&2
 	exit 1
 fi
-echo "Restored. The replaced database is in the volume: /app/data/$replaced"
+echo 'Restored'

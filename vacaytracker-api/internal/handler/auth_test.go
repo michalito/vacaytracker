@@ -345,7 +345,7 @@ func TestChangePassword_Success(t *testing.T) {
 	assert.NotEmpty(t, resp.Token)
 }
 
-func TestChangePassword_InvalidBody_MissingFields(t *testing.T) {
+func TestChangePassword_InvalidBody(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	mockRepo := &testutil.MockUserRepository{}
@@ -358,19 +358,24 @@ func TestChangePassword_InvalidBody_MissingFields(t *testing.T) {
 		h.ChangePassword,
 	)
 
-	// Missing both currentPassword and newPassword
-	body := `{}`
-	req := httptest.NewRequest(http.MethodPut, "/api/auth/password", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
+	for name, body := range map[string]string{
+		"nothing":      `{}`,
+		"a line break": `{"currentPassword":"the old password","newPassword":"the new password\n"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPut, "/api/auth/password", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
 
-	router.ServeHTTP(w, req)
+			router.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
 
-	var resp dto.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrValidation, resp.Code)
+			var resp dto.ErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, dto.ErrValidation, resp.Code)
+		})
+	}
 }
 
 func TestChangePassword_WrongCurrentPassword(t *testing.T) {

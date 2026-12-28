@@ -67,7 +67,9 @@ backup=$(deploy/backup.sh backups)
 expect 600 "$(stat -c %a "$backup")" 'mode of the backup'
 expect 200 "$(request DELETE "/api/admin/users/$anna")" 'delete a user'
 expect admin@company.com "$(users)" 'users after the deletion'
-replaced=$(deploy/restore.sh "$backup" | sed -n 's/^Restored\..*: //p')
+# The deletion is only in the write-ahead log if the API does not end properly
+docker compose kill api
+replaced=$(deploy/restore.sh "$backup" | sed -n 's/^The replaced database is in the volume: //p')
 expect "$everyone" "$(users)" 'users after the restore'
 
 step 'The replaced database can be restored, too'

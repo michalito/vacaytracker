@@ -10,10 +10,11 @@ type LoginRequest struct {
 	Password string `json:"password" binding:"required,min=6,max=72"`
 }
 
-// ChangePasswordRequest represents the password change request body
+// ChangePasswordRequest represents the password change request body. A new password has no line
+// breaks, because browsers leave them out of password fields.
 type ChangePasswordRequest struct {
 	CurrentPassword string `json:"currentPassword" binding:"required"`
-	NewPassword     string `json:"newPassword" binding:"required,min=6,max=72"`
+	NewPassword     string `json:"newPassword" binding:"required,min=6,max=72,excludesall=\r\n"`
 }
 
 // UpdateEmailPreferencesRequest represents the email preferences update request
@@ -30,7 +31,7 @@ type UpdateEmailPreferencesRequest struct {
 // CreateUserRequest represents the user creation request body
 type CreateUserRequest struct {
 	Email           string `json:"email" binding:"required,email,browser_email"`
-	Password        string `json:"password" binding:"required,min=6,max=72"`
+	Password        string `json:"password" binding:"required,min=6,max=72,excludesall=\r\n"`
 	Name            string `json:"name" binding:"required,min=1,max=100"`
 	Role            string `json:"role" binding:"required,oneof=admin employee"`
 	VacationBalance *int   `json:"vacationBalance" binding:"omitempty,min=0,max=365"`

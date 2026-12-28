@@ -163,7 +163,7 @@ To go back to a copy:
 deploy/restore.sh /var/backups/vacaytracker/vacaytracker-2026-12-28-020000.db
 ```
 
-This first checks a copy of the copy and brings it to the current version, while the API is still running. If that does not work, the script says so and changes nothing. Then it stops the API, replaces the database and starts the API again. Should it ever say that the API stays stopped, run it again before you start the API.
+This first checks a copy of the copy and brings it to the current version, while the API is still running. If that does not work, the script says so and changes nothing. Then it stops the API, replaces the database and starts the API again. Should it be interrupted, run it again.
 
 Changes made after the backup are gone, but the replaced database stays in the volume in case it was the wrong decision. The script prints its directory. To go back to it, make a copy of it and restore that:
 

@@ -326,7 +326,7 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `currentPassword` | string | Yes | Must match current |
-| `newPassword` | string | Yes | Min 6 characters, max 72 bytes |
+| `newPassword` | string | Yes | Min 6 characters, max 72 bytes, no line breaks |
 
 **Response (200 OK):**
 ```json
@@ -780,7 +780,7 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `email` | string | Yes | Valid email that browsers accept in the login form, so without quotes or letters outside ASCII; unique |
-| `password` | string | Yes | Min 6 characters, max 72 bytes |
+| `password` | string | Yes | Min 6 characters, max 72 bytes, no line breaks |
 | `name` | string | Yes | Min 1, max 100 chars |
 | `role` | string | Yes | `admin` or `employee` |
 | `vacationBalance` | number | No | Whole number, 0-365. Default: the `defaultVacationDays` setting |
