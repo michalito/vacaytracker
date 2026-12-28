@@ -128,8 +128,10 @@ func TestBackup_Refuses(t *testing.T) {
 			ALTER TABLE users ADD COLUMN damaged TEXT;
 			PRAGMA writable_schema = ON;
 			UPDATE sqlite_schema SET sql = replace(sql, 'damaged TEXT', 'damaged TEXT NOT NULL') WHERE name = 'users'`,
-		"a database without an admin":       "UPDATE users SET role = 'employee'",
-		"a database of another application": "ALTER TABLE users DROP COLUMN password_hash",
+		"a database without an admin":      "UPDATE users SET role = 'employee'",
+		"a database with incomplete users": "ALTER TABLE users DROP COLUMN password_hash",
+		"a database without requests":      "DROP TABLE vacation_requests",
+		"a database without settings":      "DROP TABLE settings",
 	} {
 		t.Run(name+", without leaving anything behind", func(t *testing.T) {
 			db, path := newDatabase(t)

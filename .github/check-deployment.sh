@@ -67,8 +67,16 @@ backup=$(deploy/backup.sh backups)
 expect 600 "$(stat -c %a "$backup")" 'mode of the backup'
 expect 200 "$(request DELETE "/api/admin/users/$anna")" 'delete a user'
 expect admin@company.com "$(users)" 'users after the deletion'
-deploy/restore.sh "$backup"
+replaced=$(deploy/restore.sh "$backup" | sed -n 's/^Restored\..*: //p')
 expect "$everyone" "$(users)" 'users after the restore'
+
+step 'The replaced database can be restored, too'
+docker compose exec -T -u root -e "DB_PATH=$replaced/vacaytracker.db" api ./server backup /tmp/replaced.db
+docker compose cp api:/tmp/replaced.db backups/replaced.db
+deploy/restore.sh backups/replaced.db
+expect admin@company.com "$(users)" 'users in the replaced database'
+deploy/restore.sh "$backup"
+expect "$everyone" "$(users)" 'users after the second restore'
 expect 200 "$(request DELETE "/api/admin/users/$anna")" 'change the restored database'
 
 step 'A copy that does not work changes nothing'

@@ -22,7 +22,7 @@ compose() { docker compose -f docker-compose.prod.yml "$@"; }
 
 exec 9<docker-compose.prod.yml
 if ! flock -n 9; then
-	echo 'Another restore is running' >&2
+	echo 'Another restore or a backup is running' >&2
 	exit 1
 fi
 
@@ -52,19 +52,27 @@ fi
 trap '' HUP INT TERM
 compose stop api
 
-# The old write-ahead log (-wal, -shm) has to go: SQLite would apply it to the restored database.
-# Nothing is removed before all three files are safe, and they come back if the last step fails.
-if ! in_volume '
-	for old in vacaytracker.db vacaytracker.db-wal vacaytracker.db-shm; do
-		[ ! -e "$old" ] || cp -p "$old" "$1/"
-	done
-	if ! { rm -f vacaytracker.db-wal vacaytracker.db-shm && mv -f restoring.db vacaytracker.db; }; then
-		cp -p "$1"/* .
-		exit 1
-	fi
-'; then
-	echo 'The old database could not be replaced' >&2
+# Files are only renamed here, so none can end up incomplete. The write-ahead log (-wal, -shm) goes
+# away with the old database, because SQLite would apply it to the restored one. If a step fails, it
+# comes back, and status 10 says that the old database is complete.
+status=0
+in_volume '
+	undo() {
+		[ ! -e "$1/vacaytracker.db-wal" ] || mv "$1/vacaytracker.db-wal" . || exit 1
+		rm -rf "$1" restoring.db || true
+		exit 10
+	}
+	[ ! -e vacaytracker.db ] || ln vacaytracker.db "$1/" || undo "$1"
+	[ ! -e vacaytracker.db-wal ] || mv vacaytracker.db-wal "$1/" || undo "$1"
+	rm -f vacaytracker.db-shm || undo "$1"
+	mv -f restoring.db vacaytracker.db || undo "$1"
+' || status=$?
+if [ "$status" -eq 10 ]; then
+	echo 'The old database could not be replaced. It stays in use.' >&2
 	compose up -d --wait api
+	exit 1
+elif [ "$status" -ne 0 ]; then
+	echo 'The database may be incomplete, so the API stays stopped. Run this script again before you start it.' >&2
 	exit 1
 fi
 

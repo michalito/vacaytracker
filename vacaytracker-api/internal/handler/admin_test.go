@@ -251,7 +251,14 @@ func TestAdminCreateUser_InvalidBody(t *testing.T) {
 func TestAdminUsers_RefuseEmailsThatBrowsersRefuse(t *testing.T) {
 	deps := setupAdminTest(t)
 
-	for _, email := range []string{"andré@example.com", "a@münchen.de", `\"anna\"@example.com`} {
+	for _, email := range []string{
+		"andré@example.com",
+		"a@münchen.de",
+		`\"anna\"@example.com`,
+		"a@exam~ple.org",
+		"a@foo.-bar.org",
+		"a@" + strings.Repeat("b", 64) + ".org",
+	} {
 		for method, path := range map[string]string{
 			http.MethodPost: "/api/admin/users",
 			http.MethodPut:  "/api/admin/users/user-42",

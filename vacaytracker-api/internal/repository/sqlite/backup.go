@@ -87,7 +87,12 @@ func checkDatabase(ctx context.Context, path string) error {
 	if len(admins) == 0 {
 		return errors.New("it has no admin")
 	}
-	return nil
+	// The other tables with all their columns
+	if _, err := NewVacationRepository(db).ListPending(ctx); err != nil {
+		return err
+	}
+	_, err = NewSettingsRepository(db).Get(ctx)
+	return err
 }
 
 func openReadOnly(path string) (*sql.DB, error) {

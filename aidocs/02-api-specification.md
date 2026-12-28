@@ -779,7 +779,7 @@ Content-Type: application/json
 
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
-| `email` | string | Yes | Valid email without quotes or letters outside ASCII, which browsers do not accept in the login form; unique |
+| `email` | string | Yes | Valid email that browsers accept in the login form, so without quotes or letters outside ASCII; unique |
 | `password` | string | Yes | Min 6 characters, max 72 bytes |
 | `name` | string | Yes | Min 1, max 100 chars |
 | `role` | string | Yes | `admin` or `employee` |

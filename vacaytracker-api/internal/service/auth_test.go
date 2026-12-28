@@ -857,6 +857,7 @@ func TestCreateInitialAdmin(t *testing.T) {
 			{"admin", "adminPassword123"},
 			{"andré@example.com", "adminPassword123"},
 			{`"admin"@example.com`, "adminPassword123"},
+			{"admin@exam~ple.com", "adminPassword123"},
 			{"admin@example.com", "short"},
 			{"admin@example.com", strings.Repeat("a", 73)},
 			{"admin@example.com", strings.Repeat("ä", 40)}, // 80 bytes
