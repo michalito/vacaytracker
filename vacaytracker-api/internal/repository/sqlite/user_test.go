@@ -387,28 +387,16 @@ func TestUserUpdatePassword(t *testing.T) {
 	repo := sqlite.NewUserRepository(db)
 	ctx := context.Background()
 
-	testutil.CreateTestUser(t, repo, "pwd-1", "pwd@example.com", "Password User", domain.RoleEmployee, 25)
+	user := testutil.CreateTestUser(t, repo, "pwd-1", "pwd@example.com", "Password User", domain.RoleEmployee, 25)
 
-	err := repo.UpdatePassword(ctx, "pwd-1", "new-hashed-password")
-	require.NoError(t, err)
+	require.NoError(t, repo.UpdatePassword(ctx, "pwd-1", user.PasswordHash, "new-hash"))
+	assert.ErrorIs(t, repo.UpdatePassword(ctx, "pwd-1", user.PasswordHash, "another-hash"), repository.ErrPasswordChanged)
+	assert.ErrorIs(t, repo.UpdatePassword(ctx, "no-such-id", "new-hash", "another-hash"), repository.ErrPasswordChanged)
 
 	fetched, err := repo.GetByID(ctx, "pwd-1")
 	require.NoError(t, err)
 	require.NotNil(t, fetched)
-	assert.Equal(t, "new-hashed-password", fetched.PasswordHash)
-}
-
-// ---------------------------------------------------------------------------
-// UpdatePassword non-existent user
-// ---------------------------------------------------------------------------
-
-func TestUserUpdatePassword_NotFound(t *testing.T) {
-	db := testutil.SetupTestDB(t)
-	repo := sqlite.NewUserRepository(db)
-	ctx := context.Background()
-
-	err := repo.UpdatePassword(ctx, "no-such-id", "new-hash")
-	assert.ErrorIs(t, err, sql.ErrNoRows)
+	assert.Equal(t, "new-hash", fetched.PasswordHash)
 }
 
 // ---------------------------------------------------------------------------

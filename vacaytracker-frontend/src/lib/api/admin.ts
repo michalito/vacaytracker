@@ -61,13 +61,19 @@ export const adminApi = {
 		});
 	},
 
-	resetAllBalances: (): Promise<{
+	/** Refused if `expectedDefault` is no longer the default number of days */
+	resetAllBalances: (
+		expectedDefault: number
+	): Promise<{
 		success: boolean;
 		usersUpdated: number;
 		newBalance: number;
 		message: string;
 	}> => {
-		return request('/admin/users/reset-balances', { method: 'POST' });
+		return request('/admin/users/reset-balances', {
+			method: 'POST',
+			body: JSON.stringify({ expectedDefault })
+		});
 	},
 
 	// Vacation Management

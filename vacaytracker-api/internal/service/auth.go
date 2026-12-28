@@ -188,14 +188,20 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPasswor
 	}
 
 	// Hash new password
-	user.PasswordHash, err = s.HashPassword(newPassword)
+	newHash, err := s.HashPassword(newPassword)
 	if err != nil {
 		return "", err
 	}
 
-	if err := s.userRepo.UpdatePassword(ctx, userID, user.PasswordHash); err != nil {
+	// Hashing takes long enough for another change to come first
+	err = s.userRepo.UpdatePassword(ctx, userID, user.PasswordHash, newHash)
+	if errors.Is(err, repository.ErrPasswordChanged) {
+		return "", dto.ErrWrongPasswordError()
+	}
+	if err != nil {
 		return "", err
 	}
+	user.PasswordHash = newHash
 	return s.GenerateToken(user)
 }
 

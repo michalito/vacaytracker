@@ -38,10 +38,8 @@ func TestRateLimiter_Take(t *testing.T) {
 }
 
 func TestRateLimiter_NextWindow(t *testing.T) {
-	// The limiter runs outside the bubble's life, so only its window is created here
-	rl := &RateLimiter{windows: map[string]*rateLimitWindow{}, limit: 1, length: time.Minute}
-
 	synctest.Test(t, func(t *testing.T) {
+		rl := NewRateLimiter(1, time.Minute)
 		old, _, allowed := rl.take("anna")
 		require.True(t, allowed)
 		_, _, allowed = rl.take("anna")
@@ -57,8 +55,8 @@ func TestRateLimiter_NextWindow(t *testing.T) {
 		assert.False(t, allowed, "a slot of the last window frees none in this one")
 
 		time.Sleep(time.Minute + time.Second)
-		rl.removeExpired()
-		assert.Empty(t, rl.windows)
+		rl.take("ben")
+		assert.Len(t, rl.windows, 1, "whoever has gone away is forgotten")
 	})
 }
 

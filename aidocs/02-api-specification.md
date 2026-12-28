@@ -32,11 +32,11 @@
 
 | Category | Count | Base Path |
 |----------|-------|-----------|
-| Public | 2 | `/`, `/api/auth/` |
-| Authenticated | 3 | `/api/auth/` |
+| Public | 2 | `/health`, `/api/auth/login` |
+| Authenticated | 4 | `/api/auth/`, `/api/settings/public` |
 | Employee | 5 | `/api/vacation/` |
-| Admin | 10 | `/api/admin/` |
-| **Total** | **20** | - |
+| Admin | 15 | `/api/admin/` |
+| **Total** | **26** | - |
 
 ---
 
@@ -46,7 +46,7 @@
 
 ```
 Base URL:       http://localhost:3000 (development)
-                https://vacaytracker.app (production)
+                APP_URL, e.g. https://vacay.example.com (production)
 Content-Type:   application/json
 Accept:         application/json
 ```
@@ -153,7 +153,9 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 | All other endpoints except `/health` | 100 per minute | User |
 
 A login that succeeds does not count, so an office that shares one address can sign in at the same
-time of day. Behind a reverse proxy the client address depends on `TRUSTED_PROXIES`.
+time of day. Its `X-RateLimit-Remaining` still counts the attempt itself, because the headers are
+sent before the outcome is known. Behind a reverse proxy the client address depends on
+`TRUSTED_PROXIES`.
 
 ---
 
@@ -996,6 +998,17 @@ Set every employee's balance to the `defaultVacationDays` setting.
 
 **Auth Required:** Yes (Admin only)
 
+**Request:**
+```json
+{
+  "expectedDefault": 25
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `expectedDefault` | number | Yes | The `defaultVacationDays` the admin has seen |
+
 **Response (200 OK):**
 ```json
 {
@@ -1011,6 +1024,13 @@ Set every employee's balance to the `defaultVacationDays` setting.
 - Vacations approved before the reset but taken after it are **not** deducted again
 - Admins keep their balance
 - Only this endpoint resets balances. The `vacationResetMonth` setting does not trigger it
+- A reset cannot be undone, so it is refused if the setting is not the number the admin has seen
+
+**Error Responses:**
+
+| Code | HTTP Status | Condition |
+|------|-------------|-----------|
+| `DEFAULT_CHANGED` | 409 | `defaultVacationDays` is not `expectedDefault` (`details`: `current`) |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1351,6 +1371,7 @@ Send the email of the preview to the requesting admin, and to nobody else. Unlik
 |------|-------------|---------|
 | `ALREADY_EXISTS` | 409 | Duplicate resource, e.g. a registered email |
 | `BALANCE_CHANGED` | 409 | The balance has changed to `current` in the meantime (`details`: `current`) |
+| `DEFAULT_CHANGED` | 409 | The default has changed to `current` days in the meantime (`details`: `current`) |
 | `OVERLAPPING_REQUEST` | 409 | Request overlaps with an existing vacation |
 | `REQUEST_ALREADY_PROCESSED` | 409 | This request has already been processed |
 | `CANNOT_CANCEL_APPROVED` | 409 | Approved requests cannot be cancelled |

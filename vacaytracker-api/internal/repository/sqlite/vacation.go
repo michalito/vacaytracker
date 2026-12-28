@@ -141,11 +141,8 @@ func (r *VacationRepository) DeletePending(ctx context.Context, id string) error
 	return requireRow(result, repository.ErrNotPending)
 }
 
-// GetMonthlyStats returns aggregated statistics for vacation requests in a specific month
-func (r *VacationRepository) GetMonthlyStats(ctx context.Context, year, month int) (*repository.MonthlyStats, error) {
-	yearStr := fmt.Sprintf("%d", year)
-	monthStr := fmt.Sprintf("%02d", month)
-
+// GetMonthlyStats counts the requests that were submitted in the month that begins at the given time
+func (r *VacationRepository) GetMonthlyStats(ctx context.Context, month time.Time) (*repository.MonthlyStats, error) {
 	query := `
 		SELECT
 			COUNT(*) as total,
@@ -154,11 +151,14 @@ func (r *VacationRepository) GetMonthlyStats(ctx context.Context, year, month in
 			COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) as pending,
 			COALESCE(SUM(CASE WHEN status = 'approved' THEN total_days ELSE 0 END), 0) as days_approved
 		FROM vacation_requests
-		WHERE strftime('%Y', created_at) = ? AND strftime('%m', created_at) = ?
+		WHERE created_at >= ? AND created_at < ?
 	`
 
 	var stats repository.MonthlyStats
-	err := r.db.QueryRowContext(ctx, query, yearStr, monthStr).Scan(
+	err := r.db.QueryRowContext(ctx, query,
+		month.UTC().Format(time.DateTime),
+		month.AddDate(0, 1, 0).UTC().Format(time.DateTime),
+	).Scan(
 		&stats.TotalSubmitted,
 		&stats.TotalApproved,
 		&stats.TotalRejected,

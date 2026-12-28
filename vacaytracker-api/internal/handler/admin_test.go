@@ -858,7 +858,7 @@ func TestAdminResetBalances_Success(t *testing.T) {
 		return 10, nil
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", strings.NewReader(`{"expectedDefault":25}`))
 	w := httptest.NewRecorder()
 	deps.router.ServeHTTP(w, req)
 
@@ -870,6 +870,20 @@ func TestAdminResetBalances_Success(t *testing.T) {
 	assert.Equal(t, 10, resp.UsersUpdated)
 	assert.Equal(t, 25, resp.NewBalance)
 	assert.Contains(t, resp.Message, "Reset vacation balance to 25 days for 10 employees")
+}
+
+func TestAdminResetBalances_NeedsTheExpectedDefault(t *testing.T) {
+	deps := setupAdminTest(t)
+	deps.userRepo.UpdateAllBalancesFn = func(context.Context, int) (int64, error) {
+		t.Error("nobody confirmed a number")
+		return 0, nil
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", strings.NewReader(`{}`))
+	w := httptest.NewRecorder()
+	deps.router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
 // ===================================================================
@@ -1123,7 +1137,7 @@ func TestAdminResetBalances_SettingsRepoError(t *testing.T) {
 		return nil, fmt.Errorf("settings database error")
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/admin/users/reset-balances", strings.NewReader(`{"expectedDefault":25}`))
 	w := httptest.NewRecorder()
 	deps.router.ServeHTTP(w, req)
 

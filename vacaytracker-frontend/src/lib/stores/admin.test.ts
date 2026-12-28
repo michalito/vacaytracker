@@ -698,7 +698,7 @@ describe('admin store', () => {
 				usersAnswer(mockUser({ vacationBalance: 25 }))
 			);
 
-			await admin.resetAllBalances();
+			await admin.resetAllBalances(25);
 			await settle();
 			beforeReset.resolve(usersAnswer(mockUser({ vacationBalance: 3 })));
 			await loading;
@@ -715,10 +715,23 @@ describe('admin store', () => {
 				usersAnswer(mockUser({ vacationBalance: 25 }))
 			);
 
-			await expect(admin.resetAllBalances()).resolves.toEqual(result);
+			await expect(admin.resetAllBalances(25)).resolves.toEqual(result);
 			await settle();
 
 			expect(admin.users[0].vacationBalance).toBe(25);
+		});
+
+		it('loads the new default when another admin has changed it', async () => {
+			vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
+			await admin.fetchSettings();
+			const changed = { ...mockSettings, defaultVacationDays: 30 };
+			vi.mocked(adminApi.getSettings).mockResolvedValue(changed);
+			const refusal = new ApiException('DEFAULT_CHANGED', 'changed to 30', 409, { current: 30 });
+			vi.mocked(adminApi.resetAllBalances).mockRejectedValue(refusal);
+
+			await expect(admin.resetAllBalances(25)).rejects.toBe(refusal);
+
+			expect(admin.settings).toEqual(changed);
 		});
 	});
 
@@ -844,6 +857,7 @@ describe('admin store', () => {
 			};
 
 			vi.mocked(adminApi.updateSettings).mockResolvedValue(updatedSettings);
+			vi.mocked(adminApi.getSettings).mockResolvedValue(updatedSettings);
 
 			const result = await admin.updateSettings({ defaultVacationDays: 30 });
 
@@ -858,25 +872,45 @@ describe('admin store', () => {
 			expect(admin.errors.settings).toBe('offline');
 
 			vi.mocked(adminApi.updateSettings).mockResolvedValue(mockSettings);
+			vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
 			await admin.updateSettings({ defaultVacationDays: 25 });
 
 			expect(admin.errors.settings).toBeNull();
 		});
 
 		it('ignores a fetch that started before the change', async () => {
-			let answer!: (settings: Settings) => void;
-			vi.mocked(adminApi.getSettings).mockReturnValue(new Promise((r) => (answer = r)));
+			const old = Promise.withResolvers<Settings>();
+			vi.mocked(adminApi.getSettings).mockReturnValueOnce(old.promise);
 			const fetching = admin.fetchSettings();
 			const updated = { ...mockSettings, defaultVacationDays: 30 };
 			vi.mocked(adminApi.updateSettings).mockResolvedValue(updated);
+			vi.mocked(adminApi.getSettings).mockResolvedValue(updated);
 			await admin.updateSettings({ defaultVacationDays: 30 });
 
-			answer(mockSettings);
+			old.resolve(mockSettings);
 			await fetching;
 
 			expect(admin.settings).toEqual(updated);
-			await admin.fetchSettings(); // answered by the cache
-			expect(adminApi.getSettings).toHaveBeenCalledTimes(1);
+		});
+
+		it('keeps the date of a newsletter that was sent while saving', async () => {
+			const answer = Promise.withResolvers<Settings>();
+			vi.mocked(adminApi.updateSettings).mockReturnValue(answer.promise);
+			const saving = admin.updateSettings({ defaultVacationDays: 25 });
+			const newsletter = { ...mockSettings.newsletter, lastSentAt: '2026-12-28T12:00:00Z' };
+			vi.mocked(adminApi.sendNewsletter).mockResolvedValue({
+				success: true,
+				recipientCount: 1,
+				message: ''
+			});
+			vi.mocked(adminApi.getSettings).mockResolvedValue({ ...mockSettings, newsletter });
+			await admin.sendNewsletter();
+
+			answer.resolve(mockSettings); // read before the newsletter was sent
+			await saving;
+			await settle();
+
+			expect(admin.settings?.newsletter).toEqual(newsletter);
 		});
 	});
 

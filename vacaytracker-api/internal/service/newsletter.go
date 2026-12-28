@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"log"
+	"sync"
 	"time"
 
 	"vacaytracker-api/internal/domain"
@@ -24,6 +25,9 @@ type NewsletterService struct {
 	settingsRepo repository.SettingsRepository
 	emailService *EmailService
 	now          func() time.Time
+	// sending is held while a newsletter is sent, so that the schedule does not send another one
+	// before the date of the first is saved
+	sending sync.Mutex
 }
 
 // NewNewsletterService creates a new NewsletterService
@@ -58,6 +62,13 @@ func (s *NewsletterService) Recipients(ctx context.Context) ([]*domain.User, err
 
 // Send sends the newsletter to everyone who subscribed to it and returns how many they are
 func (s *NewsletterService) Send(ctx context.Context) (int, error) {
+	s.sending.Lock()
+	defer s.sending.Unlock()
+	return s.send(ctx)
+}
+
+// send does the work of Send. The caller holds the lock.
+func (s *NewsletterService) send(ctx context.Context) (int, error) {
 	if err := s.emailService.requireConfigured(); err != nil {
 		return 0, err
 	}
@@ -99,7 +110,7 @@ func (s *NewsletterService) collect(ctx context.Context, now time.Time) (newslet
 	previousMonth := thisMonth.AddDate(0, -1, 0)
 	endOfNextMonth := thisMonth.AddDate(0, 2, -1)
 
-	stats, err := s.vacationRepo.GetMonthlyStats(ctx, previousMonth.Year(), int(previousMonth.Month()))
+	stats, err := s.vacationRepo.GetMonthlyStats(ctx, previousMonth)
 	if err != nil {
 		return newsletterData{}, err
 	}
@@ -147,6 +158,9 @@ func (s *NewsletterService) RunSchedule(ctx context.Context) {
 }
 
 func (s *NewsletterService) sendIfDue(ctx context.Context) error {
+	s.sending.Lock()
+	defer s.sending.Unlock()
+
 	settings, err := s.settingsRepo.Get(ctx)
 	if err != nil {
 		return err
@@ -154,7 +168,7 @@ func (s *NewsletterService) sendIfDue(ctx context.Context) error {
 	if !newsletterDue(settings.Newsletter, s.now()) {
 		return nil
 	}
-	count, err := s.Send(ctx)
+	count, err := s.send(ctx)
 	if err != nil {
 		return err
 	}

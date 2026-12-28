@@ -74,7 +74,7 @@ docker compose -f docker-compose.prod.yml up -d --build --wait   # Production se
 - Production serves the frontend with `node build` (adapter-node). There is no `/api` proxy in that server: nginx on the Docker host (`deploy/nginx.conf`) sends `/api` to the Go service. The browser therefore sees one origin, and the API has no CORS headers.
 - adapter-node no longer reads `ORIGIN`; behind a TLS proxy it needs `PROTOCOL_HEADER=x-forwarded-proto`.
 - Both images run as a user without privileges. Only the development setup runs the API as root, because of volumes from before that.
-- Never copy the database file of a running API (WAL). `deploy/backup.sh` uses `server backup <file>` (`internal/repository/sqlite/backup.go`), and `deploy/restore.sh` puts a copy back.
+- Never copy the database file of a running API (WAL). `deploy/backup.sh` uses `server backup <file>` (`internal/repository/sqlite/backup.go`), and `deploy/restore.sh` puts a copy back. It checks the copy first and goes back to the old database if the API does not start with it.
 
 ## Architecture
 
@@ -165,14 +165,14 @@ DB → Repositories (user, vacation, settings)
 
 **Transactions**: Work that reads and then writes runs in `Transactor.WithinTx`, which hands out repositories bound to the transaction. So does reading things that must fit together, such as a user's requests and balance. The database has one connection, so using any other repository inside the function deadlocks. Write transaction bodies as plain functions (`approveRequest(ctx, tx, ...)`), not service methods, so that the service's own repositories are out of reach.
 
-**Vacation balance**: `users.vacation_balance` is the number of days left, not a yearly allowance. Approval deducts the days in the same transaction that changes the status; pending requests reserve nothing. Reviewed requests cannot be cancelled or reviewed again. `Review`, `DeletePending` and `DeductVacationBalance` check their precondition in SQL. Test these rules against `testutil.SetupTestDB`, not mocks. An admin's correction sets an absolute balance, so it carries the balance the admin saw (`expectedBalance`) and is refused with `BALANCE_CHANGED` if that is no longer the current one.
+**Vacation balance**: `users.vacation_balance` is the number of days left, not a yearly allowance. Approval deducts the days in the same transaction that changes the status; pending requests reserve nothing. Reviewed requests cannot be cancelled or reviewed again. `Review`, `DeletePending` and `DeductVacationBalance` check their precondition in SQL. Test these rules against `testutil.SetupTestDB`, not mocks. An admin's correction sets an absolute balance, so it carries the balance the admin saw (`expectedBalance`) and is refused with `BALANCE_CHANGED` if that is no longer the current one. In the same way, a reset of all balances carries the default the admin has confirmed (`expectedDefault`, `DEFAULT_CHANGED`).
 
 **Email**: Handlers tell the `EmailService` what happened (`RequestCreated`, `RequestReviewed`, `UserCreated`); it decides who gets which email and puts it in the outbox (`internal/service/outbox.go`), so sending never blocks or fails a request.
 - The outbox is one goroutine with a queue in memory: one email at a time, retries only for temporary errors, and one idempotency key per email so that a retry cannot deliver it twice. `Server.Run` empties it on shutdown, after the requests and the newsletter have ended. Whatever could not be sent is logged as `[EMAIL ERROR]` with its recipient.
 - Templates are the files in `internal/service/emails/`: per email an `.html` and a `.txt` that fill in the blocks of `layout.html` and `layout.txt`. A template that only contains white space does not replace a block's default. Emails, previews and test emails share `emailTemplate.render`.
 - Tests replace Resend: `newTestEmailService` in `internal/service`, `withResend` (via `RESEND_BASE_URL`) in `internal/server`.
 
-**Newsletter**: `NewsletterService.RunSchedule` checks every hour whether the newsletter is due; it runs as long as the server does. "Today" follows `TZ`. The sending date is saved before the emails are queued, so a failure can lose a newsletter but not send it every hour.
+**Newsletter**: `NewsletterService.RunSchedule` checks every hour whether the newsletter is due; it runs as long as the server does. "Today" follows `TZ`. The sending date is saved before the emails are queued, so a failure can lose a newsletter but not send it every hour. A lock keeps the schedule and an admin from sending it at the same time.
 
 **Migrations**: SQL files in `migrations/`, embedded in the program and run at server startup.
 

@@ -254,19 +254,23 @@ function createAdminStore() {
 		}
 	}
 
-	async function resetAllBalances() {
-		const result = await adminApi.resetAllBalances();
-		refreshUsers();
-		return result;
+	async function resetAllBalances(expectedDefault: number) {
+		try {
+			const result = await adminApi.resetAllBalances(expectedDefault);
+			refreshUsers();
+			return result;
+		} catch (e) {
+			// Another admin has changed the default
+			if (isStateConflict(e)) await fetchSettings({ force: true });
+			throw e;
+		}
 	}
 
 	async function updateSettings(data: Parameters<typeof adminApi.updateSettings>[0]) {
 		const updated = await adminApi.updateSettings(data);
-		// A fetch still on its way may have read the settings before the change
-		settingsSequence.next();
 		settings = updated;
-		cachedAt.settings = Date.now();
-		errors.settings = null;
+		// Something else, like sending the newsletter, may have changed them in the meantime
+		fetchSettings({ force: true });
 		return updated;
 	}
 

@@ -281,11 +281,16 @@ func TestUserResetAllBalances(t *testing.T) {
 	_, err := f.db.Exec("UPDATE settings SET default_vacation_days = 28")
 	require.NoError(t, err)
 
-	employees, balance, err := f.ResetAllBalances(context.Background())
+	before := f.stored(t, "emp").VacationBalance
+
+	_, err = f.ResetAllBalances(context.Background(), 25)
+	assertAppError(t, err, dto.ErrDefaultChanged)
+	assert.Equal(t, before, f.stored(t, "emp").VacationBalance, "the admin has confirmed another number")
+
+	employees, err := f.ResetAllBalances(context.Background(), 28)
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, employees)
-	assert.Equal(t, 28, balance)
 	assert.Equal(t, 28, f.stored(t, "emp").VacationBalance)
 	assert.Equal(t, 10, f.stored(t, "admin").VacationBalance, "admins are not reset")
 }
@@ -363,7 +368,7 @@ func TestUserService_UnexpectedErrorsAreNotAppErrors(t *testing.T) {
 		"GetByID":          func() error { _, err := f.GetByID(ctx, "emp"); return err },
 		"List":             func() error { _, err := f.List(ctx, nil, "", 1, 20); return err },
 		"UpdateBalance":    func() error { _, err := f.UpdateBalance(ctx, "emp", 5, nil); return err },
-		"ResetAllBalances": func() error { _, _, err := f.ResetAllBalances(ctx); return err },
+		"ResetAllBalances": func() error { _, err := f.ResetAllBalances(ctx, 25); return err },
 	}
 
 	for name, call := range calls {

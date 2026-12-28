@@ -18,7 +18,7 @@ type MockUserRepository struct {
 	GetByRoleFn               func(ctx context.Context, role domain.Role) ([]*domain.User, error)
 	CountByRoleFn             func(ctx context.Context, role domain.Role) (int, error)
 	UpdateProfileFn           func(ctx context.Context, user *domain.User) error
-	UpdatePasswordFn          func(ctx context.Context, id, passwordHash string) error
+	UpdatePasswordFn          func(ctx context.Context, id, currentHash, newHash string) error
 	UpdateEmailPreferencesFn  func(ctx context.Context, id string, prefs domain.EmailPreferences) error
 	UpdateVacationBalanceFn   func(ctx context.Context, id string, balance int) error
 	DeductVacationBalanceFn   func(ctx context.Context, id string, days int) error
@@ -79,9 +79,9 @@ func (m *MockUserRepository) UpdateProfile(ctx context.Context, user *domain.Use
 	return nil
 }
 
-func (m *MockUserRepository) UpdatePassword(ctx context.Context, id, passwordHash string) error {
+func (m *MockUserRepository) UpdatePassword(ctx context.Context, id, currentHash, newHash string) error {
 	if m.UpdatePasswordFn != nil {
-		return m.UpdatePasswordFn(ctx, id, passwordHash)
+		return m.UpdatePasswordFn(ctx, id, currentHash, newHash)
 	}
 	return nil
 }
@@ -159,7 +159,7 @@ type MockVacationRepository struct {
 	ReviewFn          func(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error
 	DeletePendingFn   func(ctx context.Context, id string) error
 	HasOverlapFn      func(ctx context.Context, userID, startDate, endDate string, statuses ...domain.VacationStatus) (bool, error)
-	GetMonthlyStatsFn func(ctx context.Context, year, month int) (*repository.MonthlyStats, error)
+	GetMonthlyStatsFn func(ctx context.Context, month time.Time) (*repository.MonthlyStats, error)
 }
 
 func (m *MockVacationRepository) Create(ctx context.Context, req *domain.VacationRequest) error {
@@ -218,9 +218,9 @@ func (m *MockVacationRepository) HasOverlap(ctx context.Context, userID, startDa
 	return false, nil
 }
 
-func (m *MockVacationRepository) GetMonthlyStats(ctx context.Context, year, month int) (*repository.MonthlyStats, error) {
+func (m *MockVacationRepository) GetMonthlyStats(ctx context.Context, month time.Time) (*repository.MonthlyStats, error) {
 	if m.GetMonthlyStatsFn != nil {
-		return m.GetMonthlyStatsFn(ctx, year, month)
+		return m.GetMonthlyStatsFn(ctx, month)
 	}
 	return &repository.MonthlyStats{}, nil
 }

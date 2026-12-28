@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"vacaytracker-api/internal/domain"
 	"vacaytracker-api/internal/dto"
+	"vacaytracker-api/internal/repository"
 	"vacaytracker-api/internal/repository/sqlite"
 	"vacaytracker-api/internal/testutil"
 )
@@ -118,6 +120,41 @@ func TestNewsletter_IsNotSentTwice(t *testing.T) {
 
 	require.NoError(t, f.sendIfDue(context.Background()))
 	require.NoError(t, f.sendIfDue(context.Background()))
+	assert.Len(t, sentEmails(f.emailService, f.resend), 2, "one for each subscriber")
+}
+
+// duringStats calls a function while a newsletter is being put together
+type duringStats struct {
+	repository.VacationRepository
+	call func()
+}
+
+func (r duringStats) GetMonthlyStats(ctx context.Context, month time.Time) (*repository.MonthlyStats, error) {
+	r.call()
+	return r.VacationRepository.GetMonthlyStats(ctx, month)
+}
+
+func TestNewsletter_ScheduleWaitsForAnAdminWhoIsSendingIt(t *testing.T) {
+	ctx := context.Background()
+	f := newNewsletterFixture(t, monday14June)
+	settings, err := f.settings.Get(ctx)
+	require.NoError(t, err)
+	settings.Newsletter = domain.NewsletterConfig{Enabled: true, Frequency: "weekly", DayOfMonth: 1}
+	require.NoError(t, f.settings.Update(ctx, settings))
+
+	scheduled := make(chan error, 1)
+	var once sync.Once
+	f.vacationRepo = duringStats{f.vacationRepo, func() {
+		once.Do(func() {
+			go func() { scheduled <- f.sendIfDue(ctx) }()
+			time.Sleep(100 * time.Millisecond) // enough to send it, if nothing stopped the schedule
+		})
+	}}
+
+	_, err = f.Send(ctx)
+
+	require.NoError(t, err)
+	require.NoError(t, <-scheduled)
 	assert.Len(t, sentEmails(f.emailService, f.resend), 2, "one for each subscriber")
 }
 

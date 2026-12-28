@@ -16,10 +16,12 @@ import (
 // RateLimiter allows a number of requests per client in a window of time. The client is
 // whatever its user counts by: a user ID or an address.
 type RateLimiter struct {
-	mu      sync.Mutex
-	windows map[string]*rateLimitWindow
-	limit   int
-	length  time.Duration
+	limit  int
+	length time.Duration
+
+	mu          sync.Mutex
+	windows     map[string]*rateLimitWindow
+	nextCleanup time.Time
 }
 
 // rateLimitWindow counts the requests of one client. The next window is a new one, so a slot
@@ -31,32 +33,20 @@ type rateLimitWindow struct {
 
 // NewRateLimiter creates a new rate limiter
 func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
-	rl := &RateLimiter{
-		windows: make(map[string]*rateLimitWindow),
-		limit:   limit,
-		length:  window,
-	}
-
-	// Remove the windows of clients that have gone away
-	go func() {
-		for range time.Tick(window) {
-			rl.removeExpired()
-		}
-	}()
-
-	return rl
+	return &RateLimiter{limit: limit, length: window, windows: make(map[string]*rateLimitWindow)}
 }
 
-func (rl *RateLimiter) removeExpired() {
-	rl.mu.Lock()
-	defer rl.mu.Unlock()
-
-	now := time.Now()
+// removeExpired forgets the clients that have gone away, once per window
+func (rl *RateLimiter) removeExpired(now time.Time) {
+	if now.Before(rl.nextCleanup) {
+		return
+	}
 	for client, window := range rl.windows {
 		if now.After(window.ends) {
 			delete(rl.windows, client)
 		}
 	}
+	rl.nextCleanup = now.Add(rl.length)
 }
 
 // take counts a request of a client. It reports whether the request is allowed, and in which
@@ -66,6 +56,7 @@ func (rl *RateLimiter) take(client string) (window *rateLimitWindow, remaining i
 	defer rl.mu.Unlock()
 
 	now := time.Now()
+	rl.removeExpired(now)
 	window = rl.windows[client]
 	if window == nil || now.After(window.ends) {
 		window = &rateLimitWindow{ends: now.Add(rl.length)}

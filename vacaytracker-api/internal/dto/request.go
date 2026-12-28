@@ -57,6 +57,11 @@ type UpdateVacationBalanceRequest struct {
 	ExpectedBalance *int `json:"expectedBalance"`
 }
 
+// ResetBalancesRequest confirms the number of days that every employee will have
+type ResetBalancesRequest struct {
+	ExpectedDefault *int `json:"expectedDefault" binding:"required"`
+}
+
 // ============================================
 // Vacation Requests
 // ============================================

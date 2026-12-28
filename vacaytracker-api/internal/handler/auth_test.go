@@ -317,7 +317,7 @@ func TestChangePassword_Success(t *testing.T) {
 			}
 			return nil, nil
 		},
-		UpdatePasswordFn: func(ctx context.Context, id, passwordHash string) error {
+		UpdatePasswordFn: func(ctx context.Context, id, currentHash, newHash string) error {
 			return nil
 		},
 	}

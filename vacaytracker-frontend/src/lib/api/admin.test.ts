@@ -129,10 +129,11 @@ describe('adminApi', () => {
 			};
 			mockRequest.mockResolvedValueOnce(mockResponse);
 
-			const result = await adminApi.resetAllBalances();
+			const result = await adminApi.resetAllBalances(25);
 
 			expect(mockRequest).toHaveBeenCalledWith('/admin/users/reset-balances', {
-				method: 'POST'
+				method: 'POST',
+				body: JSON.stringify({ expectedDefault: 25 })
 			});
 			expect(result).toEqual(mockResponse);
 		});

@@ -269,7 +269,14 @@ func (h *AdminHandler) Review(c *gin.Context) {
 // ResetBalances handles POST /api/admin/users/reset-balances
 // Resets all employee vacation balances to the default value from settings
 func (h *AdminHandler) ResetBalances(c *gin.Context) {
-	count, balance, err := h.userService.ResetAllBalances(c.Request.Context())
+	var req dto.ResetBalancesRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondInvalidBody(c, err)
+		return
+	}
+
+	balance := *req.ExpectedDefault
+	count, err := h.userService.ResetAllBalances(c.Request.Context(), balance)
 	if err != nil {
 		respondError(c, err)
 		return

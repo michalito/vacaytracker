@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -471,8 +472,9 @@ func TestChangePassword(t *testing.T) {
 				}
 				return nil, nil
 			},
-			UpdatePasswordFn: func(_ context.Context, id, passwordHash string) error {
-				updatedHash = passwordHash
+			UpdatePasswordFn: func(_ context.Context, id, currentHash, newHash string) error {
+				assert.Equal(t, hash, currentHash)
+				updatedHash = newHash
 				return nil
 			},
 		}
@@ -571,7 +573,7 @@ func TestChangePassword(t *testing.T) {
 			GetByIDFn: func(_ context.Context, id string) (*domain.User, error) {
 				return user, nil
 			},
-			UpdatePasswordFn: func(_ context.Context, id, passwordHash string) error {
+			UpdatePasswordFn: func(_ context.Context, id, currentHash, newHash string) error {
 				return errors.New("write failed")
 			},
 		}
@@ -580,6 +582,37 @@ func TestChangePassword(t *testing.T) {
 		_, err = svc.ChangePassword(ctx, user.ID, currentPassword, "newValidPassword")
 		assertUnexpectedError(t, err, "write failed")
 	})
+}
+
+// Both know the current password when they begin, but only one can be the next
+func TestChangePassword_TwiceAtOnce(t *testing.T) {
+	ctx := context.Background()
+	users := sqlite.NewUserRepository(testutil.SetupTestDB(t))
+	auth := service.NewAuthService(users, testJWTSecret)
+	require.NoError(t, auth.CreateInitialAdmin(ctx, "admin@test.com", "the old password", "Admin"))
+	admin, err := users.GetByEmail(ctx, "admin@test.com")
+	require.NoError(t, err)
+
+	passwords := []string{"one new password", "another new password"}
+	tokens, errs := make([]string, 2), make([]error, 2)
+	var changes sync.WaitGroup
+	for i, password := range passwords {
+		changes.Go(func() { tokens[i], errs[i] = auth.ChangePassword(ctx, admin.ID, "the old password", password) })
+	}
+	changes.Wait()
+
+	winner, loser := 0, 1
+	if errs[winner] != nil {
+		winner, loser = loser, winner
+	}
+	require.NoError(t, errs[winner])
+	assertAppError(t, errs[loser], dto.ErrWrongPassword)
+	_, _, err = auth.Login(ctx, "admin@test.com", passwords[winner])
+	require.NoError(t, err)
+	claims, err := auth.ParseToken(tokens[winner])
+	require.NoError(t, err)
+	_, err = auth.Authenticate(ctx, claims)
+	assert.NoError(t, err)
 }
 
 // --------------------------------------------------------------------------

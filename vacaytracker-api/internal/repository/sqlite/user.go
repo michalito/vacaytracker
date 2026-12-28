@@ -161,16 +161,16 @@ func (r *UserRepository) UpdateProfile(ctx context.Context, user *domain.User) e
 	return requireRow(result, sql.ErrNoRows)
 }
 
-// UpdatePassword updates a user's password hash
-func (r *UserRepository) UpdatePassword(ctx context.Context, id, passwordHash string) error {
-	query := `UPDATE users SET password_hash = ? WHERE id = ?`
+// UpdatePassword replaces a user's password hash, unless it is no longer the current one
+func (r *UserRepository) UpdatePassword(ctx context.Context, id, currentHash, newHash string) error {
+	query := `UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?`
 
-	result, err := r.db.ExecContext(ctx, query, passwordHash, id)
+	result, err := r.db.ExecContext(ctx, query, newHash, id, currentHash)
 	if err != nil {
 		return fmt.Errorf("failed to update password: %w", err)
 	}
 
-	return requireRow(result, sql.ErrNoRows)
+	return requireRow(result, repository.ErrPasswordChanged)
 }
 
 // UpdateEmailPreferences updates a user's email preferences

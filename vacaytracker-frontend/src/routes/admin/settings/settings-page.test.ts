@@ -5,10 +5,16 @@ import type { Settings } from '#lib/types/index.js';
 
 // Only the HTTP layer is mocked: the real admin store and the real page run
 vi.mock('#lib/api/admin.js', () => ({
-	adminApi: { getSettings: vi.fn(), updateSettings: vi.fn(), sendNewsletter: vi.fn() }
+	adminApi: {
+		getSettings: vi.fn(),
+		updateSettings: vi.fn(),
+		sendNewsletter: vi.fn(),
+		resetAllBalances: vi.fn()
+	}
 }));
 
 import { adminApi } from '#lib/api/admin.js';
+import { ApiException } from '#lib/api/client.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import SettingsPage from './+page.svelte';
 
@@ -66,10 +72,11 @@ describe('admin settings page', () => {
 			recipientCount: 1,
 			message: 'On its way'
 		});
-		vi.mocked(adminApi.getSettings).mockResolvedValue({
+		const sent = {
 			...stored,
 			newsletter: { ...stored.newsletter, lastSentAt: '2026-12-28T12:00:00Z' }
-		});
+		};
+		vi.mocked(adminApi.getSettings).mockResolvedValue(sent);
 		await user.click(screen.getByRole('button', { name: 'Send Now' }));
 		expect(await screen.findByText(/December 28, 2026/)).toBeInTheDocument();
 		expect(daysInput()).toHaveValue(28);
@@ -77,7 +84,18 @@ describe('admin settings page', () => {
 		// The server resets to the saved number of days, not to the edit
 		await user.click(screen.getByRole('button', { name: 'Reset All Balances' }));
 		expect(await screen.findByRole('alertdialog')).toHaveTextContent('22 days');
+
+		// Another admin has saved a different number, which has to be confirmed first
+		vi.mocked(adminApi.resetAllBalances).mockRejectedValue(
+			new ApiException('DEFAULT_CHANGED', 'The default has changed', 409, { current: 30 })
+		);
+		vi.mocked(adminApi.getSettings).mockResolvedValue({ ...sent, defaultVacationDays: 30 });
+		await user.click(screen.getByRole('button', { name: 'Reset Balances' }));
+		expect(adminApi.resetAllBalances).toHaveBeenCalledWith(22);
+		expect(error).toHaveBeenCalledWith('Failed to reset balances', 'The default has changed');
+		expect(screen.getByRole('alertdialog')).toHaveTextContent('30 days');
 		await user.click(screen.getByRole('button', { name: 'Cancel' }));
+		expect(daysInput()).toHaveValue(28);
 
 		// A refused change stays in the form, with the reason
 		vi.mocked(adminApi.updateSettings).mockRejectedValueOnce(new Error('Not today'));
@@ -86,7 +104,8 @@ describe('admin settings page', () => {
 		expect(daysInput()).toHaveValue(28);
 
 		// Only the settings are sent, not when the newsletter was last sent
-		vi.mocked(adminApi.updateSettings).mockResolvedValue({ ...stored, defaultVacationDays: 28 });
+		vi.mocked(adminApi.updateSettings).mockResolvedValue({ ...sent, defaultVacationDays: 28 });
+		vi.mocked(adminApi.getSettings).mockResolvedValue({ ...sent, defaultVacationDays: 28 });
 		await user.click(saveButton());
 		expect(adminApi.updateSettings).toHaveBeenCalledTimes(2);
 		expect(adminApi.updateSettings).toHaveBeenLastCalledWith({

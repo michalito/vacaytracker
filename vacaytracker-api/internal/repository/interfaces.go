@@ -15,6 +15,8 @@ var (
 	ErrNotPending = errors.New("no pending vacation request with this ID")
 	// ErrInsufficientBalance means the user is missing or has fewer days than requested
 	ErrInsufficientBalance = errors.New("vacation balance too low")
+	// ErrPasswordChanged means the user is missing or has another password by now
+	ErrPasswordChanged = errors.New("password has changed in the meantime")
 )
 
 // Repositories is a set of repositories that share one database transaction
@@ -56,7 +58,8 @@ type UserRepository interface {
 	// UpdateProfile saves the email, name, role and start date. The balance and the email
 	// preferences have their own methods, so a profile edit cannot overwrite them.
 	UpdateProfile(ctx context.Context, user *domain.User) error
-	UpdatePassword(ctx context.Context, id, passwordHash string) error
+	// UpdatePassword replaces the password hash the caller has read, or returns ErrPasswordChanged
+	UpdatePassword(ctx context.Context, id, currentHash, newHash string) error
 	UpdateEmailPreferences(ctx context.Context, id string, prefs domain.EmailPreferences) error
 	// UpdateVacationBalance sets the balance to an absolute value (admin correction)
 	UpdateVacationBalance(ctx context.Context, id string, balance int) error
@@ -88,8 +91,9 @@ type VacationRepository interface {
 	// HasOverlap checks if a user has a request with one of the statuses that shares at least
 	// one day with the given range
 	HasOverlap(ctx context.Context, userID, startDate, endDate string, statuses ...domain.VacationStatus) (bool, error)
-	// GetMonthlyStats counts the requests that were submitted in a month
-	GetMonthlyStats(ctx context.Context, year, month int) (*MonthlyStats, error)
+	// GetMonthlyStats counts the requests that were submitted in the month that begins at the
+	// given time. The time zone of that time decides when the month ends.
+	GetMonthlyStats(ctx context.Context, month time.Time) (*MonthlyStats, error)
 }
 
 // SettingsRepository defines settings data access operations

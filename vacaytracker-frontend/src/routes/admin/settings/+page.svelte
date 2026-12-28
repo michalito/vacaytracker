@@ -63,9 +63,10 @@
 	}
 
 	async function resetAllBalances() {
+		if (!saved) return;
 		isResetting = true;
 		try {
-			const result = await admin.resetAllBalances();
+			const result = await admin.resetAllBalances(saved.defaultVacationDays);
 			toast.success(`Reset ${result.usersUpdated} employee balances to ${result.newBalance} days`);
 			resetDialogOpen = false;
 		} catch (error) {
@@ -158,7 +159,8 @@
 							options={months}
 						/>
 						<p class="text-xs text-ocean-500 mt-1.5">
-							Month when vacation balances are reset to the default.
+							A note of when to reset the balances. It does not happen by itself: use the button
+							below.
 						</p>
 					</div>
 				</div>

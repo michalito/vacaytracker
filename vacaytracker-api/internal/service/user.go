@@ -101,21 +101,22 @@ func (s *UserService) UpdateBalance(ctx context.Context, id string, balance int,
 }
 
 // ResetAllBalances sets every employee's vacation balance to the company's default vacation
-// days. It returns the number of employees and their new balance. Admins are not affected.
-func (s *UserService) ResetAllBalances(ctx context.Context) (employees, balance int, err error) {
+// days, unless that is no longer the expected number: this cannot be undone, so it only does what
+// the admin has seen. It returns the number of employees. Admins are not affected.
+func (s *UserService) ResetAllBalances(ctx context.Context, expectedDefault int) (employees int, err error) {
 	err = s.transactor.WithinTx(ctx, func(tx repository.Repositories) error {
 		settings, err := tx.Settings.Get(ctx)
 		if err != nil {
 			return err
 		}
-		count, err := tx.Users.UpdateAllBalances(ctx, settings.DefaultVacationDays)
-		if err != nil {
-			return err
+		if settings.DefaultVacationDays != expectedDefault {
+			return dto.ErrDefaultChangedError(settings.DefaultVacationDays)
 		}
-		employees, balance = int(count), settings.DefaultVacationDays
-		return nil
+		count, err := tx.Users.UpdateAllBalances(ctx, settings.DefaultVacationDays)
+		employees = int(count)
+		return err
 	})
-	return employees, balance, err
+	return employees, err
 }
 
 // ============================================
