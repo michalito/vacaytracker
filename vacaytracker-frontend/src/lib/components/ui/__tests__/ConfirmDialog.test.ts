@@ -52,6 +52,19 @@ describe('ConfirmDialog', () => {
 		await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
 	});
 
+	// The rest of a double click must not repeat the action while the dialog fades out
+	it('is inert from the moment it starts closing', async () => {
+		const { rerender } = setup();
+		const dialog = await screen.findByRole('alertdialog');
+		dialog.getAnimations = () => [{ finished: new Promise(() => {}) } as unknown as Animation];
+		// jsdom does not know `inert`, so Svelte writes its value as text
+		expect(dialog).toHaveAttribute('inert', 'false');
+
+		await rerender({ open: false });
+
+		expect(dialog).toHaveAttribute('inert', 'true');
+	});
+
 	it('runs onConfirm and leaves closing to the caller', async () => {
 		const { user, onConfirm, onClosed } = setup();
 		await user.click(await screen.findByRole('button', { name: 'Delete' }));

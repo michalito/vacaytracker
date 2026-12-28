@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
-	import { adminApi } from '#lib/api/admin.js';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
@@ -71,11 +70,11 @@
 	async function resetAllBalances() {
 		isResetting = true;
 		try {
-			const result = await adminApi.resetAllBalances();
+			const result = await admin.resetAllBalances();
 			toast.success(`Reset ${result.usersUpdated} employee balances to ${result.newBalance} days`);
 			resetDialogOpen = false;
 		} catch (error) {
-			toast.error('Failed to reset balances');
+			toast.error('Failed to reset balances', error instanceof Error ? error.message : undefined);
 		} finally {
 			isResetting = false;
 		}

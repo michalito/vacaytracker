@@ -9,6 +9,7 @@
 	import UserTable from '#lib/components/features/admin/UserTable.svelte';
 	import UserModal from '#lib/components/features/admin/UserModal.svelte';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import LoadError from '#lib/components/ui/LoadError.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import { UserPlus, Search, Users } from 'lucide-svelte';
 	import type { User, Role } from '#lib/types/index.js';
@@ -122,6 +123,10 @@
 			</div>
 		{/snippet}
 
+		{#if admin.errors.users}
+			<LoadError message="The users could not be loaded" onRetry={admin.refreshUsers} />
+		{/if}
+
 		{#if admin.isLoading}
 			<div class="space-y-3 py-4">
 				{#each [1, 2, 3, 4, 5] as n (n)}
@@ -137,10 +142,12 @@
 				{/each}
 			</div>
 		{:else if admin.users.length === 0}
-			<div class="py-8 text-center">
-				<Users class="w-12 h-12 mx-auto text-ocean-300 mb-2" />
-				<p class="text-ocean-500">No users found</p>
-			</div>
+			{#if !admin.errors.users}
+				<div class="py-8 text-center">
+					<Users class="w-12 h-12 mx-auto text-ocean-300 mb-2" />
+					<p class="text-ocean-500">No users found</p>
+				</div>
+			{/if}
 		{:else}
 			<UserTable users={admin.users} onEdit={openEditModal} onDelete={openDeleteModal} />
 
@@ -157,7 +164,9 @@
 
 		{#snippet footer()}
 			<p class="text-sm text-ocean-500">
-				Showing {admin.users.length} of {admin.pagination.total} users
+				{#if admin.users.length > 0}
+					Showing {admin.users.length} of {admin.pagination.total} users
+				{/if}
 			</p>
 		{/snippet}
 	</Card>

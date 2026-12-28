@@ -17,7 +17,7 @@
 | Entity | File | Fields | Methods |
 |--------|------|--------|---------|
 | **User** | `internal/domain/user.go` | id, email, passwordHash, name, role, vacationBalance, startDate, emailPreferences, createdAt, updatedAt | IsAdmin(), IsEmployee() |
-| **VacationRequest** | `internal/domain/vacation.go` | id, userId, startDate, endDate, totalDays, reason, status, reviewedBy, reviewedAt, rejectionReason, createdAt, updatedAt | IsPending(), IsApproved(), IsRejected(), CanBeCancelled() |
+| **VacationRequest** | `internal/domain/vacation.go` | id, userId, startDate, endDate, totalDays, reason, status, reviewedBy, reviewedAt, rejectionReason, createdAt, updatedAt | IsPending(), IsApproved(), IsRejected() |
 | **TeamVacation** | `internal/domain/vacation.go` | id, userId, userName, startDate, endDate, totalDays | - |
 | **Settings** | `internal/domain/settings.go` | id, weekendPolicy, newsletter, defaultVacationDays, vacationResetMonth, updatedAt | - |
 | **EmailPreferences** | `internal/domain/user.go` | vacationUpdates, weeklyDigest, teamNotifications | ToJSONString() |
@@ -28,17 +28,19 @@
 
 | Repository | File | Methods |
 |------------|------|---------|
-| **UserRepository** | `internal/repository/sqlite/user.go` | Create, GetByID, GetByEmail, List, Update, UpdatePassword, UpdateBalance, UpdateEmailPreferences, Delete, CountByRole, EmailExists |
-| **VacationRepository** | `internal/repository/sqlite/vacation.go` | Create, GetByID, ListByUser, ListPending, ListTeam, UpdateStatus, Delete |
-| **SettingsRepository** | `internal/repository/sqlite/settings.go` | Get, Update |
+| **UserRepository** | `internal/repository/sqlite/user.go` | Create, GetByID, GetByEmail, GetAll, GetByRole, CountByRole, UpdateProfile, UpdatePassword, UpdateEmailPreferences, UpdateVacationBalance, DeductVacationBalance, UpdateAllBalances, Delete, EmailExists, EmailExistsExcluding, GetNewsletterRecipients, GetLowBalanceUsers |
+| **VacationRepository** | `internal/repository/sqlite/vacation.go` | Create, GetByID, ListByUser, ListPending, ListTeam, Review, DeletePending, HasOverlap, GetMonthlyStats |
+| **SettingsRepository** | `internal/repository/sqlite/settings.go` | Get, Update, UpdateLastNewsletterSent |
+| **Transactor** | `internal/repository/sqlite/sqlite.go` | WithinTx (runs a function with repositories that share one transaction) |
 
 ### Services
 
 | Service | File | Dependencies | Methods |
 |---------|------|--------------|---------|
 | **AuthService** | `internal/service/auth.go` | UserRepository, Config | HashPassword, VerifyPassword, GenerateToken, ValidateToken, Login, ChangePassword, CreateInitialAdmin |
-| **UserService** | `internal/service/user.go` | UserRepository, AuthService | Create, Update, Delete |
-| **VacationService** | `internal/service/vacation.go` | VacationRepository, UserRepository, SettingsRepository | Create, Cancel, Approve, Reject |
+| **UserService** | `internal/service/user.go` | UserRepository, Transactor, AuthService | Create, Update, Delete, GetByID, List, UpdateBalance, ResetAllBalances |
+| **VacationService** | `internal/service/vacation.go` | VacationRepository, Transactor | Create, Cancel, Approve, Reject, GetByID, ListByUser, ListPending, ListTeam |
+| **SettingsService** | `internal/service/settings.go` | SettingsRepository, Transactor | Get, Update |
 | **EmailService** | `internal/service/email.go` | Config | SendWelcome, SendRequestSubmitted, SendRequestApproved, SendRequestRejected, SendAdminNotification |
 
 ### Handlers
@@ -48,7 +50,7 @@
 | **HealthHandler** | `internal/handler/health.go` | Check | GET /health |
 | **AuthHandler** | `internal/handler/auth.go` | Login, Me, ChangePassword, UpdateEmailPreferences | POST /api/auth/login, GET /api/auth/me, PUT /api/auth/password, PUT /api/auth/email-preferences |
 | **VacationHandler** | `internal/handler/vacation.go` | Create, List, Get, Cancel, Team | POST /api/vacation/request, GET /api/vacation/requests, GET /api/vacation/requests/:id, DELETE /api/vacation/requests/:id, GET /api/vacation/team |
-| **AdminHandler** | `internal/handler/admin.go` | ListUsers, CreateUser, GetUser, UpdateUser, DeleteUser, PendingRequests, ApproveRequest, RejectRequest, GetSettings, UpdateSettings | /api/admin/* |
+| **AdminHandler** | `internal/handler/admin.go` | ListUsers, CreateUser, GetUser, UpdateUser, DeleteUser, UpdateBalance, ResetBalances, ListPending, Review, GetSettings, UpdateSettings, SendNewsletter, PreviewNewsletter, SendTestEmail, PreviewEmail | /api/admin/* |
 
 ### Middleware
 
@@ -67,7 +69,7 @@
 | **ChangePasswordRequest** | `internal/dto/request.go` | currentPassword, newPassword |
 | **UpdateEmailPreferencesRequest** | `internal/dto/request.go` | vacationUpdates, weeklyDigest, teamNotifications |
 | **CreateUserRequest** | `internal/dto/request.go` | email, password, name, role, vacationBalance, startDate |
-| **UpdateUserRequest** | `internal/dto/request.go` | email, name, role, vacationBalance, startDate |
+| **UpdateUserRequest** | `internal/dto/request.go` | email, name, role, vacationBalance, expectedBalance, startDate |
 | **CreateVacationRequest** | `internal/dto/request.go` | startDate, endDate, reason |
 | **RejectVacationRequest** | `internal/dto/request.go` | reason |
 | **UpdateSettingsRequest** | `internal/dto/request.go` | weekendPolicy, newsletter, defaultVacationDays, vacationResetMonth |
@@ -89,11 +91,12 @@
 | **Card** | `src/lib/components/ui/Card.svelte` | padding, class, header (snippet), footer (snippet), children | - | - |
 | **Badge** | `src/lib/components/ui/Badge.svelte` | variant, size, class, children | - | - |
 | **Avatar** | `src/lib/components/ui/Avatar.svelte` | name, src, size, class | initials (derived) | - |
-| **ProgressRing** | `src/lib/components/ui/ProgressRing.svelte` | value, max, size, strokeWidth, class | percentage, radius, circumference, offset, color (all derived) | - |
+| **MultiSegmentRing** | `src/lib/components/ui/MultiSegmentRing.svelte` | segments (`[used, upcoming, available]`), theme, size, strokeWidth, centerLabel, centerSubLabel, class | - | - |
 | **Toast** | `src/lib/components/ui/Toast.svelte` | - | toasts (from store) | - |
 | **Pagination** | `src/lib/components/ui/Pagination.svelte` | page, totalPages, class | - | onPageChange |
-| **Modal** | `src/lib/components/ui/Modal.svelte` | open (bindable), title, icon, iconClass, description (string or snippet), size (`md`/`xl`), closeLabel, class, children, footer (snippet) | - | onClosed (after any close: button, Escape, overlay, or `open = false`) |
+| **Modal** | `src/lib/components/ui/Modal.svelte` | open (bindable), title, icon, iconClass, description (string or snippet), size (`md`/`xl`), closeLabel, isSubmitting (blocks dismissal), class, children, footer (snippet) | - | onClosed (after any close: button, Escape, overlay, or `open = false`) |
 | **ConfirmDialog** | `src/lib/components/ui/ConfirmDialog.svelte` | open (bindable), title, description (string or snippet), confirmText, cancelText, variant (`danger`/`warning`), isLoading (blocks dismissal) | - | onConfirm, onClosed |
+| **LoadError** | `src/lib/components/ui/LoadError.svelte` | message | - | onRetry |
 | **Select** | `src/lib/components/ui/Select.svelte` | value (bindable), options, placeholder, disabled, label (linked via `for`/`id`), aria-label, id | open | onchange (every change) |
 | **Tooltip** | `src/lib/components/ui/Tooltip.svelte` | content (string or snippet), placement, openDelay, disabled, child (snippet receiving `{ props }` to spread on one element) | - | - |
 
@@ -111,10 +114,10 @@
 
 | Component | File | Props | State | Description |
 |-----------|------|-------|-------|-------------|
-| **BalanceDisplay** | `src/lib/components/features/vacation/BalanceDisplay.svelte` | current, total, size | - | Shows vacation balance as progress ring |
+| **VacationBalanceCard** | `src/lib/components/features/dashboard/VacationBalanceCard.svelte` | available, used, upcoming, nextVacation | - | Days left, with a ring of used, upcoming and available days |
 | **RequestModal** | `src/lib/components/features/vacation/RequestModal.svelte` | open (bindable), weekendPolicy | dateRange, reason, isSubmitting, dateError (reset on every open) | Request form on the shared `Modal`; previews business days with the public weekend policy |
-| **RequestList** | `src/lib/components/features/vacation/RequestList.svelte` | requests | - | List of vacation request cards |
-| **RequestCard** | `src/lib/components/features/vacation/RequestCard.svelte` | request | isCancelling | Individual vacation request display |
+| **RequestTabs** | `src/lib/components/features/vacation/RequestTabs.svelte` | pendingRequests, upcomingRequests, pastRequests, onRequestVacation | selectedYear, yearSelectOpen, chosenTab, requestToCancel, cancelOpen, isCancelling | The user's own requests in three tabs; cancels pending ones after a confirmation |
+| **EnhancedRequestCard** | `src/lib/components/features/vacation/EnhancedRequestCard.svelte` | request, variant, onCancel | - | One request in `RequestTabs` |
 | **DateRangePicker** | `src/lib/components/features/vacation/DateRangePicker.svelte` | startDate, endDate, minDate | - | Date range selection with validation |
 
 ### Feature Components - Admin
@@ -122,11 +125,11 @@
 | Component | File | Props | State | Description |
 |-----------|------|-------|-------|-------------|
 | **StatsCard** | `src/lib/components/features/admin/StatsCard.svelte` | title, value, icon, color | - | Dashboard statistics card |
-| **PendingRequests** | `src/lib/components/features/admin/PendingRequests.svelte` | requests, onUpdate | processingId | List of pending requests with approve/reject |
-| **PendingRequests** dialogs | `src/lib/components/features/admin/PendingRequests.svelte` | requests, onUpdate | approvingRequest, rejectingRequest, rejectionReason (cleared each time the reject dialog opens) | Approve and reject dialogs on the shared `Modal` |
+| **PendingRequests** | `src/lib/components/features/admin/PendingRequests.svelte` | - | processingId | List of the admin store's pending requests with approve/reject |
+| **PendingRequests** dialogs | `src/lib/components/features/admin/PendingRequests.svelte` | - | approvingRequest, rejectingRequest, rejectionReason (cleared each time the reject dialog opens) | Approve and reject dialogs on the shared `Modal` |
 | **UserTable** | `src/lib/components/features/admin/UserTable.svelte` | users, pagination, onEdit, onDelete | sortField, sortDirection | Sortable user list table |
 | **UserModal** | `src/lib/components/features/admin/UserModal.svelte` | open (bindable), user, defaultVacationDays, onClosed | form (reloaded from `user` on every open), errors, isSubmitting | Create/edit user form on the shared `Modal` |
-| **BalanceEditor** | `src/lib/components/features/admin/BalanceEditor.svelte` | users, onUpdate | editingId | Inline balance editing |
+| **BalanceEditor** | `src/lib/components/features/admin/BalanceEditor.svelte` | user | isEditing, editValue, baseBalance, isSaving | Inline balance editing |
 | **WeekendPolicy** | `src/lib/components/features/admin/WeekendPolicy.svelte` | policy, onUpdate | - | Weekend day toggles |
 | **NewsletterSettings** | `src/lib/components/features/admin/NewsletterSettings.svelte` | config, onUpdate | - | Newsletter configuration |
 
@@ -153,10 +156,11 @@
 | Store | File | State | Derived | Methods |
 |-------|------|-------|---------|---------|
 | **auth** | `src/lib/stores/auth.svelte.ts` | user, isLoading, error | isAuthenticated, isAdmin, isEmployee | initialize, login, logout, updateUser |
+| **clock** | `src/lib/stores/clock.svelte.ts` | - | today (`YYYY-MM-DD`, checked every minute while something renders it) | - |
 | **toast** | `src/lib/stores/toast.svelte.ts` | toasts | - | add, dismiss, dismissAll, success, error, warning, info |
-| **vacation** | `src/lib/stores/vacation.svelte.ts` | requests, isLoading, error | pendingRequests, approvedRequests, rejectedRequests | fetchRequests, createRequest, cancelRequest, updateRequest |
-| **admin** | `src/lib/stores/admin.svelte.ts` | users, settings, isLoading | - | fetchUsers, fetchSettings, updateSettings |
-| **calendar** | `src/lib/stores/calendar.svelte.ts` | vacations, currentDate, view, cache | currentMonth, currentYear | fetchVacations, navigate, setView |
+| **vacation** | `src/lib/stores/vacation.svelte.ts` | requests, hasLoaded, isLoading, error | pendingRequests, upcomingRequests, pastRequests, usedDays, upcomingDays | fetchRequests, createRequest, cancelRequest |
+| **admin** | `src/lib/stores/admin.svelte.ts` | users, pagination, totalBalance, pendingRequests, settings, newsletterPreview, isLoading (users), isSendingNewsletter, errors (users, pendingRequests, settings) | - | fetchUsers, refreshUsers, createUser, updateUser, deleteUser, updateBalance, resetAllBalances, fetchPendingRequests, reviewRequest, fetchSettings, updateSettings, fetchNewsletterPreview, sendNewsletter |
+| **calendar** | `src/lib/stores/calendar.svelte.ts` | currentDate, viewType, showAll, selectedUserIds, isLoading, error (viewed month), currentMonthError (dashboard) | currentMonth, currentYear, filteredVacations, currentMonthVacations, availableUsers | ensureDataForCurrentView, fetchCurrentMonth, refresh, removeUser, goToToday, goToPrevious, goToNext, goToDate, setViewType, setShowAll, toggleUserFilter, clearFilters, selectNone, setSelectedUsers |
 
 ### API Modules
 
@@ -199,24 +203,29 @@ main.go
 │   └── sqlite.UserRepository
 ├── service.UserService
 │   ├── sqlite.UserRepository
+│   ├── sqlite.DB (Transactor)
 │   └── service.AuthService
 ├── service.VacationService
 │   ├── sqlite.VacationRepository
-│   ├── sqlite.UserRepository
-│   └── sqlite.SettingsRepository
+│   └── sqlite.DB (Transactor)
+├── service.SettingsService
+│   ├── sqlite.SettingsRepository
+│   └── sqlite.DB (Transactor)
 ├── handler.HealthHandler
 ├── handler.AuthHandler
 │   ├── service.AuthService
 │   └── sqlite.UserRepository
 ├── handler.VacationHandler
 │   ├── service.VacationService
-│   └── sqlite.VacationRepository
+│   ├── service.EmailService
+│   └── sqlite.UserRepository
 ├── handler.AdminHandler
 │   ├── service.UserService
 │   ├── service.VacationService
-│   ├── sqlite.UserRepository
-│   ├── sqlite.VacationRepository
-│   └── sqlite.SettingsRepository
+│   ├── service.EmailService
+│   ├── service.SettingsService
+│   ├── service.NewsletterService
+│   └── sqlite.UserRepository
 └── middleware.AuthMiddleware
     └── service.AuthService
 ```
@@ -241,11 +250,11 @@ main.go
     ├── employee/+page.svelte
     │   ├── auth store
     │   ├── vacation store
-    │   ├── BalanceDisplay
-    │   │   └── ProgressRing
-    │   ├── RequestList
-    │   │   └── RequestCard
-    │   │       └── Badge, Button
+    │   ├── VacationBalanceCard
+    │   │   └── MultiSegmentRing
+    │   ├── RequestTabs
+    │   │   ├── EnhancedRequestCard
+    │   │   └── ConfirmDialog
     │   └── RequestModal
     │       └── Button, Input
     ├── employee/calendar/+page.svelte

@@ -46,12 +46,6 @@ func (v *VacationRequest) IsRejected() bool {
 	return v.Status == StatusRejected
 }
 
-// CanBeCancelled returns true if the request can be cancelled
-// Only pending requests can be cancelled
-func (v *VacationRequest) CanBeCancelled() bool {
-	return v.IsPending()
-}
-
 // TeamVacation is a simplified view for team calendar display
 type TeamVacation struct {
 	ID        string `json:"id"`

@@ -50,6 +50,7 @@ func TestSettingsGet_DefaultsWhenEmpty(t *testing.T) {
 	assert.Equal(t, "monthly", settings.Newsletter.Frequency)
 	assert.Equal(t, 1, settings.Newsletter.DayOfMonth)
 	assert.Nil(t, settings.Newsletter.LastSentAt)
+	assert.WithinDuration(t, time.Now(), settings.UpdatedAt, time.Minute)
 }
 
 func TestSettingsUpdateAndGet_Roundtrip(t *testing.T) {

@@ -2,7 +2,14 @@
 	import { ToggleGroup } from 'bits-ui';
 	import { clsx } from 'clsx';
 	import { calendar } from '#lib/stores/calendar.svelte.js';
-	import { formatMonthYear, formatWeekRange, getMonday, getWeekDays } from '#lib/utils/date.js';
+	import { clock } from '#lib/stores/clock.svelte.js';
+	import {
+		formatDateISO,
+		formatMonthYear,
+		formatWeekRange,
+		getMonday,
+		getWeekDays
+	} from '#lib/utils/date.js';
 	import { ChevronLeft, ChevronRight, Calendar, CalendarDays } from 'lucide-svelte';
 
 	interface Props {
@@ -22,18 +29,11 @@
 
 	// Check if current view contains today's date
 	const isViewingToday = $derived.by(() => {
-		const today = new Date();
+		const today = clock.today;
 		if (calendar.viewType === 'month') {
-			return (
-				today.getMonth() === calendar.currentDate.getMonth() &&
-				today.getFullYear() === calendar.currentDate.getFullYear()
-			);
-		} else {
-			// Week view: check if today is in the current week
-			const weekDays = getWeekDays(calendar.currentDate);
-			const todayStr = today.toISOString().split('T')[0];
-			return weekDays.some((day) => day.dateString === todayStr);
+			return formatDateISO(calendar.currentDate).slice(0, 7) === today.slice(0, 7);
 		}
+		return getWeekDays(calendar.currentDate).some((day) => day.dateString === today);
 	});
 </script>
 

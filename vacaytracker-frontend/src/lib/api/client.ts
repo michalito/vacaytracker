@@ -14,6 +14,17 @@ export class ApiException extends Error {
 	}
 }
 
+/** The server refused because of its current state, so the data shown here is probably out of date */
+export function isStateConflict(error: unknown): boolean {
+	return error instanceof ApiException && [404, 409, 422].includes(error.status);
+}
+
+/** The current balance, if the server refused to replace one that has changed in the meantime */
+export function getChangedBalance(error: unknown): number | undefined {
+	if (!(error instanceof ApiException) || error.code !== 'BALANCE_CHANGED') return undefined;
+	return Number(error.details?.current);
+}
+
 function getAuthToken(): string | null {
 	if (typeof window === 'undefined') return null;
 	return localStorage.getItem('auth_token');

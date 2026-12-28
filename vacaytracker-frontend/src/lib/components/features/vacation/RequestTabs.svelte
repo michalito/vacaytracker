@@ -1,8 +1,12 @@
 <script lang="ts">
 	import { Tabs, Select } from 'bits-ui';
 	import type { VacationRequest } from '#lib/types/index.js';
+	import { vacation } from '#lib/stores/vacation.svelte.js';
+	import { toast } from '#lib/stores/toast.svelte.js';
+	import { formatDateMedium } from '#lib/utils/date.js';
 	import EnhancedRequestCard from './EnhancedRequestCard.svelte';
 	import Card from '#lib/components/ui/Card.svelte';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import {
@@ -27,11 +31,6 @@
 	}
 
 	const { pendingRequests, upcomingRequests, pastRequests, onRequestVacation }: Props = $props();
-
-	// ===================
-	// Constants
-	// ===================
-	const MAX_REQUESTS_PER_TAB = 50;
 
 	// ===================
 	// Tab Types
@@ -96,7 +95,7 @@
 			label: 'Pending',
 			icon: Clock,
 			count: pendingRequests.length,
-			requests: pendingRequests.slice(0, MAX_REQUESTS_PER_TAB),
+			requests: pendingRequests,
 			variant: 'pending'
 		},
 		{
@@ -104,7 +103,7 @@
 			label: 'Upcoming',
 			icon: CalendarCheck,
 			count: upcomingRequests.length,
-			requests: upcomingRequests.slice(0, MAX_REQUESTS_PER_TAB),
+			requests: upcomingRequests,
 			variant: 'upcoming'
 		},
 		{
@@ -112,7 +111,7 @@
 			label: 'Past',
 			icon: History,
 			count: pastRequests.length,
-			requests: filteredPastRequests.slice(0, MAX_REQUESTS_PER_TAB),
+			requests: filteredPastRequests,
 			variant: 'past'
 		}
 	]);
@@ -127,6 +126,36 @@
 
 	function isTabId(value: string): value is TabId {
 		return value === 'pending' || value === 'upcoming' || value === 'past';
+	}
+
+	// ===================
+	// Cancelling a pending request
+	// ===================
+	let requestToCancel = $state<VacationRequest | null>(null);
+	let cancelOpen = $state(false);
+	let isCancelling = $state(false);
+
+	function askToCancel(request: VacationRequest) {
+		requestToCancel = request;
+		cancelOpen = true;
+	}
+
+	async function cancelRequest() {
+		if (!requestToCancel) return;
+		const { id } = requestToCancel;
+
+		isCancelling = true;
+		try {
+			await vacation.cancelRequest(id);
+			toast.success('Request cancelled');
+		} catch (error) {
+			toast.error('Failed to cancel request', error instanceof Error ? error.message : undefined);
+		} finally {
+			isCancelling = false;
+		}
+
+		// Stay open for another try, unless there is nothing left to cancel
+		cancelOpen = pendingRequests.some((r) => r.id === id);
 	}
 </script>
 
@@ -266,7 +295,11 @@
 							<!-- Request Cards -->
 							<div class="space-y-3">
 								{#each tab.requests as request (request.id)}
-									<EnhancedRequestCard {request} variant={tab.variant} />
+									<EnhancedRequestCard
+										{request}
+										variant={tab.variant}
+										onCancel={() => askToCancel(request)}
+									/>
 								{/each}
 							</div>
 						{/if}
@@ -276,3 +309,21 @@
 		{/each}
 	</Tabs.Root>
 </Card>
+
+<ConfirmDialog
+	bind:open={cancelOpen}
+	title="Cancel Request"
+	confirmText="Cancel Request"
+	cancelText="Keep Request"
+	isLoading={isCancelling}
+	onConfirm={cancelRequest}
+	onClosed={() => (requestToCancel = null)}
+>
+	{#snippet description()}
+		{#if requestToCancel}
+			Your request for {formatDateMedium(requestToCancel.startDate)} - {formatDateMedium(
+				requestToCancel.endDate
+			)} will be withdrawn.
+		{/if}
+	{/snippet}
+</ConfirmDialog>

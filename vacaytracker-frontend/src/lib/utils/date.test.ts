@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { CalendarDate } from '@internationalized/date';
 import {
 	parseISODate,
@@ -9,7 +9,6 @@ import {
 	addWeeks,
 	addMonths,
 	isSameDay,
-	isDateInRange,
 	getMonday,
 	getWeekDays,
 	getWeekBoundaries,
@@ -23,17 +22,29 @@ import {
 	formatDateRangeShort,
 	toApiDateFormat,
 	fromApiDateFormat,
-	isCurrentlyOngoing,
-	getDaysUntilEnd,
-	getDaysUntilStart,
+	isOngoing,
+	daysBetween,
 	dateValueToApiFormat,
 	dateValueToISO,
 	calculateBusinessDays,
 	getWeekday,
 	isExcludedDay,
-	groupByDay,
-	calendarDaysBetween
+	groupByDay
 } from '#lib/utils/date.js';
+
+const machineZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+// Runs the tests of a describe block in the given zone, whatever the zone of the machine or CI.
+// Deleting TZ afterwards would not help: Node keeps the last zone until TZ is set again.
+function useTimeZone(zone: string) {
+	beforeEach(() => {
+		process.env.TZ = zone;
+	});
+
+	afterEach(() => {
+		process.env.TZ = machineZone;
+	});
+}
 
 describe('parseISODate', () => {
 	it('parses a standard YYYY-MM-DD string correctly', () => {
@@ -225,39 +236,6 @@ describe('isSameDay', () => {
 		const a = new Date(2025, 5, 15);
 		const b = new Date(2026, 5, 15);
 		expect(isSameDay(a, b)).toBe(false);
-	});
-});
-
-describe('isDateInRange', () => {
-	const start = new Date(2025, 5, 10); // June 10
-	const end = new Date(2025, 5, 20); // June 20
-
-	it('returns true for a date inside the range', () => {
-		const date = new Date(2025, 5, 15);
-		expect(isDateInRange(date, start, end)).toBe(true);
-	});
-
-	it('returns true for the start boundary', () => {
-		expect(isDateInRange(start, start, end)).toBe(true);
-	});
-
-	it('returns true for the end boundary', () => {
-		expect(isDateInRange(end, start, end)).toBe(true);
-	});
-
-	it('returns false for a date before the range', () => {
-		const date = new Date(2025, 5, 9);
-		expect(isDateInRange(date, start, end)).toBe(false);
-	});
-
-	it('returns false for a date after the range', () => {
-		const date = new Date(2025, 5, 21);
-		expect(isDateInRange(date, start, end)).toBe(false);
-	});
-
-	it('ignores time components', () => {
-		const date = new Date(2025, 5, 15, 23, 59, 59);
-		expect(isDateInRange(date, start, end)).toBe(true);
 	});
 });
 
@@ -529,6 +507,22 @@ describe('formatDateLong', () => {
 	});
 });
 
+describe('formatting west of UTC', () => {
+	useTimeZone('America/New_York');
+
+	// `new Date('2025-06-15')` is still June 14 there
+	it('shows a calendar day as that day', () => {
+		expect(new Date('2025-06-15').getDate()).toBe(14);
+		expect(formatDateShort('2025-06-15')).toBe('15 Jun');
+		expect(formatDateMedium('2025-06-15')).toBe('15 Jun 2025');
+		expect(formatDateLong('2025-06-15')).toBe('15 June 2025');
+	});
+
+	it('shows a timestamp in local time', () => {
+		expect(formatDateMedium('2025-06-15T01:00:00Z')).toBe('14 Jun 2025');
+	});
+});
+
 describe('formatDateRangeShort', () => {
 	it('formats a date range correctly', () => {
 		const result = formatDateRangeShort('2025-06-10', '2025-06-20');
@@ -561,101 +555,32 @@ describe('fromApiDateFormat', () => {
 	});
 });
 
-describe('time-dependent functions', () => {
-	beforeEach(() => {
-		vi.useFakeTimers();
-		vi.setSystemTime(new Date(2025, 5, 15)); // June 15, 2025
-	});
+describe('isOngoing', () => {
+	const vacation = { startDate: '2025-06-10', endDate: '2025-06-20' };
 
-	afterEach(() => {
-		vi.useRealTimers();
-	});
-
-	describe('isCurrentlyOngoing', () => {
-		it('returns true when today is within the range', () => {
-			expect(isCurrentlyOngoing('2025-06-10', '2025-06-20')).toBe(true);
-		});
-
-		it('returns true when today is the start date', () => {
-			expect(isCurrentlyOngoing('2025-06-15', '2025-06-20')).toBe(true);
-		});
-
-		it('returns true when today is the end date', () => {
-			expect(isCurrentlyOngoing('2025-06-10', '2025-06-15')).toBe(true);
-		});
-
-		it('returns false when today is before the range', () => {
-			expect(isCurrentlyOngoing('2025-06-16', '2025-06-20')).toBe(false);
-		});
-
-		it('returns false when today is after the range', () => {
-			expect(isCurrentlyOngoing('2025-06-01', '2025-06-14')).toBe(false);
-		});
-	});
-
-	describe('getDaysUntilEnd', () => {
-		it('returns positive days for a future end date', () => {
-			expect(getDaysUntilEnd('2025-06-20')).toBe(5);
-		});
-
-		it('returns 0 when end date is today', () => {
-			expect(getDaysUntilEnd('2025-06-15')).toBe(0);
-		});
-
-		it('returns negative days when end date is in the past', () => {
-			expect(getDaysUntilEnd('2025-06-10')).toBe(-5);
-		});
-	});
-
-	describe('getDaysUntilStart', () => {
-		it('returns positive days for a future start date', () => {
-			expect(getDaysUntilStart('2025-06-20')).toBe(5);
-		});
-
-		it('returns 0 when start date is today', () => {
-			expect(getDaysUntilStart('2025-06-15')).toBe(0);
-		});
-
-		it('returns negative days when start date is in the past', () => {
-			expect(getDaysUntilStart('2025-06-10')).toBe(-5);
-		});
+	it.each([
+		['2025-06-09', false],
+		['2025-06-10', true],
+		['2025-06-15', true],
+		['2025-06-20', true],
+		['2025-06-21', false]
+	])('on %s: %s', (today, expected) => {
+		expect(isOngoing(vacation, today)).toBe(expected);
 	});
 });
 
-// EU clocks go back on 2026-10-25 and forward on 2026-03-29. Node re-reads process.env.TZ,
-// so these run in a DST zone regardless of the machine or CI timezone.
-describe('day counts across DST changes', () => {
-	const originalTZ = process.env.TZ;
+describe('daysBetween', () => {
+	useTimeZone('Europe/Athens'); // has clock changes
 
-	beforeEach(() => {
-		process.env.TZ = 'Europe/Athens';
-	});
-
-	afterEach(() => {
-		vi.useRealTimers();
-		if (originalTZ === undefined) delete process.env.TZ;
-		else process.env.TZ = originalTZ;
-	});
-
-	it('calendarDaysBetween counts whole days when the clocks go back', () => {
-		expect(calendarDaysBetween(new Date(2026, 9, 23, 20, 58), new Date(2026, 9, 26))).toBe(3);
-	});
-
-	it('calendarDaysBetween counts whole days when the clocks go forward', () => {
-		expect(calendarDaysBetween(new Date(2026, 2, 27, 9, 0), new Date(2026, 2, 30))).toBe(3);
-	});
-
-	it('calendarDaysBetween ignores the time of day', () => {
-		expect(calendarDaysBetween(new Date(2026, 5, 1, 23, 59), new Date(2026, 5, 2, 0, 1))).toBe(1);
-		expect(calendarDaysBetween(new Date(2026, 5, 2, 0, 1), new Date(2026, 5, 1, 23, 59))).toBe(-1);
-	});
-
-	it('getDaysUntilStart / getDaysUntilEnd are not off by one around the DST weekend', () => {
-		vi.useFakeTimers();
-		vi.setSystemTime(new Date(2026, 9, 23, 20, 58)); // Friday evening before clocks go back
-
-		expect(getDaysUntilStart('2026-10-26')).toBe(3);
-		expect(getDaysUntilEnd('2026-10-28')).toBe(5);
+	it.each([
+		['the same day', '2026-06-15', '2026-06-15', 0],
+		['a later day', '2026-06-15', '2026-06-20', 5],
+		['an earlier day', '2026-06-15', '2026-06-10', -5],
+		['a day in the next year', '2026-12-30', '2027-01-02', 3],
+		['a day after the clocks go forward', '2026-03-27', '2026-03-30', 3],
+		['a day after the clocks go back', '2026-10-23', '2026-10-26', 3]
+	])('counts whole days to %s', (_, from, to, expected) => {
+		expect(daysBetween(from, to)).toBe(expected);
 	});
 });
 

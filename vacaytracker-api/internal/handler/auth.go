@@ -29,24 +29,14 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	// Bind and validate request
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid request body: " + err.Error(),
-		})
+		respondInvalidBody(c, err)
 		return
 	}
 
 	// Attempt login
 	token, user, err := h.authService.Login(c.Request.Context(), req.Email, req.Password)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Login failed",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -72,14 +62,7 @@ func (h *AuthHandler) Me(c *gin.Context) {
 	// Get user from database
 	user, err := h.authService.GetUserByID(c.Request.Context(), userID)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to get user",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -102,24 +85,14 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 
 	// Bind and validate request
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid request body: " + err.Error(),
-		})
+		respondInvalidBody(c, err)
 		return
 	}
 
 	// Change password
 	err := h.authService.ChangePassword(c.Request.Context(), userID, req.CurrentPassword, req.NewPassword)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to change password",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -144,24 +117,14 @@ func (h *AuthHandler) UpdateEmailPreferences(c *gin.Context) {
 
 	// Bind and validate request
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid request body: " + err.Error(),
-		})
+		respondInvalidBody(c, err)
 		return
 	}
 
 	// Update preferences
 	user, err := h.authService.UpdateEmailPreferences(c.Request.Context(), userID, &req)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to update email preferences",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 

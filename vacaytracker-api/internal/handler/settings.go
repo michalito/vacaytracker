@@ -35,7 +35,7 @@ type PublicSettingsResponse struct {
 func (h *SettingsHandler) GetPublic(c *gin.Context) {
 	settings, err := h.settingsRepo.Get(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get settings"})
+		respondError(c, err)
 		return
 	}
 

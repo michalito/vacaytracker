@@ -14,36 +14,32 @@ const (
 	ErrAuthTokenExpired   = "AUTH_TOKEN_EXPIRED"
 
 	// Authorization errors
-	ErrAdminRequired    = "ADMIN_REQUIRED"
-	ErrForbidden        = "FORBIDDEN"
-	ErrUnauthorized     = "UNAUTHORIZED"
+	ErrAdminRequired = "ADMIN_REQUIRED"
+	ErrForbidden     = "FORBIDDEN"
 
 	// Validation errors
 	ErrValidation       = "VALIDATION_ERROR"
 	ErrInvalidDateRange = "INVALID_DATE_RANGE"
 	ErrDateInPast       = "DATE_IN_PAST"
-	ErrInvalidInput     = "INVALID_INPUT"
 
 	// Resource errors
-	ErrUserNotFound     = "USER_NOT_FOUND"
-	ErrRequestNotFound  = "REQUEST_NOT_FOUND"
-	ErrSettingsNotFound = "SETTINGS_NOT_FOUND"
-	ErrNotFound         = "NOT_FOUND"
-	ErrAlreadyExists    = "ALREADY_EXISTS"
+	ErrUserNotFound    = "USER_NOT_FOUND"
+	ErrRequestNotFound = "REQUEST_NOT_FOUND"
+	ErrAlreadyExists   = "ALREADY_EXISTS"
 
 	// Business logic errors
-	ErrInsufficientBalance   = "INSUFFICIENT_BALANCE"
-	ErrCannotCancelApproved  = "CANNOT_CANCEL_APPROVED"
-	ErrCannotCancelRejected  = "CANNOT_CANCEL_REJECTED"
-	ErrOverlappingRequest    = "OVERLAPPING_REQUEST"
-	ErrInvalidStatus         = "INVALID_STATUS"
+	ErrInsufficientBalance     = "INSUFFICIENT_BALANCE"
+	ErrBalanceChanged          = "BALANCE_CHANGED"
+	ErrCannotCancelApproved    = "CANNOT_CANCEL_APPROVED"
+	ErrCannotCancelRejected    = "CANNOT_CANCEL_REJECTED"
+	ErrOverlappingRequest      = "OVERLAPPING_REQUEST"
+	ErrRequestAlreadyProcessed = "REQUEST_ALREADY_PROCESSED"
 
 	// Rate limiting errors
 	ErrRateLimitExceeded = "RATE_LIMIT_EXCEEDED"
 
 	// Server errors
 	ErrInternal = "INTERNAL_ERROR"
-	ErrDatabase = "DATABASE_ERROR"
 )
 
 // ErrorResponse represents an API error response
@@ -131,7 +127,7 @@ func ErrValidationError(message string) *AppError {
 
 // ErrInvalidDateRangeError returns an invalid date range error
 func ErrInvalidDateRangeError() *AppError {
-	return NewAppError(ErrInvalidDateRange, "End date must be after start date", http.StatusBadRequest)
+	return NewAppError(ErrInvalidDateRange, "End date cannot be before the start date", http.StatusBadRequest)
 }
 
 // ErrDateInPastError returns a date in past error
@@ -149,16 +145,6 @@ func ErrRequestNotFoundError() *AppError {
 	return NewAppError(ErrRequestNotFound, "Vacation request not found", http.StatusNotFound)
 }
 
-// ErrNotFoundError returns a generic not found error
-func ErrNotFoundError(resource string) *AppError {
-	return NewAppError(ErrNotFound, fmt.Sprintf("%s not found", resource), http.StatusNotFound)
-}
-
-// ErrAlreadyExistsError returns an already exists error
-func ErrAlreadyExistsError(resource string) *AppError {
-	return NewAppError(ErrAlreadyExists, fmt.Sprintf("%s already exists", resource), http.StatusConflict)
-}
-
 // ErrInsufficientBalanceError returns an insufficient balance error
 func ErrInsufficientBalanceError(requested, available int) *AppError {
 	return NewAppError(
@@ -171,13 +157,31 @@ func ErrInsufficientBalanceError(requested, available int) *AppError {
 	})
 }
 
-// ErrCannotCancelError returns a cannot cancel error
-func ErrCannotCancelError(status string) *AppError {
+// ErrBalanceChangedError returns the error for replacing a balance that is no longer the
+// expected one
+func ErrBalanceChangedError(current int) *AppError {
 	return NewAppError(
-		ErrInvalidStatus,
-		fmt.Sprintf("Cannot cancel a request with status: %s", status),
-		http.StatusBadRequest,
-	)
+		ErrBalanceChanged,
+		fmt.Sprintf("The balance has changed to %d in the meantime", current),
+		http.StatusConflict,
+	).WithDetails(map[string]interface{}{
+		"current": current,
+	})
+}
+
+// ErrCannotCancelApprovedError returns the error for cancelling an approved request
+func ErrCannotCancelApprovedError() *AppError {
+	return NewAppError(ErrCannotCancelApproved, "Approved requests cannot be cancelled", http.StatusConflict)
+}
+
+// ErrCannotCancelRejectedError returns the error for cancelling a rejected request
+func ErrCannotCancelRejectedError() *AppError {
+	return NewAppError(ErrCannotCancelRejected, "Rejected requests cannot be cancelled", http.StatusConflict)
+}
+
+// ErrRequestAlreadyProcessedError returns the error for reviewing a request twice
+func ErrRequestAlreadyProcessedError() *AppError {
+	return NewAppError(ErrRequestAlreadyProcessed, "This request has already been processed", http.StatusConflict)
 }
 
 // ErrOverlappingRequestError returns an overlapping request error
@@ -188,16 +192,6 @@ func ErrOverlappingRequestError() *AppError {
 // ErrInternalError returns an internal server error
 func ErrInternalError() *AppError {
 	return NewAppError(ErrInternal, "An internal error occurred", http.StatusInternalServerError)
-}
-
-// ErrDatabaseError returns a database error
-func ErrDatabaseError(err error) *AppError {
-	return NewAppError(ErrDatabase, "Database operation failed", http.StatusInternalServerError)
-}
-
-// ErrInternalErrorWithMessage returns an internal server error with a custom message
-func ErrInternalErrorWithMessage(message string) *AppError {
-	return NewAppError(ErrInternal, message, http.StatusInternalServerError)
 }
 
 // ErrConflictError returns a conflict error (e.g., duplicate resource)

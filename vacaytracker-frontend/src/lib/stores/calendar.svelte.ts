@@ -1,12 +1,16 @@
 import { calendarApi } from '#lib/api/calendar.js';
+import { clock } from '#lib/stores/clock.svelte.js';
 import type { TeamVacation } from '#lib/types/index.js';
-import { addWeeks, addMonths, getMonthsForWeek } from '#lib/utils/date.js';
+import { addWeeks, addMonths, getMonthsForWeek, parseISODate } from '#lib/utils/date.js';
+import { createSequence } from '#lib/utils/sequence.js';
 
 export type CalendarView = 'week' | 'month';
 
 export interface CachedMonth {
 	vacations: TeamVacation[];
 	fetchedAt: number;
+	/** When it was asked for, compared to the other fetches and refreshes */
+	order: number;
 }
 
 export interface UserInfo {
@@ -26,6 +30,12 @@ function createCalendarStore() {
 	let monthCache = $state<Map<string, CachedMonth>>(new Map());
 	let isLoading = $state(false);
 	let error = $state<string | null>(null);
+	let currentMonthError = $state<string | null>(null);
+	const viewSequence = createSequence();
+	const currentMonthSequence = createSequence();
+	// Numbers the fetches and refreshes in the order they started
+	let lastOrder = 0;
+	let refreshOrder = 0;
 
 	// Derived values
 	const currentMonth = $derived(currentDate.getMonth() + 1);
@@ -69,11 +79,11 @@ function createCalendarStore() {
 		return currentViewVacations.filter((v) => selectedUserIds.has(v.userId));
 	});
 
-	// Current month vacations (for dashboard)
+	// Current month vacations (for dashboard); null if they have not been loaded
 	const currentMonthVacations = $derived.by(() => {
-		const now = new Date();
-		const key = getCacheKey(now.getMonth() + 1, now.getFullYear());
-		return monthCache.get(key)?.vacations ?? [];
+		const today = parseISODate(clock.today);
+		const key = getCacheKey(today.getMonth() + 1, today.getFullYear());
+		return monthCache.get(key)?.vacations ?? null;
 	});
 
 	// Cache helpers
@@ -92,16 +102,23 @@ function createCalendarStore() {
 		const key = getCacheKey(month, year);
 		if (isCacheValid(key)) return;
 
+		const order = ++lastOrder;
 		const response = await calendarApi.getMonth(month, year);
+		// Read before the approved vacations changed: use the newer answer, or ask again
+		if (order < refreshOrder) return fetchMonth(month, year);
+		// A fetch that started later has already answered
+		if (order < (monthCache.get(key)?.order ?? 0)) return;
+
 		// Reassign a new Map so dependents re-run (Maps in $state are not deeply reactive)
 		monthCache = new Map([
 			...monthCache,
-			[key, { vacations: response.vacations, fetchedAt: Date.now() }]
+			[key, { vacations: response.vacations, fetchedAt: Date.now(), order }]
 		]);
 	}
 
 	// Ensure data is loaded for current view
 	async function ensureDataForCurrentView(): Promise<void> {
+		const isLatest = viewSequence.next();
 		isLoading = true;
 		error = null;
 
@@ -114,9 +131,9 @@ function createCalendarStore() {
 				await Promise.all(months.map((m) => fetchMonth(m.month, m.year)));
 			}
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load calendar data';
+			if (isLatest()) error = e instanceof Error ? e.message : 'Failed to load calendar data';
 		} finally {
-			isLoading = false;
+			if (isLatest()) isLoading = false;
 		}
 	}
 
@@ -182,15 +199,40 @@ function createCalendarStore() {
 		selectedUserIds = new Set(userIds);
 	}
 
-	// Clear cache (useful for forcing refresh)
-	function clearCache(): void {
-		monthCache = new Map();
-	}
-
 	// Fetch current month (convenience method for dashboard)
 	async function fetchCurrentMonth(): Promise<void> {
-		const now = new Date();
-		await fetchMonth(now.getMonth() + 1, now.getFullYear());
+		const isLatest = currentMonthSequence.next();
+		currentMonthError = null;
+		try {
+			const now = new Date();
+			await fetchMonth(now.getMonth() + 1, now.getFullYear());
+		} catch (e) {
+			if (!isLatest()) return;
+			console.error('Failed to fetch the team calendar:', e);
+			currentMonthError = e instanceof Error ? e.message : 'Failed to fetch the team calendar';
+		}
+	}
+
+	// Call when the approved vacations changed. Refetches the dashboard's month now and every
+	// other cached month the next time it is viewed; the old data stays visible until then.
+	async function refresh(): Promise<void> {
+		refreshOrder = ++lastOrder;
+		monthCache = new Map(
+			[...monthCache].map(([key, cached]) => [key, { ...cached, fetchedAt: 0 }])
+		);
+		await fetchCurrentMonth();
+	}
+
+	// Call when a user was deleted, and their vacations with them
+	async function removeUser(userId: string): Promise<void> {
+		monthCache = new Map(
+			[...monthCache].map(([key, cached]) => [
+				key,
+				{ ...cached, vacations: cached.vacations.filter((v) => v.userId !== userId) }
+			])
+		);
+		selectedUserIds = new Set([...selectedUserIds].filter((id) => id !== userId));
+		await refresh();
 	}
 
 	return {
@@ -228,6 +270,9 @@ function createCalendarStore() {
 		get currentMonthVacations() {
 			return currentMonthVacations;
 		},
+		get currentMonthError() {
+			return currentMonthError;
+		},
 
 		// Actions
 		goToToday,
@@ -241,8 +286,9 @@ function createCalendarStore() {
 		selectNone,
 		setSelectedUsers,
 		ensureDataForCurrentView,
-		clearCache,
-		fetchCurrentMonth
+		fetchCurrentMonth,
+		refresh,
+		removeUser
 	};
 }
 

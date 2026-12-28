@@ -50,8 +50,9 @@ func main() {
 
 	// Initialize services
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret)
-	vacationService := service.NewVacationService(vacationRepo, userRepo, settingsRepo, db)
-	userService := service.NewUserService(userRepo, authService)
+	vacationService := service.NewVacationService(vacationRepo, db)
+	settingsService := service.NewSettingsService(settingsRepo, db)
+	userService := service.NewUserService(userRepo, db, authService)
 	emailService := service.NewEmailService(cfg)
 	newsletterService := service.NewNewsletterService(cfg, userRepo, vacationRepo, settingsRepo, emailService)
 
@@ -73,12 +74,20 @@ func main() {
 	// Initialize handlers
 	healthHandler := handler.NewHealthHandler()
 	authHandler := handler.NewAuthHandler(authService)
-	vacationHandler := handler.NewVacationHandler(vacationService, vacationRepo, userRepo, emailService)
-	adminHandler := handler.NewAdminHandler(cfg, userService, userRepo, vacationService, vacationRepo, settingsRepo, emailService, newsletterService)
+	vacationHandler := handler.NewVacationHandler(vacationService, userRepo, emailService)
+	adminHandler := handler.NewAdminHandler(cfg, userService, userRepo, vacationService, settingsService, emailService, newsletterService)
 	settingsHandler := handler.NewSettingsHandler(settingsRepo)
 
 	// Create Gin router
 	router := gin.New()
+
+	// Decides which address the rate limits and the logs use for a client
+	if err := router.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		log.Fatalf("Invalid TRUSTED_PROXIES: %v", err)
+	}
+	if cfg.IsProduction() && len(cfg.TrustedProxies) == 0 {
+		log.Println("TRUSTED_PROXIES is not set: behind a reverse proxy, all users share one rate limit")
+	}
 
 	// Add global middleware
 	router.Use(gin.Logger())

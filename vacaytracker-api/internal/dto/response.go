@@ -50,6 +50,8 @@ func ToUserResponse(user *domain.User) *UserResponse {
 type UserListResponse struct {
 	Users      []*UserResponse `json:"users"`
 	Pagination *PaginationInfo `json:"pagination"`
+	// TotalBalance is the sum over all pages, like Pagination.Total
+	TotalBalance int `json:"totalBalance"`
 }
 
 // PaginationInfo represents pagination metadata
@@ -114,6 +116,12 @@ type VacationListResponse struct {
 	Total    int                        `json:"total"`
 }
 
+// OwnVacationListResponse represents the requests of the current user with the days they have left
+type OwnVacationListResponse struct {
+	VacationListResponse
+	VacationBalance int `json:"vacationBalance"`
+}
+
 // TeamVacationResponse represents team vacation data for calendar
 type TeamVacationResponse struct {
 	Vacations []*TeamVacationItem `json:"vacations"`
@@ -137,12 +145,12 @@ type TeamVacationItem struct {
 
 // SettingsResponse represents application settings
 type SettingsResponse struct {
-	ID                  string                   `json:"id"`
-	WeekendPolicy       domain.WeekendPolicy     `json:"weekendPolicy"`
-	Newsletter          domain.NewsletterConfig  `json:"newsletter"`
-	DefaultVacationDays int                      `json:"defaultVacationDays"`
-	VacationResetMonth  int                      `json:"vacationResetMonth"`
-	UpdatedAt           string                   `json:"updatedAt"`
+	ID                  string                  `json:"id"`
+	WeekendPolicy       domain.WeekendPolicy    `json:"weekendPolicy"`
+	Newsletter          domain.NewsletterConfig `json:"newsletter"`
+	DefaultVacationDays int                     `json:"defaultVacationDays"`
+	VacationResetMonth  int                     `json:"vacationResetMonth"`
+	UpdatedAt           string                  `json:"updatedAt"`
 }
 
 // ToSettingsResponse converts domain Settings to response
@@ -212,11 +220,4 @@ type ResetBalancesResponse struct {
 // MessageResponse represents a simple message response
 type MessageResponse struct {
 	Message string `json:"message"`
-}
-
-// SuccessResponse represents a success response with optional data
-type SuccessResponse struct {
-	Success bool        `json:"success"`
-	Message string      `json:"message,omitempty"`
-	Data    interface{} `json:"data,omitempty"`
 }

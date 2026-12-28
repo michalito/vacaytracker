@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ApiException } from '#lib/api/client.js';
 import type { User } from '#lib/types/index.js';
 
 vi.mock('#lib/stores/admin.svelte.js', () => ({
@@ -32,8 +33,12 @@ function balanceInput() {
 
 describe('UserModal', () => {
 	beforeEach(() => {
-		vi.mocked(admin.createUser).mockResolvedValue(undefined as never);
-		vi.mocked(admin.updateUser).mockResolvedValue(undefined as never);
+		vi.mocked(admin.createUser)
+			.mockReset()
+			.mockResolvedValue(undefined as never);
+		vi.mocked(admin.updateUser)
+			.mockReset()
+			.mockResolvedValue(undefined as never);
 	});
 
 	it('reports onClosed when cancelled', async () => {
@@ -129,12 +134,80 @@ describe('UserModal', () => {
 
 		expect(admin.updateUser).toHaveBeenCalledWith(
 			'u1',
-			expect.objectContaining({
-				name: 'Alice Brown',
-				email: 'alice@example.com',
-				vacationBalance: 20
-			})
+			expect.objectContaining({ name: 'Alice Brown', email: 'alice@example.com' })
 		);
 		await waitFor(() => expect(onClosed).toHaveBeenCalledTimes(1));
+	});
+
+	// An approval may have deducted days since the form was opened
+	it('does not send a balance the admin left alone', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: alice } });
+
+		await user.type(await nameInput(), ' Jr');
+		await user.type(await balanceInput(), '1{Backspace}');
+		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		const [, changes] = vi.mocked(admin.updateUser).mock.lastCall!;
+		expect(changes).not.toHaveProperty('vacationBalance');
+		expect(changes).not.toHaveProperty('expectedBalance');
+	});
+
+	it('does not replace a balance that changed during the edit because of a double click', async () => {
+		vi.mocked(admin.updateUser).mockRejectedValueOnce(
+			new ApiException('BALANCE_CHANGED', 'changed to 17', 409, { current: 17 })
+		);
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: alice } });
+		await user.clear(await balanceInput());
+		await user.type(await balanceInput(), '22');
+		await user.dblClick(screen.getByRole('button', { name: 'Save Changes' }));
+		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+		const [first, ...repeated] = vi.mocked(admin.updateUser).mock.calls;
+		expect(first[1]).toMatchObject({ vacationBalance: 22, expectedBalance: 20 });
+		expect(repeated).toHaveLength(1);
+		expect(repeated[0][1]).not.toHaveProperty('vacationBalance');
+	});
+
+	it('replaces a balance that changed during the edit only when it is entered again', async () => {
+		vi.mocked(admin.updateUser).mockRejectedValueOnce(
+			new ApiException('BALANCE_CHANGED', 'changed to 17', 409, { current: 17 })
+		);
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: alice } });
+		await user.clear(await balanceInput());
+		await user.type(await balanceInput(), '22');
+		const save = screen.getByRole('button', { name: 'Save Changes' });
+
+		await user.click(save);
+		expect(admin.updateUser).toHaveBeenLastCalledWith(
+			'u1',
+			expect.objectContaining({ vacationBalance: 22, expectedBalance: 20 })
+		);
+		expect(await screen.findByText('changed to 17')).toBeInTheDocument();
+		expect(await balanceInput()).toHaveValue(17);
+
+		await user.clear(await balanceInput());
+		await user.type(await balanceInput(), '22');
+		await user.click(save);
+		expect(admin.updateUser).toHaveBeenLastCalledWith(
+			'u1',
+			expect.objectContaining({ vacationBalance: 22, expectedBalance: 17 })
+		);
+	});
+
+	it('sends a balance the admin changed', async () => {
+		const user = userEvent.setup();
+		render(UserModal, { props: { open: true, user: alice } });
+
+		await user.clear(await balanceInput());
+		await user.type(await balanceInput(), '0');
+		await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		expect(admin.updateUser).toHaveBeenCalledWith(
+			'u1',
+			expect.objectContaining({ vacationBalance: 0, expectedBalance: 20 })
+		);
 	});
 });

@@ -3,7 +3,8 @@
 	import TeamVacationSection from './TeamVacationSection.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
 	import { ArrowRight } from 'lucide-svelte';
-	import { formatDateISO } from '#lib/utils/date.js';
+	import { clock } from '#lib/stores/clock.svelte.js';
+	import { isOngoing } from '#lib/utils/date.js';
 	import type { TeamVacation } from '#lib/types/index.js';
 
 	interface Props {
@@ -13,20 +14,13 @@
 		maxUpcoming?: number;
 	}
 
-	let {
-		vacations,
-		isLoading = false,
-		maxCurrentlyOut = 5,
-		maxUpcoming = 4
-	}: Props = $props();
+	let { vacations, isLoading = false, maxCurrentlyOut = 5, maxUpcoming = 4 }: Props = $props();
 
 	// Categorize vacations into "Currently Out" and "Upcoming"
-	const today = $derived(formatDateISO(new Date()));
+	const today = $derived(clock.today);
 
 	const currentlyOut = $derived(
-		vacations
-			.filter((v) => v.startDate <= today && v.endDate >= today)
-			.sort((a, b) => a.endDate.localeCompare(b.endDate))
+		vacations.filter((v) => isOngoing(v, today)).sort((a, b) => a.endDate.localeCompare(b.endDate))
 	);
 
 	const upcoming = $derived(

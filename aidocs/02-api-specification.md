@@ -129,14 +129,13 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 | Status | Usage |
 |--------|-------|
-| `200` | Success (GET, PUT, PATCH) |
+| `200` | Success (GET, PUT, DELETE) |
 | `201` | Created (POST) |
-| `204` | No Content (DELETE) |
 | `400` | Bad Request (validation errors) |
 | `401` | Unauthorized (missing/invalid token) |
 | `403` | Forbidden (insufficient permissions) |
 | `404` | Not Found (resource doesn't exist) |
-| `409` | Conflict (duplicate entry) |
+| `409` | Conflict (duplicate entry, or the resource is no longer in the required state) |
 | `422` | Unprocessable Entity (business rule violation) |
 | `500` | Internal Server Error |
 
@@ -192,7 +191,7 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `email` | string | Yes | Valid email format |
-| `password` | string | Yes | Min 6 chars |
+| `password` | string | Yes | Min 6, max 72 characters |
 
 **Response (200 OK):**
 ```json
@@ -230,8 +229,7 @@ Content-Type: application/json
 
 | Code | Status | Condition |
 |------|--------|-----------|
-| `INVALID_CREDENTIALS` | 401 | Email/password mismatch |
-| `USER_NOT_FOUND` | 404 | Email not registered |
+| `INVALID_CREDENTIALS` | 401 | Unknown email or wrong password |
 | `VALIDATION_ERROR` | 400 | Missing/invalid fields |
 
 **Implementation File:** `internal/handler/auth.go`
@@ -277,7 +275,9 @@ Authorization: Bearer <token>
 | Code | Status | Condition |
 |------|--------|-----------|
 | `AUTH_TOKEN_MISSING` | 401 | No Authorization header |
-| `AUTH_TOKEN_INVALID` | 401 | Malformed/expired token |
+| `AUTH_TOKEN_INVALID` | 401 | Malformed token |
+| `AUTH_TOKEN_EXPIRED` | 401 | Token has expired |
+| `USER_NOT_FOUND` | 404 | The user has been deleted |
 
 **Implementation File:** `internal/handler/auth.go`
 
@@ -307,12 +307,12 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `currentPassword` | string | Yes | Must match current |
-| `newPassword` | string | Yes | Min 6, max 72 chars |
+| `newPassword` | string | Yes | Min 6 characters, max 72 bytes |
 
 **Response (200 OK):**
 ```json
 {
-  "message": "Password updated successfully"
+  "message": "Password changed successfully"
 }
 ```
 
@@ -436,9 +436,9 @@ Content-Type: application/json
 
 | Field | Type | Required | Format | Validation |
 |-------|------|----------|--------|------------|
-| `startDate` | string | Yes | DD/MM/YYYY | Must be future date |
+| `startDate` | string | Yes | DD/MM/YYYY | Today or later (server timezone, see `TZ`) |
 | `endDate` | string | Yes | DD/MM/YYYY | Must be >= startDate |
-| `reason` | string | No | Text | Max 500 chars |
+| `reason` | string | No | Text | Max 200 chars |
 
 **Response (201 Created):**
 ```json
@@ -473,16 +473,19 @@ Content-Type: application/json
 - `totalDays` calculated as business days (excludes weekends if `excludeWeekends` setting is true)
 - Cannot request dates in the past
 - Cannot exceed vacation balance
-- Overlapping requests are allowed (admin discretion)
+- Cannot overlap another `pending` or `approved` request of the same user
+- A `pending` request does not reserve days: the balance is checked again on approval
+- Requests from admins are approved immediately and deducted from their balance
 
 **Errors:**
 
 | Code | Status | Condition |
 |------|--------|-----------|
 | `INSUFFICIENT_BALANCE` | 422 | Not enough vacation days |
+| `OVERLAPPING_REQUEST` | 409 | Overlaps another pending or approved request |
 | `INVALID_DATE_RANGE` | 400 | End date before start date |
 | `DATE_IN_PAST` | 400 | Start date is in the past |
-| `VALIDATION_ERROR` | 400 | Invalid date format |
+| `VALIDATION_ERROR` | 400 | Invalid date format, or no business days in the range |
 
 **Implementation File:** `internal/handler/vacation.go`
 
@@ -490,7 +493,7 @@ Content-Type: application/json
 
 ### GET /api/vacation/requests
 
-Get current user's vacation requests with optional filtering.
+Get the current user's vacation requests, with optional filtering, and the days they have left.
 
 **Auth Required:** Yes (Employee or Admin)
 
@@ -499,7 +502,7 @@ Get current user's vacation requests with optional filtering.
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `status` | string | No | Filter by status: `pending`, `approved`, `rejected` |
-| `year` | number | No | Filter by year (default: current year) |
+| `year` | number | No | Filter by the year of the start date (default: all years) |
 
 **Request:**
 ```http
@@ -526,9 +529,19 @@ Authorization: Bearer <token>
       "updatedAt": "2024-01-11T09:00:00Z"
     }
   ],
-  "total": 1
+  "total": 1,
+  "vacationBalance": 15
 }
 ```
+
+`vacationBalance` does not depend on the filters. It is read in the same transaction as the requests, because an approval changes both.
+
+**Errors:**
+
+| Code | Status | Condition |
+|------|--------|-----------|
+| `USER_NOT_FOUND` | 404 | The account has been deleted |
+| `VALIDATION_ERROR` | 400 | Invalid status or year |
 
 **Implementation File:** `internal/handler/vacation.go`
 
@@ -568,7 +581,7 @@ Authorization: Bearer <token>
 | Code | Status | Condition |
 |------|--------|-----------|
 | `REQUEST_NOT_FOUND` | 404 | Request doesn't exist |
-| `ACCESS_DENIED` | 403 | Employee accessing another's request |
+| `FORBIDDEN` | 403 | Employee accessing another's request |
 
 **Implementation File:** `internal/handler/vacation.go`
 
@@ -578,7 +591,7 @@ Authorization: Bearer <token>
 
 Cancel a pending vacation request.
 
-**Auth Required:** Yes (Employee - own requests only)
+**Auth Required:** Yes (own requests only, also for admins)
 
 **Request:**
 ```http
@@ -587,24 +600,25 @@ Host: localhost:3000
 Authorization: Bearer <token>
 ```
 
-**Response (204 No Content):**
-```
-(empty body)
+**Response (200 OK):**
+```json
+{
+  "message": "Vacation request cancelled successfully"
+}
 ```
 
 **Business Rules:**
-- Only `pending` requests can be cancelled
-- Only the request owner can cancel (employees)
-- Admins use the admin endpoint instead
+- Only `pending` requests can be cancelled; cancelling deletes the request
+- Only the request owner can cancel. Admins reject other people's requests instead
 
 **Errors:**
 
 | Code | Status | Condition |
 |------|--------|-----------|
 | `REQUEST_NOT_FOUND` | 404 | Request doesn't exist |
-| `CANNOT_CANCEL_APPROVED` | 422 | Request already approved |
-| `CANNOT_CANCEL_REJECTED` | 422 | Request already rejected |
-| `ACCESS_DENIED` | 403 | Not the request owner |
+| `CANNOT_CANCEL_APPROVED` | 409 | Request already approved |
+| `CANNOT_CANCEL_REJECTED` | 409 | Request already rejected |
+| `FORBIDDEN` | 403 | Not the request owner |
 
 **Implementation File:** `internal/handler/vacation.go`
 
@@ -707,9 +721,12 @@ Authorization: Bearer <token>
     "limit": 20,
     "total": 45,
     "totalPages": 3
-  }
+  },
+  "totalBalance": 812
 }
 ```
+
+`pagination.total` and `totalBalance` (the sum of `vacationBalance`) cover all matching users, not only this page. A `page` after the last one returns an empty list.
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -743,10 +760,10 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `email` | string | Yes | Valid email, unique |
-| `password` | string | Yes | Min 6, max 72 chars |
+| `password` | string | Yes | Min 6 characters, max 72 bytes |
 | `name` | string | Yes | Min 1, max 100 chars |
 | `role` | string | Yes | `admin` or `employee` |
-| `vacationBalance` | number | No | Default: 25, min: 0 |
+| `vacationBalance` | number | No | Whole number, 0-365. Default: the `defaultVacationDays` setting |
 | `startDate` | string | No | DD/MM/YYYY format |
 
 **Response (201 Created):**
@@ -766,7 +783,7 @@ Content-Type: application/json
 
 | Code | Status | Condition |
 |------|--------|-----------|
-| `EMAIL_ALREADY_EXISTS` | 409 | Email already registered |
+| `ALREADY_EXISTS` | 409 | Email already registered |
 | `VALIDATION_ERROR` | 400 | Invalid field values |
 
 **Implementation File:** `internal/handler/admin.go`
@@ -842,7 +859,8 @@ Content-Type: application/json
 | `email` | string | Valid email, unique |
 | `name` | string | Min 1, max 100 chars |
 | `role` | string | `admin` or `employee` |
-| `vacationBalance` | number | Min 0 |
+| `vacationBalance` | number | Whole number, 0-365. Leave it out unless it should change |
+| `expectedBalance` | number | Only together with `vacationBalance`; see [PUT /api/admin/users/:id/balance](#put-apiadminusersidbalance) |
 | `startDate` | string | DD/MM/YYYY format |
 
 **Response (200 OK):**
@@ -867,9 +885,9 @@ Content-Type: application/json
 | Code | Status | Condition |
 |------|--------|-----------|
 | `USER_NOT_FOUND` | 404 | User doesn't exist |
-| `EMAIL_ALREADY_EXISTS` | 409 | New email already taken |
-| `CANNOT_REMOVE_LAST_ADMIN` | 422 | Would leave no admins |
-| `CANNOT_MODIFY_OWN_ROLE` | 422 | Self-demotion attempt |
+| `ALREADY_EXISTS` | 409 | New email already taken |
+| `BALANCE_CHANGED` | 409 | The balance is not `expectedBalance` (nothing is saved) |
+| `FORBIDDEN` | 403 | Would leave no admins, or changes the caller's own role |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -888,9 +906,11 @@ Host: localhost:3000
 Authorization: Bearer <token>
 ```
 
-**Response (204 No Content):**
-```
-(empty body)
+**Response (200 OK):**
+```json
+{
+  "message": "User deleted successfully"
+}
 ```
 
 **Business Rules:**
@@ -903,8 +923,76 @@ Authorization: Bearer <token>
 | Code | Status | Condition |
 |------|--------|-----------|
 | `USER_NOT_FOUND` | 404 | User doesn't exist |
-| `CANNOT_DELETE_SELF` | 422 | Self-deletion attempt |
-| `CANNOT_DELETE_LAST_ADMIN` | 422 | Would leave no admins |
+| `FORBIDDEN` | 403 | Own account, or would leave no admins |
+
+**Implementation File:** `internal/handler/admin.go`
+
+---
+
+### PUT /api/admin/users/:id/balance
+
+Set a user's remaining vacation days (admin correction).
+
+**Auth Required:** Yes (Admin only)
+
+**Request:**
+```http
+PUT /api/admin/users/550e8400-e29b-41d4-a716-446655440000/balance HTTP/1.1
+Host: localhost:3000
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "vacationBalance": 18,
+  "expectedBalance": 15
+}
+```
+
+**Request Schema:**
+
+| Field | Type | Required | Validation |
+|-------|------|----------|------------|
+| `vacationBalance` | number | Yes | Whole number, 0-365 |
+| `expectedBalance` | number | No | The balance the new one is based on |
+
+**Business Rules:**
+- The balance is set to an absolute value, which takes back every approval since the caller read it. Send the balance that was read as `expectedBalance` to have the update refused if the current balance is a different one. Without it the balance is replaced whatever it is
+
+**Response (200 OK):** the updated user, as in `GET /api/admin/users/:id`
+
+**Errors:**
+
+| Code | Status | Condition |
+|------|--------|-----------|
+| `USER_NOT_FOUND` | 404 | User doesn't exist |
+| `VALIDATION_ERROR` | 400 | Missing or out-of-range balance |
+| `BALANCE_CHANGED` | 409 | The balance is not `expectedBalance` (`details`: `current`) |
+
+**Implementation File:** `internal/handler/admin.go`
+
+---
+
+### POST /api/admin/users/reset-balances
+
+Set every employee's balance to the `defaultVacationDays` setting.
+
+**Auth Required:** Yes (Admin only)
+
+**Response (200 OK):**
+```json
+{
+  "success": true,
+  "usersUpdated": 12,
+  "newBalance": 25,
+  "message": "Reset vacation balance to 25 days for 12 employees"
+}
+```
+
+**Business Rules:**
+- The balance is overwritten, not topped up: unused days do not carry over
+- Vacations approved before the reset but taken after it are **not** deducted again
+- Admins keep their balance
+- Only this endpoint resets balances. The `vacationResetMonth` setting does not trigger it
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -948,69 +1036,33 @@ Authorization: Bearer <token>
 
 ---
 
-### PUT /api/admin/vacation/:id/approve
+### PUT /api/admin/vacation/:id/review
 
-Approve a pending vacation request.
-
-**Auth Required:** Yes (Admin only)
-
-**Request:**
-```http
-PUT /api/admin/vacation/660e8400-e29b-41d4-a716-446655440001/approve HTTP/1.1
-Host: localhost:3000
-Authorization: Bearer <token>
-```
-
-**Response (200 OK):**
-```json
-{
-  "id": "660e8400-e29b-41d4-a716-446655440001",
-  "status": "approved",
-  "reviewedBy": "770e8400-e29b-41d4-a716-446655440002",
-  "reviewedAt": "2024-01-11T09:00:00Z"
-}
-```
-
-**Side Effects:**
-- User's `vacationBalance` is decremented by `totalDays`
-- Email notification sent to user (if enabled)
-
-**Errors:**
-
-| Code | Status | Condition |
-|------|--------|-----------|
-| `REQUEST_NOT_FOUND` | 404 | Request doesn't exist |
-| `REQUEST_ALREADY_PROCESSED` | 422 | Not in pending status |
-
-**Implementation File:** `internal/handler/admin.go`
-
----
-
-### PUT /api/admin/vacation/:id/reject
-
-Reject a pending vacation request.
+Approve or reject a pending vacation request.
 
 **Auth Required:** Yes (Admin only)
 
 **Request:**
 ```http
-PUT /api/admin/vacation/660e8400-e29b-41d4-a716-446655440001/reject HTTP/1.1
+PUT /api/admin/vacation/660e8400-e29b-41d4-a716-446655440001/review HTTP/1.1
 Host: localhost:3000
 Authorization: Bearer <token>
 Content-Type: application/json
 
 {
+  "status": "rejected",
   "reason": "Insufficient coverage during that period"
 }
 ```
 
 **Request Schema:**
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `reason` | string | No | Rejection reason (shown to user) |
+| Field | Type | Required | Validation |
+|-------|------|----------|------------|
+| `status` | string | Yes | `approved` or `rejected` |
+| `reason` | string | No | Rejection reason (shown to user), max 200 chars. Ignored on approval |
 
-**Response (200 OK):**
+**Response (200 OK):** the reviewed request, as in `GET /api/vacation/requests/:id`
 ```json
 {
   "id": "660e8400-e29b-41d4-a716-446655440001",
@@ -1022,14 +1074,17 @@ Content-Type: application/json
 ```
 
 **Side Effects:**
+- On approval, the user's `vacationBalance` is decremented by `totalDays` in the same transaction
 - Email notification sent to user (if enabled)
 
 **Errors:**
 
 | Code | Status | Condition |
 |------|--------|-----------|
-| `REQUEST_NOT_FOUND` | 404 | Request doesn't exist |
-| `REQUEST_ALREADY_PROCESSED` | 422 | Not in pending status |
+| `REQUEST_NOT_FOUND` | 404 | Request doesn't exist (the user may have cancelled it) |
+| `REQUEST_ALREADY_PROCESSED` | 409 | Not in pending status |
+| `OVERLAPPING_REQUEST` | 409 | Approval of days that are already part of another approved vacation of the user |
+| `INSUFFICIENT_BALANCE` | 422 | Approval would exceed the user's current balance |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1184,23 +1239,20 @@ Content-Type: application/json
 
 | Code | HTTP Status | Message |
 |------|-------------|---------|
-| `AUTH_TOKEN_MISSING` | 401 | Authorization header required |
-| `AUTH_TOKEN_INVALID` | 401 | Invalid or expired token |
+| `AUTH_TOKEN_MISSING` | 401 | Authorization token is required |
+| `AUTH_TOKEN_INVALID` | 401 | Invalid or malformed token |
 | `AUTH_TOKEN_EXPIRED` | 401 | Token has expired |
 | `INVALID_CREDENTIALS` | 401 | Invalid email or password |
-| `ACCESS_DENIED` | 403 | Insufficient permissions |
-| `ADMIN_REQUIRED` | 403 | Admin role required |
+| `FORBIDDEN` | 403 | Depends on the operation |
+| `ADMIN_REQUIRED` | 403 | Admin privileges required |
 
 ### Validation Errors (400)
 
 | Code | HTTP Status | Message |
 |------|-------------|---------|
-| `VALIDATION_ERROR` | 400 | Request validation failed |
-| `INVALID_DATE_FORMAT` | 400 | Date must be DD/MM/YYYY |
-| `INVALID_DATE_RANGE` | 400 | End date must be after start date |
-| `DATE_IN_PAST` | 400 | Date cannot be in the past |
-| `INVALID_EMAIL_FORMAT` | 400 | Invalid email address |
-| `INVALID_UUID` | 400 | Invalid UUID format |
+| `VALIDATION_ERROR` | 400 | Depends on the field |
+| `INVALID_DATE_RANGE` | 400 | End date cannot be before the start date |
+| `DATE_IN_PAST` | 400 | Start date cannot be in the past |
 
 ### Resource Errors (404)
 
@@ -1208,94 +1260,66 @@ Content-Type: application/json
 |------|-------------|---------|
 | `USER_NOT_FOUND` | 404 | User not found |
 | `REQUEST_NOT_FOUND` | 404 | Vacation request not found |
-| `SETTINGS_NOT_FOUND` | 404 | Settings not found |
 
 ### Conflict Errors (409)
 
 | Code | HTTP Status | Message |
 |------|-------------|---------|
-| `EMAIL_ALREADY_EXISTS` | 409 | Email address already registered |
-| `REQUEST_ALREADY_EXISTS` | 409 | Duplicate vacation request |
+| `ALREADY_EXISTS` | 409 | Duplicate resource, e.g. a registered email |
+| `BALANCE_CHANGED` | 409 | The balance has changed to `current` in the meantime (`details`: `current`) |
+| `OVERLAPPING_REQUEST` | 409 | Request overlaps with an existing vacation |
+| `REQUEST_ALREADY_PROCESSED` | 409 | This request has already been processed |
+| `CANNOT_CANCEL_APPROVED` | 409 | Approved requests cannot be cancelled |
+| `CANNOT_CANCEL_REJECTED` | 409 | Rejected requests cannot be cancelled |
 
 ### Business Rule Errors (422)
 
 | Code | HTTP Status | Message |
 |------|-------------|---------|
-| `INSUFFICIENT_BALANCE` | 422 | Insufficient vacation balance |
-| `CANNOT_CANCEL_APPROVED` | 422 | Cannot cancel approved request |
-| `CANNOT_CANCEL_REJECTED` | 422 | Cannot cancel rejected request |
-| `REQUEST_ALREADY_PROCESSED` | 422 | Request already approved/rejected |
-| `CANNOT_DELETE_SELF` | 422 | Cannot delete own account |
-| `CANNOT_DELETE_LAST_ADMIN` | 422 | Cannot delete last admin |
-| `CANNOT_REMOVE_LAST_ADMIN` | 422 | Cannot demote last admin |
-| `CANNOT_MODIFY_OWN_ROLE` | 422 | Cannot modify own role |
-| `NEWSLETTER_DISABLED` | 422 | Newsletter feature is disabled |
+| `INSUFFICIENT_BALANCE` | 422 | Insufficient vacation balance (`details`: `requested`, `available`) |
 
-### Server Errors (5xx)
+### Rate Limiting Errors (429)
 
 | Code | HTTP Status | Message |
 |------|-------------|---------|
-| `INTERNAL_ERROR` | 500 | Internal server error |
-| `DATABASE_ERROR` | 500 | Database operation failed |
-| `EMAIL_SERVICE_UNAVAILABLE` | 503 | Email service unavailable |
+| `RATE_LIMIT_EXCEEDED` | 429 | Too many requests |
+
+### Server Errors (500)
+
+| Code | HTTP Status | Message |
+|------|-------------|---------|
+| `INTERNAL_ERROR` | 500 | An internal error occurred (the cause is only logged) |
 
 ---
 
 ## Go Implementation Reference
 
-### Handler Signature Pattern
+### Handler Pattern
 
 ```go
 // internal/handler/vacation.go
-func (h *VacationHandler) CreateRequest(c *gin.Context) {
-    // 1. Parse and validate request body
-    var req dto.CreateVacationRequest
-    if err := c.ShouldBindJSON(&req); err != nil {
-        c.JSON(400, dto.ErrorResponse{
-            Code:    "VALIDATION_ERROR",
-            Message: err.Error(),
-        })
-        return
-    }
-
-    // 2. Get user from context (set by auth middleware)
-    userID := c.GetString("userID")
-
-    // 3. Call service layer
-    vacation, err := h.vacationService.Create(c.Request.Context(), userID, req)
+func (h *VacationHandler) Cancel(c *gin.Context) {
+    err := h.vacationService.Cancel(c.Request.Context(), c.Param("id"), middleware.GetUserID(c))
     if err != nil {
-        // Map domain errors to HTTP responses
-        handleError(c, err)
+        respondError(c, err)
         return
     }
 
-    // 4. Return success response
-    c.JSON(201, vacation)
+    c.JSON(http.StatusOK, dto.MessageResponse{Message: "Vacation request cancelled successfully"})
 }
 ```
 
 ### Error Handling Pattern
 
+Services return `*dto.AppError` for broken business rules and pass every other error on
+unchanged. `respondError` (`internal/handler/respond.go`) sends an `AppError` with its own status
+and code; it logs anything else and answers `500 INTERNAL_ERROR`.
+
 ```go
 // internal/dto/errors.go
-type AppError struct {
-    Code    string `json:"code"`
-    Message string `json:"message"`
-    Status  int    `json:"-"`
+func ErrRequestNotFoundError() *AppError {
+    return NewAppError(ErrRequestNotFound, "Vacation request not found", http.StatusNotFound)
 }
-
-var (
-    ErrInsufficientBalance = &AppError{
-        Code:    "INSUFFICIENT_BALANCE",
-        Message: "Insufficient vacation balance",
-        Status:  422,
-    }
-    ErrRequestNotFound = &AppError{
-        Code:    "REQUEST_NOT_FOUND",
-        Message: "Vacation request not found",
-        Status:  404,
-    }
-)
 ```
 
 ### Route Registration
@@ -1342,10 +1366,11 @@ func setupRoutes(r *gin.Engine, h *Handlers, m *Middleware) {
             admin.GET("/users/:id", h.Admin.GetUser)
             admin.PUT("/users/:id", h.Admin.UpdateUser)
             admin.DELETE("/users/:id", h.Admin.DeleteUser)
+            admin.PUT("/users/:id/balance", h.Admin.UpdateBalance)
+            admin.POST("/users/reset-balances", h.Admin.ResetBalances)
 
-            admin.GET("/vacation/pending", h.Admin.PendingRequests)
-            admin.PUT("/vacation/:id/approve", h.Admin.ApproveRequest)
-            admin.PUT("/vacation/:id/reject", h.Admin.RejectRequest)
+            admin.GET("/vacation/pending", h.Admin.ListPending)
+            admin.PUT("/vacation/:id/review", h.Admin.Review)
 
             admin.GET("/settings", h.Admin.GetSettings)
             admin.PUT("/settings", h.Admin.UpdateSettings)

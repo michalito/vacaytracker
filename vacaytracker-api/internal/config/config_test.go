@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -63,6 +64,26 @@ func TestGetEnvBool(t *testing.T) {
 	// Test with non-existing var
 	if got := getEnvBool("NON_EXISTING_BOOL", true); got != true {
 		t.Errorf("getEnvBool() = %v, want %v", got, true)
+	}
+}
+
+func TestGetEnvList(t *testing.T) {
+	tests := []struct {
+		value string
+		want  []string
+	}{
+		{"", nil},
+		{" , ", nil},
+		{"127.0.0.1", []string{"127.0.0.1"}},
+		{"127.0.0.1, 172.16.0.0/12,", []string{"127.0.0.1", "172.16.0.0/12"}},
+	}
+
+	for _, tt := range tests {
+		t.Setenv("TEST_LIST", tt.value)
+
+		if got := getEnvList("TEST_LIST"); !slices.Equal(got, tt.want) {
+			t.Errorf("getEnvList() with %q = %q, want %q", tt.value, got, tt.want)
+		}
 	}
 }
 

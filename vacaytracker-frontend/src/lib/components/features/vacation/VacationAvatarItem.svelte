@@ -3,14 +3,14 @@
 	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { Calendar, Clock, X, Palmtree } from 'lucide-svelte';
+	import { clock } from '#lib/stores/clock.svelte.js';
 	import {
 		formatDateRangeShort,
 		formatDateShort,
 		formatDateISO,
 		parseISODate,
-		isCurrentlyOngoing,
-		getDaysUntilStart,
-		getDaysUntilEnd,
+		isOngoing,
+		daysBetween,
 		addDays
 	} from '#lib/utils/date.js';
 	import type { TeamVacation } from '#lib/types/index.js';
@@ -34,9 +34,9 @@
 	let popoverOpen = $state(false);
 
 	// Derived values for popover content
-	const isCurrentlyOut = $derived(isCurrentlyOngoing(vacation.startDate, vacation.endDate));
-	const daysUntilEnd = $derived(getDaysUntilEnd(vacation.endDate));
-	const daysUntilStart = $derived(getDaysUntilStart(vacation.startDate));
+	const isCurrentlyOut = $derived(isOngoing(vacation, clock.today));
+	const daysUntilEnd = $derived(daysBetween(clock.today, vacation.endDate));
+	const daysUntilStart = $derived(daysBetween(clock.today, vacation.startDate));
 	// Local-date arithmetic throughout (no UTC round-trip through toISOString)
 	const returnDate = $derived(
 		formatDateShort(formatDateISO(addDays(parseISODate(vacation.endDate), 1)))

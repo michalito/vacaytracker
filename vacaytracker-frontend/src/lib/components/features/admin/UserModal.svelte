@@ -1,8 +1,14 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { User, Role } from '#lib/types/index.js';
+	import { getChangedBalance } from '#lib/api/client.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
+	import {
+		INVALID_BALANCE_MESSAGE,
+		isValidBalance,
+		MAX_VACATION_BALANCE
+	} from '#lib/utils/limits.js';
 	import Modal from '#lib/components/ui/Modal.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -45,6 +51,8 @@
 
 	// Whether the admin has typed a balance since the form was loaded (not reactive on purpose)
 	let balanceEdited = false;
+	// The balance an edit is based on; the server refuses to replace another one
+	let baseBalance = 0;
 
 	// Load the form every time the modal opens, so a cancelled edit never leaks into the next one
 	$effect.pre(() => {
@@ -67,6 +75,7 @@
 		role = current?.role ?? 'employee';
 		vacationBalance = current?.vacationBalance ?? defaultVacationDays;
 		balanceEdited = false;
+		baseBalance = vacationBalance;
 		startDate = current?.startDate ? current.startDate.split('T')[0] : '';
 		errors = {};
 	}
@@ -90,13 +99,8 @@
 			next.password = 'Password must be at least 8 characters';
 		}
 
-		if (
-			typeof vacationBalance !== 'number' ||
-			!Number.isInteger(vacationBalance) ||
-			vacationBalance < 0 ||
-			vacationBalance > 365
-		) {
-			next.vacationBalance = 'Enter a whole number between 0 and 365';
+		if (!isValidBalance(vacationBalance)) {
+			next.vacationBalance = INVALID_BALANCE_MESSAGE;
 		}
 
 		errors = next;
@@ -115,7 +119,10 @@
 					name: name.trim(),
 					email: email.trim(),
 					role,
-					vacationBalance: balance,
+					...(balance !== baseBalance && {
+						vacationBalance: balance,
+						expectedBalance: baseBalance
+					}),
 					startDate: startDate || undefined
 				});
 				toast.success('User updated');
@@ -132,7 +139,15 @@
 			}
 			open = false;
 		} catch (error) {
-			toast.error(error instanceof Error ? error.message : 'Failed to save user');
+			const message = error instanceof Error ? error.message : 'Failed to save user';
+			const changedBalance = getChangedBalance(error);
+			if (changedBalance !== undefined) {
+				// Start over from the current balance. Keeping the number would let a double click or
+				// a held Enter key replace a balance the admin has not seen yet.
+				vacationBalance = baseBalance = changedBalance;
+				errors = { vacationBalance: message };
+			}
+			toast.error(message);
 		} finally {
 			isSubmitting = false;
 		}
@@ -144,6 +159,7 @@
 	title={isEditing ? 'Edit User' : 'Create User'}
 	icon={isEditing ? Edit : UserPlus}
 	closeLabel="Close user form"
+	{isSubmitting}
 	{onClosed}
 >
 	<form onsubmit={handleSubmit} class="space-y-4 p-4" novalidate>
@@ -185,7 +201,7 @@
 					bind:value={vacationBalance}
 					oninput={() => (balanceEdited = true)}
 					min="0"
-					max="365"
+					max={MAX_VACATION_BALANCE}
 					step="1"
 					aria-invalid={errors.vacationBalance ? 'true' : undefined}
 					aria-describedby={errors.vacationBalance ? 'user-vacation-balance-error' : undefined}
@@ -203,7 +219,13 @@
 		</div>
 
 		<div class="flex gap-3 pt-2">
-			<Button type="button" variant="outline" class="flex-1" onclick={() => (open = false)}>
+			<Button
+				type="button"
+				variant="outline"
+				class="flex-1"
+				onclick={() => (open = false)}
+				disabled={isSubmitting}
+			>
 				Cancel
 			</Button>
 			<Button type="submit" variant="primary" class="flex-1" loading={isSubmitting}>

@@ -45,7 +45,8 @@ describe('admin users page', () => {
 			const users = params?.role ? everyone.filter((u) => u.role === params.role) : everyone;
 			return {
 				users,
-				pagination: { page: 1, limit: 10, total: users.length, totalPages: 1 }
+				pagination: { page: 1, limit: 10, total: users.length, totalPages: 1 },
+				totalBalance: 0
 			};
 		});
 		vi.mocked(adminApi.getSettings).mockRejectedValue(new Error('not needed here'));

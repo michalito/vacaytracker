@@ -57,6 +57,15 @@ func assertAppError(t *testing.T, err error, expectedCode string) {
 	assert.Equal(t, expectedCode, appErr.Code)
 }
 
+// assertUnexpectedError checks that a failure is passed on as it is. As an *dto.AppError it
+// would look like a mistake of the user, and the handler would not log it.
+func assertUnexpectedError(t *testing.T, err error, message string) {
+	t.Helper()
+	var appErr *dto.AppError
+	assert.NotErrorAs(t, err, &appErr)
+	assert.EqualError(t, err, message)
+}
+
 // --------------------------------------------------------------------------
 // HashPassword
 // --------------------------------------------------------------------------
@@ -104,7 +113,17 @@ func TestHashPassword(t *testing.T) {
 		hash, err := svc.HashPassword(password)
 		assert.Error(t, err)
 		assert.Empty(t, hash)
-		assert.Contains(t, err.Error(), "cannot exceed 72 characters")
+		assert.Contains(t, err.Error(), "cannot exceed 72 bytes")
+	})
+
+	t.Run("too short in characters, not in bytes", func(t *testing.T) {
+		_, err := svc.HashPassword("ééé")
+		assertAppError(t, err, dto.ErrValidation)
+	})
+
+	t.Run("too long in bytes, not in characters", func(t *testing.T) {
+		_, err := svc.HashPassword(strings.Repeat("é", 37))
+		assertAppError(t, err, dto.ErrValidation)
 	})
 
 	t.Run("different hashes for same password", func(t *testing.T) {
@@ -382,7 +401,7 @@ func TestLogin(t *testing.T) {
 		token, user, err := svc.Login(ctx, "test@example.com", "password")
 		assert.Empty(t, token)
 		assert.Nil(t, user)
-		assertAppError(t, err, dto.ErrInvalidCredentials)
+		assertUnexpectedError(t, err, "database connection lost")
 	})
 }
 
@@ -426,7 +445,7 @@ func TestGetUserByID(t *testing.T) {
 		assertAppError(t, err, dto.ErrUserNotFound)
 	})
 
-	t.Run("user not found - repo returns error", func(t *testing.T) {
+	t.Run("repository error", func(t *testing.T) {
 		repo := &testutil.MockUserRepository{
 			GetByIDFn: func(_ context.Context, id string) (*domain.User, error) {
 				return nil, errors.New("database error")
@@ -436,7 +455,7 @@ func TestGetUserByID(t *testing.T) {
 
 		result, err := svc.GetUserByID(ctx, "usr_test001")
 		assert.Nil(t, result)
-		assertAppError(t, err, dto.ErrUserNotFound)
+		assertUnexpectedError(t, err, "database error")
 	})
 }
 
@@ -528,8 +547,7 @@ func TestChangePassword(t *testing.T) {
 		svc = newTestAuthService(repo)
 
 		err = svc.ChangePassword(ctx, user.ID, currentPassword, "short")
-		// HashPassword will fail, which triggers ErrInternalError
-		assertAppError(t, err, dto.ErrInternal)
+		assertAppError(t, err, dto.ErrValidation)
 	})
 
 	t.Run("new password too long", func(t *testing.T) {
@@ -549,7 +567,7 @@ func TestChangePassword(t *testing.T) {
 		svc = newTestAuthService(repo)
 
 		err = svc.ChangePassword(ctx, user.ID, currentPassword, strings.Repeat("a", 73))
-		assertAppError(t, err, dto.ErrInternal)
+		assertAppError(t, err, dto.ErrValidation)
 	})
 
 	t.Run("repo UpdatePassword error", func(t *testing.T) {
@@ -572,7 +590,7 @@ func TestChangePassword(t *testing.T) {
 		svc = newTestAuthService(repo)
 
 		err = svc.ChangePassword(ctx, user.ID, currentPassword, "newValidPassword")
-		assertAppError(t, err, dto.ErrInternal)
+		assertUnexpectedError(t, err, "write failed")
 	})
 }
 
@@ -619,7 +637,7 @@ func TestUpdateEmailPreferences(t *testing.T) {
 
 		// Check that only VacationUpdates was changed in saved prefs
 		assert.False(t, savedPrefs.VacationUpdates)
-		assert.False(t, savedPrefs.WeeklyDigest)    // unchanged
+		assert.False(t, savedPrefs.WeeklyDigest)     // unchanged
 		assert.True(t, savedPrefs.TeamNotifications) // unchanged
 	})
 
@@ -727,7 +745,7 @@ func TestUpdateEmailPreferences(t *testing.T) {
 			VacationUpdates: boolPtr(true),
 		})
 		assert.Nil(t, result)
-		assertAppError(t, err, dto.ErrUserNotFound)
+		assertUnexpectedError(t, err, "database error")
 	})
 
 	t.Run("repo UpdateEmailPreferences error", func(t *testing.T) {
@@ -748,7 +766,7 @@ func TestUpdateEmailPreferences(t *testing.T) {
 			VacationUpdates: boolPtr(false),
 		})
 		assert.Nil(t, result)
-		assertAppError(t, err, dto.ErrInternal)
+		assertUnexpectedError(t, err, "write failed")
 	})
 }
 

@@ -53,10 +53,10 @@ export const adminApi = {
 		return request(`/admin/users/${id}`, { method: 'DELETE' });
 	},
 
-	updateBalance: (id: string, balance: number): Promise<User> => {
+	updateBalance: (id: string, balance: number, expectedBalance: number): Promise<User> => {
 		return request(`/admin/users/${id}/balance`, {
 			method: 'PUT',
-			body: JSON.stringify({ vacationBalance: balance })
+			body: JSON.stringify({ vacationBalance: balance, expectedBalance })
 		});
 	},
 

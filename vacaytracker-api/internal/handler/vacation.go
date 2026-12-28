@@ -19,7 +19,6 @@ import (
 // VacationHandler handles vacation request endpoints
 type VacationHandler struct {
 	vacationService *service.VacationService
-	vacationRepo    repository.VacationRepository
 	userRepo        repository.UserRepository
 	emailService    *service.EmailService
 }
@@ -27,13 +26,11 @@ type VacationHandler struct {
 // NewVacationHandler creates a new VacationHandler
 func NewVacationHandler(
 	vacationService *service.VacationService,
-	vacationRepo repository.VacationRepository,
 	userRepo repository.UserRepository,
 	emailService *service.EmailService,
 ) *VacationHandler {
 	return &VacationHandler{
 		vacationService: vacationService,
-		vacationRepo:    vacationRepo,
 		userRepo:        userRepo,
 		emailService:    emailService,
 	}
@@ -45,10 +42,7 @@ func (h *VacationHandler) Create(c *gin.Context) {
 	var req dto.CreateVacationRequest
 
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, dto.ErrorResponse{
-			Code:    dto.ErrValidation,
-			Message: "Invalid request body: " + err.Error(),
-		})
+		respondInvalidBody(c, err)
 		return
 	}
 
@@ -63,14 +57,7 @@ func (h *VacationHandler) Create(c *gin.Context) {
 
 	vacation, err := h.vacationService.Create(c.Request.Context(), userID, req)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to create vacation request",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -81,7 +68,8 @@ func (h *VacationHandler) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, dto.ToVacationRequestResponse(vacation))
 }
 
-// sendVacationRequestEmails sends emails when a vacation request is created
+// sendVacationRequestEmails sends emails when a vacation request is created.
+// An auto-approved request has nothing to review, so only its owner is told.
 func (h *VacationHandler) sendVacationRequestEmails(ctx context.Context, userID string, vacation *domain.VacationRequest) {
 	// Get the user who submitted the request
 	user, err := h.userRepo.GetByID(ctx, userID)
@@ -90,6 +78,11 @@ func (h *VacationHandler) sendVacationRequestEmails(ctx context.Context, userID 
 		return
 	}
 	if user == nil {
+		return
+	}
+
+	if vacation.IsApproved() {
+		h.emailService.SendRequestApproved(user, vacation)
 		return
 	}
 
@@ -110,7 +103,7 @@ func (h *VacationHandler) sendVacationRequestEmails(ctx context.Context, userID 
 }
 
 // List handles GET /api/vacation/requests
-// Lists vacation requests for the current user
+// Lists vacation requests for the current user, with their balance
 func (h *VacationHandler) List(c *gin.Context) {
 	userID := middleware.GetUserID(c)
 	if userID == "" {
@@ -148,16 +141,9 @@ func (h *VacationHandler) List(c *gin.Context) {
 		year = &parsed
 	}
 
-	requests, err := h.vacationService.ListByUser(c.Request.Context(), userID, status, year)
+	requests, balance, err := h.vacationService.ListByUser(c.Request.Context(), userID, status, year)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to list vacation requests",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -167,9 +153,12 @@ func (h *VacationHandler) List(c *gin.Context) {
 		responses[i] = dto.ToVacationRequestResponse(req)
 	}
 
-	c.JSON(http.StatusOK, dto.VacationListResponse{
-		Requests: responses,
-		Total:    len(responses),
+	c.JSON(http.StatusOK, dto.OwnVacationListResponse{
+		VacationListResponse: dto.VacationListResponse{
+			Requests: responses,
+			Total:    len(responses),
+		},
+		VacationBalance: balance,
 	})
 }
 
@@ -190,14 +179,7 @@ func (h *VacationHandler) Get(c *gin.Context) {
 
 	request, err := h.vacationService.GetByID(c.Request.Context(), requestID)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to get vacation request",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -229,14 +211,7 @@ func (h *VacationHandler) Cancel(c *gin.Context) {
 
 	err := h.vacationService.Cancel(c.Request.Context(), requestID, userID)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to cancel vacation request",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 
@@ -288,14 +263,7 @@ func (h *VacationHandler) Team(c *gin.Context) {
 
 	vacations, err := h.vacationService.ListTeam(c.Request.Context(), int(month), year)
 	if err != nil {
-		if appErr, ok := err.(*dto.AppError); ok {
-			c.JSON(appErr.HTTPStatus, appErr.ToResponse())
-		} else {
-			c.JSON(http.StatusInternalServerError, dto.ErrorResponse{
-				Code:    dto.ErrInternal,
-				Message: "Failed to get team vacations",
-			})
-		}
+		respondError(c, err)
 		return
 	}
 

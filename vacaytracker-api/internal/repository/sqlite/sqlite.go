@@ -1,12 +1,15 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	_ "modernc.org/sqlite" // SQLite driver (CGo-free)
+
+	"vacaytracker-api/internal/repository"
 )
 
 // DB wraps the SQL database connection
@@ -26,7 +29,9 @@ func New(dbPath string) (*DB, error) {
 	// WAL mode for better concurrent read performance
 	// Foreign keys enabled for referential integrity
 	// Busy timeout to handle concurrent access
-	dsn := fmt.Sprintf("%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)", dbPath)
+	// Transactions take the write lock when they begin, so what they read stays true until
+	// they commit, even if another connection or process uses the same file
+	dsn := fmt.Sprintf("%s?_pragma=journal_mode(WAL)&_pragma=foreign_keys(ON)&_pragma=busy_timeout(5000)&_txlock=immediate", dbPath)
 
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -52,17 +57,28 @@ func (db *DB) Close() error {
 	return db.DB.Close()
 }
 
-// Transaction executes a function within a database transaction
-func (db *DB) Transaction(fn func(tx *sql.Tx) error) error {
-	tx, err := db.Begin()
+// WithinTx implements repository.Transactor
+func (db *DB) WithinTx(ctx context.Context, fn func(tx repository.Repositories) error) error {
+	return db.transaction(ctx, func(tx *sql.Tx) error {
+		return fn(repository.Repositories{
+			Users:     NewUserRepository(tx),
+			Vacations: NewVacationRepository(tx),
+			Settings:  NewSettingsRepository(tx),
+		})
+	})
+}
+
+// transaction executes a function within a database transaction
+func (db *DB) transaction(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
+	// Releases the only connection on every path, including a panic in fn.
+	// After a successful commit this is a no-op.
+	defer func() { _ = tx.Rollback() }()
 
 	if err := fn(tx); err != nil {
-		if rbErr := tx.Rollback(); rbErr != nil {
-			return fmt.Errorf("failed to rollback transaction: %w (original error: %v)", rbErr, err)
-		}
 		return err
 	}
 
@@ -70,5 +86,30 @@ func (db *DB) Transaction(fn func(tx *sql.Tx) error) error {
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
+	return nil
+}
+
+// querier is the part of *sql.DB and *sql.Tx the repositories need, so that the same
+// repository works inside and outside a transaction
+type querier interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// scanner is implemented by both *sql.Row and *sql.Rows
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+// requireRow returns notFound if a write did not touch any row
+func requireRow(result sql.Result, notFound error) error {
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to get rows affected: %w", err)
+	}
+	if affected == 0 {
+		return notFound
+	}
 	return nil
 }

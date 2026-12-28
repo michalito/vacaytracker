@@ -273,20 +273,147 @@ describe('calendar store', () => {
 			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1);
 		});
 
-		it('clearCache causes next ensureDataForCurrentView to hit API again', async () => {
+		it('refresh reloads the current month and other months when they are viewed again', async () => {
+			const july = { vacations: [mockVacation({ id: 'july' })], month: 7, year: 2025 };
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [], month: 6, year: 2025 });
+			await calendar.ensureDataForCurrentView();
+			calendar.goToNext();
+			vi.mocked(calendarApi.getMonth).mockResolvedValue(july);
+			await calendar.ensureDataForCurrentView();
+			vi.mocked(calendarApi.getMonth).mockClear();
+
 			vi.mocked(calendarApi.getMonth).mockResolvedValue({
 				vacations: [mockVacation()],
 				month: 6,
 				year: 2025
 			});
+			await calendar.refresh();
+
+			expect(vi.mocked(calendarApi.getMonth).mock.calls).toEqual([[6, 2025]]);
+			expect(calendar.currentMonthVacations).toHaveLength(1);
+			expect(calendar.filteredVacations).toEqual(july.vacations); // still visible while stale
 
 			await calendar.ensureDataForCurrentView();
-			expect(calendarApi.getMonth).toHaveBeenCalledTimes(1);
+			expect(calendarApi.getMonth).toHaveBeenLastCalledWith(7, 2025);
+		});
 
-			calendar.clearCache();
+		it('forgets a deleted user in every month and in the filter', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const bobs = mockVacation({ id: 'v2', userId: 'u2', userName: 'Bob' });
+			vi.mocked(calendarApi.getMonth).mockImplementation(async (month, year) => ({
+				vacations: [mockVacation(), bobs],
+				month,
+				year
+			}));
+			calendar.goToNext();
+			await calendar.ensureDataForCurrentView(); // July
+			await calendar.fetchCurrentMonth(); // June
+			calendar.setSelectedUsers(['u1', 'u2']);
+			vi.mocked(calendarApi.getMonth).mockRejectedValue(new Error('offline'));
 
-			await calendar.ensureDataForCurrentView();
+			await calendar.removeUser('u1');
+
+			expect(calendar.availableUsers).toEqual([{ id: 'u2', name: 'Bob' }]);
+			expect([...calendar.selectedUserIds]).toEqual(['u2']);
+			expect(calendar.filteredVacations).toEqual([bobs]); // July
+			expect(calendar.currentMonthVacations).toEqual([bobs]); // June
+			expect(calendar.currentMonthError).toBe('offline'); // it was refreshed as well
+		});
+
+		it('refresh keeps the current data when the server cannot be reached', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({
+				vacations: [mockVacation()],
+				month: 6,
+				year: 2025
+			});
+			await calendar.fetchCurrentMonth();
+			vi.mocked(calendarApi.getMonth).mockRejectedValue(new Error('offline'));
+
+			await expect(calendar.refresh()).resolves.toBeUndefined();
+
+			expect(calendar.currentMonthVacations).toHaveLength(1);
+			expect(calendar.currentMonthError).toBe('offline');
+
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [], month: 6, year: 2025 });
+			await calendar.fetchCurrentMonth();
+			expect(calendar.currentMonthVacations).toEqual([]);
+			expect(calendar.currentMonthError).toBeNull();
+		});
+
+		it('does not report the failure of a fetch that a later one made up for', async () => {
+			const june = { month: 6, year: 2025 };
+			const old = Promise.withResolvers<Awaited<ReturnType<typeof calendarApi.getMonth>>>();
+			vi.mocked(calendarApi.getMonth).mockReturnValueOnce(old.promise);
+			const loading = calendar.fetchCurrentMonth();
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [mockVacation()], ...june });
+
+			await calendar.refresh();
+			old.reject(new Error('timeout'));
+			await loading;
+
+			expect(calendar.currentMonthError).toBeNull();
+		});
+
+		it('refresh is not undone by an older answer that arrives late', async () => {
+			const june = { month: 6, year: 2025 };
+			const old = Promise.withResolvers<Awaited<ReturnType<typeof calendarApi.getMonth>>>();
+			vi.mocked(calendarApi.getMonth).mockReturnValueOnce(old.promise);
+			const loading = calendar.fetchCurrentMonth();
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [mockVacation()], ...june });
+
+			await calendar.refresh();
+			old.resolve({ vacations: [], ...june });
+			await loading;
+
+			expect(calendar.currentMonthVacations).toHaveLength(1);
 			expect(calendarApi.getMonth).toHaveBeenCalledTimes(2);
+		});
+
+		it('keeps the answer to the later of two overlapping fetches', async () => {
+			const june = { month: 6, year: 2025 };
+			const old = Promise.withResolvers<Awaited<ReturnType<typeof calendarApi.getMonth>>>();
+			vi.mocked(calendarApi.getMonth).mockReturnValueOnce(old.promise);
+			const dashboard = calendar.fetchCurrentMonth();
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [mockVacation()], ...june });
+
+			await calendar.ensureDataForCurrentView();
+			old.resolve({ vacations: [], ...june });
+			await dashboard;
+
+			expect(calendar.currentMonthVacations).toHaveLength(1);
+			expect(calendarApi.getMonth).toHaveBeenCalledTimes(2);
+		});
+
+		it('asks again for a month that was read before a refresh', async () => {
+			const july = { month: 7, year: 2025 };
+			const old = Promise.withResolvers<Awaited<ReturnType<typeof calendarApi.getMonth>>>();
+			calendar.goToNext();
+			vi.mocked(calendarApi.getMonth).mockReturnValueOnce(old.promise);
+			const loading = calendar.ensureDataForCurrentView();
+			vi.mocked(calendarApi.getMonth).mockResolvedValue({ vacations: [mockVacation()], ...july });
+
+			await calendar.refresh(); // loads June only
+			old.resolve({ vacations: [], ...july });
+			await loading;
+
+			expect(calendarApi.getMonth).toHaveBeenLastCalledWith(7, 2025);
+			expect(calendar.filteredVacations).toHaveLength(1);
+		});
+
+		it('does not blame the month being viewed for the failure of an earlier one', async () => {
+			const june = Promise.withResolvers<Awaited<ReturnType<typeof calendarApi.getMonth>>>();
+			vi.mocked(calendarApi.getMonth).mockReturnValueOnce(june.promise);
+			const loadingJune = calendar.ensureDataForCurrentView();
+			calendar.goToNext();
+			vi.mocked(calendarApi.getMonth).mockReturnValueOnce(new Promise(() => {}));
+			calendar.ensureDataForCurrentView();
+
+			june.reject(new Error('timeout'));
+			await loadingJune;
+
+			expect(calendar.error).toBeNull();
+			expect(calendar.isLoading).toBe(true);
 		});
 
 		it('ensureDataForCurrentView sets error on failure', async () => {

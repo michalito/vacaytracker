@@ -36,6 +36,17 @@ func SetupTestDB(t *testing.T) *sqlite.DB {
 	return db
 }
 
+// WriteFailure is the message of the errors that FailWrites causes
+const WriteFailure = "simulated write failure"
+
+// FailWrites makes the database refuse a kind of write from now on, given as in a trigger:
+// "INSERT ON users". It shows what is left behind when a later write of a transaction fails.
+func FailWrites(t *testing.T, db *sqlite.DB, write string) {
+	t.Helper()
+	_, err := db.Exec("CREATE TRIGGER fail_writes BEFORE " + write + " BEGIN SELECT RAISE(ABORT, '" + WriteFailure + "'); END")
+	require.NoError(t, err)
+}
+
 // findMigrationsDir locates the migrations directory by walking up from this file's location.
 func findMigrationsDir(t *testing.T) string {
 	t.Helper()

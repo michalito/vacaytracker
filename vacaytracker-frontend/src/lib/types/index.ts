@@ -94,6 +94,11 @@ export interface VacationListResponse {
 	total: number;
 }
 
+/** The user's own requests and the days they have left, read at the same moment */
+export interface OwnVacationListResponse extends VacationListResponse {
+	vacationBalance: number;
+}
+
 export interface TeamVacationResponse {
 	vacations: TeamVacation[];
 	month: number;
@@ -103,6 +108,8 @@ export interface TeamVacationResponse {
 export interface UserListResponse {
 	users: User[];
 	pagination: PaginationInfo;
+	/** Days left of all matching users, not only of this page. */
+	totalBalance: number;
 }
 
 // Form Types
@@ -126,6 +133,8 @@ export interface UpdateUserForm {
 	name?: string;
 	role?: Role;
 	vacationBalance?: number;
+	/** The balance the new one is based on; the server refuses to replace another one */
+	expectedBalance?: number;
 	startDate?: string;
 }
 

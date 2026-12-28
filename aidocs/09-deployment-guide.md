@@ -19,7 +19,7 @@
 
 | Tool | Version | Purpose |
 |------|---------|---------|
-| Docker | 24+ | Container runtime |
+| Docker | 24+, production 28+ | Container runtime |
 | Docker Compose | 2.20+ | Multi-container orchestration |
 | Node.js | 22.17+ | Frontend development (SvelteKit 3 minimum) |
 | Go | 1.23+ | Backend development (optional, for non-Docker) |
@@ -257,7 +257,7 @@ services:
       context: ./vacaytracker-api
       dockerfile: Dockerfile
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"  # only for the reverse proxy on this server
     volumes:
       - backend-data:/app/data
     environment:
@@ -272,6 +272,7 @@ services:
       - EMAIL_FROM_ADDRESS=${EMAIL_FROM_ADDRESS}
       - EMAIL_FROM_NAME=${EMAIL_FROM_NAME}
       - APP_URL=${APP_URL}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-172.30.0.1}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/health"]
@@ -296,6 +297,15 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+# A fixed network, because the API trusts its gateway: that is the address a reverse proxy on this
+# server connects from. Docker could pick another one each time it recreates the network.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
+
 volumes:
   backend-data:
 ```
@@ -312,6 +322,8 @@ volumes:
 | `PORT` | No | `3000` | Server port |
 | `ENV` | No | `development` | Environment (development/production) |
 | `APP_URL` | Production | `http://localhost:3000` | Public URL |
+| `TRUSTED_PROXIES` | Behind a proxy | None; `docker-compose.prod.yml`: `172.30.0.1`, a proxy on the Docker host | Addresses or CIDR ranges of the reverse proxies in front of the API, comma-separated; see [Configure Reverse Proxy](#4-configure-reverse-proxy-nginx) |
+| `TZ` | No | UTC in Docker | Timezone of "today" when requests are checked for past dates, e.g. `Europe/Athens` |
 | **Database** |
 | `DB_PATH` | No | `./data/vacaytracker.db` | SQLite database path |
 | **Authentication** |
@@ -393,6 +405,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 - [ ] JWT_SECRET is cryptographically random
 - [ ] ADMIN_PASSWORD is secure
 - [ ] SSL/TLS certificate configured
+- [ ] The API's access log shows the clients' addresses, and the API's port is not public
 - [ ] Database backup strategy in place
 - [ ] Monitoring configured
 - [ ] Log aggregation configured
@@ -468,7 +481,8 @@ server {
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # Replaces what the client sent; $proxy_add_x_forwarded_for would keep it
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_cache_bypass $http_upgrade;
     }
@@ -479,16 +493,26 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
     # Health check
     location /health {
         proxy_pass http://localhost:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
 ```
+
+The API limits logins and requests per client address. Behind a proxy it only sees the proxy's address, so tell it which proxy may name the client in `X-Forwarded-For`:
+
+- `TRUSTED_PROXIES` is the address the API sees the proxy under. The production compose file fixes it for a proxy on the Docker host: the gateway of the Docker network. A proxy that runs elsewhere needs two changes: a private connection to the API, whose port is only published on the Docker host itself, and its exact address in this variable. Every address in a range could name any client.
+- If it is wrong, the header is ignored and all users share one limit: five logins per minute for the whole company. Check the API's access log after deploying. It must show the addresses of the clients; if it shows the same one for everybody, that is the proxy's.
+- The proxy must replace the header in every location that leads to the API, and the API must not be reachable past the proxy. Otherwise a client can make up a new address for every login attempt. The compose file publishes the API's port on `127.0.0.1` for this; before Docker 28, computers in the same network segment could still reach such a port.
 
 #### 5. SSL Certificate (Let's Encrypt)
 

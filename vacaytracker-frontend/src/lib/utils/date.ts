@@ -76,14 +76,6 @@ export function isSameDay(a: Date, b: Date): boolean {
 	);
 }
 
-// Check if a date is within a range (inclusive)
-export function isDateInRange(date: Date, start: Date, end: Date): boolean {
-	const d = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-	const s = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime();
-	const e = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
-	return d >= s && d <= e;
-}
-
 /**
  * Group date-ranged items (e.g. vacations) by the calendar days they cover.
  * ISO date strings compare correctly as plain strings, so no Date parsing or timezone is involved.
@@ -212,12 +204,20 @@ export function getMonthsForWeek(date: Date): { month: number; year: number }[] 
 // ============================================
 
 /**
+ * A YYYY-MM-DD string is a calendar day and is read as local time: `new Date` would read it as
+ * UTC midnight, which is the previous day west of UTC. Timestamps are read as they are.
+ */
+function toDisplayDate(dateStr: string): Date {
+	return /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? parseISODate(dateStr) : new Date(dateStr);
+}
+
+/**
  * Format date string to short display format: "15 Jan"
  * @param dateStr - ISO date string (YYYY-MM-DD) or any valid date string
  * @param locale - Locale for formatting (default: 'en-GB')
  */
 export function formatDateShort(dateStr: string, locale = 'en-GB'): string {
-	return new Date(dateStr).toLocaleDateString(locale, {
+	return toDisplayDate(dateStr).toLocaleDateString(locale, {
 		day: 'numeric',
 		month: 'short'
 	});
@@ -229,7 +229,7 @@ export function formatDateShort(dateStr: string, locale = 'en-GB'): string {
  * @param locale - Locale for formatting (default: 'en-GB')
  */
 export function formatDateMedium(dateStr: string, locale = 'en-GB'): string {
-	return new Date(dateStr).toLocaleDateString(locale, {
+	return toDisplayDate(dateStr).toLocaleDateString(locale, {
 		day: 'numeric',
 		month: 'short',
 		year: 'numeric'
@@ -243,7 +243,7 @@ export function formatDateMedium(dateStr: string, locale = 'en-GB'): string {
  */
 export function formatDateLong(dateStr: string | undefined, locale = 'en-GB'): string {
 	if (!dateStr) return 'Not set';
-	return new Date(dateStr).toLocaleDateString(locale, {
+	return toDisplayDate(dateStr).toLocaleDateString(locale, {
 		day: 'numeric',
 		month: 'long',
 		year: 'numeric'
@@ -291,45 +291,28 @@ import { toCalendarDate } from '@internationalized/date';
 // Vacation Status Utilities
 // ============================================
 
+// These take "today" as an argument: components pass `clock.today`, which keeps them up to date.
+
 /**
- * Check if a vacation is currently ongoing (today is within the date range)
- * @param startDate - ISO date string (YYYY-MM-DD)
- * @param endDate - ISO date string (YYYY-MM-DD)
+ * Check if a vacation is ongoing on a day; the first and the last day count
+ * @param vacation - Vacation with ISO dates (YYYY-MM-DD)
+ * @param today - ISO date string (YYYY-MM-DD)
  */
-export function isCurrentlyOngoing(startDate: string, endDate: string): boolean {
-	const today = formatDateISO(new Date());
-	return startDate <= today && endDate >= today;
+export function isOngoing(
+	vacation: { startDate: string; endDate: string },
+	today: string
+): boolean {
+	return vacation.startDate <= today && vacation.endDate >= today;
 }
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
- * Whole calendar days from `from` to `to`, ignoring time of day.
- * Uses the UTC date parts so a DST change in between (a 23- or 25-hour day) cannot
- * turn the count into a fraction that rounds the wrong way.
+ * Whole calendar days from one ISO date (YYYY-MM-DD) to another, negative if `to` is earlier.
+ * Both are read as UTC, where every day has 24 hours, so clock changes in between don't matter.
  */
-export function calendarDaysBetween(from: Date, to: Date): number {
-	const start = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
-	const end = Date.UTC(to.getFullYear(), to.getMonth(), to.getDate());
-	return Math.round((end - start) / MS_PER_DAY);
-}
-
-/**
- * Get the number of days until a vacation ends
- * @param endDate - ISO date string (YYYY-MM-DD)
- * @returns Number of days (0 if ending today, negative if already ended)
- */
-export function getDaysUntilEnd(endDate: string): number {
-	return calendarDaysBetween(new Date(), parseISODate(endDate));
-}
-
-/**
- * Get the number of days until a vacation starts
- * @param startDate - ISO date string (YYYY-MM-DD)
- * @returns Number of days (0 if starting today, negative if already started)
- */
-export function getDaysUntilStart(startDate: string): number {
-	return calendarDaysBetween(new Date(), parseISODate(startDate));
+export function daysBetween(from: string, to: string): number {
+	return (Date.parse(to) - Date.parse(from)) / MS_PER_DAY;
 }
 
 /**

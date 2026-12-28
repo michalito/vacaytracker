@@ -633,7 +633,7 @@ func TestGetPublicSettings_RepoError(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 
-	var resp map[string]string
+	var resp dto.ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Contains(t, resp["error"], "Failed to get settings")
+	assert.Equal(t, dto.ErrInternal, resp.Code)
 }

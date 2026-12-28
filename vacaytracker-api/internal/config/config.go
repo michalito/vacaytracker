@@ -4,6 +4,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -14,6 +15,10 @@ type Config struct {
 	Port   string
 	Env    string
 	AppURL string
+
+	// Addresses or CIDR ranges of the reverse proxies whose X-Forwarded-For header is believed.
+	// Anyone can send that header, so by default nobody's is.
+	TrustedProxies []string
 
 	// Database
 	DBPath string
@@ -41,6 +46,8 @@ func Load() *Config {
 		Port:   getEnv("PORT", "3000"),
 		Env:    getEnv("ENV", "development"),
 		AppURL: getEnv("APP_URL", "http://localhost:3000"),
+
+		TrustedProxies: getEnvList("TRUSTED_PROXIES"),
 
 		// Database defaults
 		DBPath: getEnv("DB_PATH", "./data/vacaytracker.db"),
@@ -106,6 +113,17 @@ func getEnvBool(key string, defaultValue bool) bool {
 		}
 	}
 	return defaultValue
+}
+
+// getEnvList retrieves a comma-separated environment variable, without empty entries
+func getEnvList(key string) []string {
+	var values []string
+	for _, value := range strings.Split(os.Getenv(key), ",") {
+		if value = strings.TrimSpace(value); value != "" {
+			values = append(values, value)
+		}
+	}
+	return values
 }
 
 // mustGetEnv retrieves a required environment variable

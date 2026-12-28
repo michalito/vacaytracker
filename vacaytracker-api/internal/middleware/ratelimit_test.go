@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -152,6 +153,58 @@ func TestRateLimiterMiddleware_BlockedRequest(t *testing.T) {
 	err := json.Unmarshal(rec2.Body.Bytes(), &body)
 	require.NoError(t, err)
 	assert.Equal(t, "RATE_LIMIT_EXCEEDED", body["code"])
+}
+
+// The limit is worth nothing if a client can choose the address it is counted under
+func TestRateLimiterMiddleware_ClientAddress(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	const (
+		proxy  = "172.18.0.1"
+		client = "203.0.113.7"
+	)
+	madeUp := func(attempt int) string { return fmt.Sprintf("198.51.100.%d", attempt) }
+
+	tests := []struct {
+		name           string
+		trustedProxies []string
+		connection     string
+		forwardedFor   func(attempt int) string
+		wantLimited    bool
+	}{
+		{"made-up addresses, no proxy", nil, client, madeUp, true},
+		{"made-up addresses, sent past the proxy", []string{proxy}, client, madeUp, true},
+		{"made-up addresses, the proxy appended the real one", []string{proxy}, proxy,
+			func(attempt int) string { return madeUp(attempt) + ", " + client }, true},
+		{"one user behind the proxy", []string{"172.16.0.0/12"}, proxy,
+			func(int) string { return client }, true},
+		{"different users behind the proxy", []string{"172.16.0.0/12"}, proxy, madeUp, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rl := NewRateLimiter(2, time.Minute)
+			router := gin.New()
+			require.NoError(t, router.SetTrustedProxies(tt.trustedProxies))
+			router.GET("/test", rl.Middleware(), func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			var last int
+			for attempt := 1; attempt <= 3; attempt++ {
+				req := httptest.NewRequest(http.MethodGet, "/test", nil)
+				req.RemoteAddr = tt.connection + ":12345"
+				req.Header.Set("X-Forwarded-For", tt.forwardedFor(attempt))
+				rec := httptest.NewRecorder()
+				router.ServeHTTP(rec, req)
+				last = rec.Code
+			}
+
+			if tt.wantLimited {
+				assert.Equal(t, http.StatusTooManyRequests, last)
+			} else {
+				assert.Equal(t, http.StatusOK, last)
+			}
+		})
+	}
 }
 
 // ─── Factory Tests ───

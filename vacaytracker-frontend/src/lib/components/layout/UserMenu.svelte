@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { DropdownMenu } from 'bits-ui';
 	import { auth } from '#lib/stores/auth.svelte.js';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import { Settings, LogOut, ChevronDown } from 'lucide-svelte';
@@ -10,7 +9,9 @@
 
 	function handleLogout() {
 		auth.logout();
-		goto(resolve('/'));
+		// Reload instead of `goto`: the stores are module singletons, and the next person to sign in
+		// on this tab must not see this user's cached requests
+		window.location.assign(resolve('/'));
 	}
 </script>
 

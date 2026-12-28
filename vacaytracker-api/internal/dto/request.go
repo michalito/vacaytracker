@@ -33,7 +33,7 @@ type CreateUserRequest struct {
 	Password        string `json:"password" binding:"required,min=6,max=72"`
 	Name            string `json:"name" binding:"required,min=1,max=100"`
 	Role            string `json:"role" binding:"required,oneof=admin employee"`
-	VacationBalance *int   `json:"vacationBalance"`
+	VacationBalance *int   `json:"vacationBalance" binding:"omitempty,min=0,max=365"`
 	StartDate       string `json:"startDate,omitempty"`
 }
 
@@ -42,13 +42,19 @@ type UpdateUserRequest struct {
 	Email           string `json:"email,omitempty" binding:"omitempty,email"`
 	Name            string `json:"name,omitempty" binding:"omitempty,max=100"`
 	Role            string `json:"role,omitempty" binding:"omitempty,oneof=admin employee"`
-	VacationBalance *int   `json:"vacationBalance,omitempty"`
+	VacationBalance *int   `json:"vacationBalance,omitempty" binding:"omitempty,min=0,max=365"`
+	// ExpectedBalance works as in UpdateVacationBalanceRequest
+	ExpectedBalance *int   `json:"expectedBalance,omitempty" binding:"excluded_without=VacationBalance"`
 	StartDate       string `json:"startDate,omitempty"`
 }
 
-// UpdateVacationBalanceRequest represents the balance update request
+// UpdateVacationBalanceRequest represents the balance update request.
+// The balance is a pointer because "required" rejects a plain int that is 0.
 type UpdateVacationBalanceRequest struct {
-	VacationBalance int `json:"vacationBalance" binding:"required,min=0"`
+	VacationBalance *int `json:"vacationBalance" binding:"required,min=0,max=365"`
+	// ExpectedBalance is the balance the new one is based on. If the user has another one by
+	// now, the update is refused instead of taking back what happened in between.
+	ExpectedBalance *int `json:"expectedBalance"`
 }
 
 // ============================================
