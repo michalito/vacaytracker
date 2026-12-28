@@ -84,7 +84,7 @@ The days that a request takes, one row each: those that counted under the weeken
 
 Requests from before this table only had a number of days:
 - The migration always keeps this number.
-- Which days they are is certain if the weekend policy has not changed since the request, and otherwise a guess. A vacation in two vacation years can then have a day in the wrong one. An admin can make up for it by correcting the balance.
+- Which days they are is certain if the weekend policy has not changed since the request, and otherwise a guess. Days of a vacation in two vacation years can then count in the wrong one. An admin can make up for it by correcting the balance, once the vacation year in question has begun.
 
 ### balance_corrections
 
