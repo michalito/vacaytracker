@@ -353,7 +353,13 @@ func (h *AdminHandler) UpdateSettings(c *gin.Context) {
 // SendNewsletter handles POST /api/admin/newsletter/send
 // Sends the newsletter to everyone who subscribed to it
 func (h *AdminHandler) SendNewsletter(c *gin.Context) {
-	count, err := h.newsletterService.Send(c.Request.Context())
+	var req dto.SendNewsletterRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondInvalidBody(c, err)
+		return
+	}
+
+	count, err := h.newsletterService.Send(c.Request.Context(), req.ExpectedFrequency)
 	if err != nil {
 		respondError(c, err)
 		return
@@ -387,6 +393,7 @@ func (h *AdminHandler) PreviewNewsletter(c *gin.Context) {
 		addresses[i] = recipient.Email
 	}
 	c.JSON(http.StatusOK, dto.NewsletterPreviewResponse{
+		Frequency:      preview.Frequency,
 		Subject:        preview.Content.Subject,
 		HTMLBody:       preview.Content.HTML,
 		TextBody:       preview.Content.Text,

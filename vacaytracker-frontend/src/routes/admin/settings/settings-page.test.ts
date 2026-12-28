@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
-import { userEvent } from '@testing-library/user-event';
+import { userEvent, type UserEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '#lib/types/index.js';
 
@@ -40,6 +40,15 @@ const others: Settings = {
 const daysInput = () => screen.getByLabelText('Default Vacation Days');
 const saveButton = () => screen.getByRole('button', { name: 'Save Changes' });
 
+// Without a layout, Bits does not show the options
+const dayOptions = () => screen.findAllByRole('option', { hidden: true });
+
+async function chooseDay(user: UserEvent, day: number) {
+	await user.click(screen.getByLabelText('Day of Month'));
+	await user.click((await dayOptions())[day - 1]);
+	await waitFor(() => expect(screen.queryAllByRole('option', { hidden: true })).toEqual([]));
+}
+
 async function load(settings: Settings) {
 	vi.mocked(adminApi.getSettings).mockResolvedValue(settings);
 	await admin.fetchSettings({ force: true });
@@ -79,6 +88,7 @@ describe('admin settings page', () => {
 		await user.click(screen.getByRole('button', { name: 'Send Now' }));
 
 		expect(await screen.findByText(/December 28, 2026/)).toBeInTheDocument();
+		expect(adminApi.sendNewsletter).toHaveBeenCalledWith('monthly');
 		expect(daysInput()).toHaveValue(28);
 	});
 
@@ -113,32 +123,41 @@ describe('admin settings page', () => {
 	});
 
 	it('only offers the days that every month has', async () => {
-		const user = userEvent.setup();
+		await userEvent.setup().click(screen.getByLabelText('Day of Month'));
 
-		await user.click(screen.getByLabelText('Day of Month'));
-
-		// Without a layout, Bits does not show the options
-		const days = await screen.findAllByRole('option', { hidden: true });
+		const days = await dayOptions();
 		expect(days.map((day) => day.textContent.trim())).toEqual(
 			Array.from({ length: 28 }, (_, index) => String(index + 1))
 		);
 	});
 
-	it('only sends the edits, so that the changes of others stay', async () => {
+	it('shows what others have changed, and keeps the edits', async () => {
 		const user = userEvent.setup();
 		await user.clear(daysInput());
 		await user.type(daysInput(), '28');
-		await user.click(screen.getByLabelText('Day of Month'));
-		await user.click((await screen.findAllByRole('option', { hidden: true }))[27]);
 
-		// The form shows the other changes and keeps the edits
 		await load(others);
 		await waitFor(() =>
 			expect(screen.getByLabelText('Vacation Reset Month')).toHaveTextContent('July')
 		);
 		expect(screen.getByRole('checkbox', { name: 'Friday' })).not.toBeChecked();
-		expect(screen.getByLabelText('Day of Month')).toHaveTextContent('28');
+		expect(screen.getByLabelText('Day of Month')).toHaveTextContent('2');
 		expect(daysInput()).toHaveValue(28);
+
+		await chooseDay(user, 28);
+		await load(stored);
+		await waitFor(() =>
+			expect(screen.getByLabelText('Vacation Reset Month')).toHaveTextContent('April')
+		);
+		expect(screen.getByLabelText('Day of Month')).toHaveTextContent('28');
+	});
+
+	it('only sends the edits, so that the changes of others stay', async () => {
+		const user = userEvent.setup();
+		await load(others);
+		await user.clear(daysInput());
+		await user.type(daysInput(), '28');
+		await chooseDay(user, 28);
 
 		const changed = {
 			...others,
@@ -163,17 +182,23 @@ describe('admin settings page', () => {
 		expect(saveButton()).toBeDisabled();
 	});
 
-	it('keeps a change that was refused, with the reason', async () => {
+	it('keeps the changes that were refused, to try again', async () => {
 		const user = userEvent.setup();
 		const error = vi.spyOn(toast, 'error');
 		await user.clear(daysInput());
 		await user.type(daysInput(), '28');
+		await chooseDay(user, 28);
 		vi.mocked(adminApi.updateSettings).mockRejectedValue(new Error('Not today'));
 
 		await user.click(saveButton());
-
 		expect(error).toHaveBeenCalledWith('Failed to save settings', 'Not today');
 		expect(daysInput()).toHaveValue(28);
-		expect(saveButton()).toBeEnabled();
+		await user.click(saveButton());
+
+		expect(adminApi.updateSettings).toHaveBeenCalledTimes(2);
+		expect(adminApi.updateSettings).toHaveBeenLastCalledWith({
+			defaultVacationDays: 28,
+			newsletter: { dayOfMonth: 28 }
+		});
 	});
 });

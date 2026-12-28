@@ -284,11 +284,17 @@ function createAdminStore() {
 		return updated;
 	}
 
-	async function sendNewsletter() {
-		const response = await adminApi.sendNewsletter();
-		// They include when the newsletter was last sent
-		await fetchSettings({ force: true });
-		return response;
+	async function sendNewsletter(expectedFrequency: Parameters<typeof adminApi.sendNewsletter>[0]) {
+		try {
+			const response = await adminApi.sendNewsletter(expectedFrequency);
+			// They include when the newsletter was last sent
+			await fetchSettings({ force: true });
+			return response;
+		} catch (e) {
+			// Another admin has changed the frequency
+			if (isStateConflict(e)) await fetchSettings({ force: true });
+			throw e;
+		}
 	}
 
 	return {

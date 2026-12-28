@@ -159,8 +159,13 @@ func TestTestEmails_TellWhatIsWrong(t *testing.T) {
 	token := a.token("admin@example.com")
 	assertError(a.request(http.MethodPost, "/api/admin/email/test", token, `{"template":"welcome"}`),
 		http.StatusUnprocessableEntity, dto.ErrEmailNotConfigured, "not configured")
-	assertError(a.request(http.MethodPost, "/api/admin/newsletter/send", token, ""),
+	assertError(a.request(http.MethodPost, "/api/admin/newsletter/send", token, `{"expectedFrequency":"monthly"}`),
 		http.StatusUnprocessableEntity, dto.ErrEmailNotConfigured, "not configured")
+
+	for _, body := range []string{``, `{}`, `{"expectedFrequency":"daily"}`} {
+		assertError(a.request(http.MethodPost, "/api/admin/newsletter/send", token, body),
+			http.StatusBadRequest, dto.ErrValidation, "")
+	}
 
 	configure, _ := withResend(t, http.StatusForbidden, `{"name":"validation_error","message":"The domain is not verified"}`)
 	a = newApp(t, configure)
@@ -175,7 +180,7 @@ func TestNewsletter_PreviewAndSend(t *testing.T) {
 	stop := a.run()
 	token := a.token("admin@example.com")
 	send := func() dto.NewsletterSendResponse {
-		rec := a.request(http.MethodPost, "/api/admin/newsletter/send", token, "")
+		rec := a.request(http.MethodPost, "/api/admin/newsletter/send", token, `{"expectedFrequency":"monthly"}`)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var body dto.NewsletterSendResponse
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
@@ -189,6 +194,7 @@ func TestNewsletter_PreviewAndSend(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var preview dto.NewsletterPreviewResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &preview))
+	assert.Equal(t, "monthly", preview.Frequency)
 	assert.Equal(t, []string{"anna@example.com"}, preview.Recipients)
 	assert.Contains(t, preview.HTMLBody, "Captain")
 

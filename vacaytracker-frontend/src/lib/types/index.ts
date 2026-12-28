@@ -148,6 +148,7 @@ export interface UpdateUserForm {
 
 // Newsletter Types
 export interface NewsletterPreview {
+	frequency: NewsletterConfig['frequency'];
 	subject: string;
 	htmlBody: string;
 	textBody: string;

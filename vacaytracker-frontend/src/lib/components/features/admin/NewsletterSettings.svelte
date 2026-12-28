@@ -7,6 +7,7 @@
 	import Modal from '#lib/components/ui/Modal.svelte';
 	import { Mail, Send, Eye } from 'lucide-svelte';
 	import { adminApi } from '#lib/api/admin.js';
+	import { isStateConflict } from '#lib/api/client.js';
 	import { admin } from '#lib/stores/admin.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 
@@ -32,12 +33,15 @@
 		return { value: day, label: day };
 	});
 
-	async function handleSendNow() {
+	/** The frequency is that of the newsletter that the admin sees */
+	async function sendNow(frequency: NewsletterConfig['frequency']) {
 		isSending = true;
 		try {
-			const result = await admin.sendNewsletter();
+			const result = await admin.sendNewsletter(frequency);
 			toast.add(result.recipientCount > 0 ? 'success' : 'info', result.message);
 		} catch (error) {
+			// By now it is not the newsletter in the preview
+			if (isStateConflict(error)) previewOpen = false;
 			toast.error(
 				'Failed to send the newsletter',
 				error instanceof Error ? error.message : undefined
@@ -96,7 +100,7 @@
 					</Button>
 					<Button
 						size="sm"
-						onclick={handleSendNow}
+						onclick={() => sendNow(config.frequency)}
 						loading={isSending}
 						disabled={!isFrequencySaved}
 					>
@@ -164,6 +168,7 @@
 	icon={Eye}
 	size="xl"
 	closeLabel="Close preview"
+	isSubmitting={isSending}
 	onClosed={() => (preview = null)}
 >
 	{#snippet description()}
@@ -192,8 +197,10 @@
 	{/if}
 
 	{#snippet footer()}
-		<Button variant="outline" onclick={() => (previewOpen = false)}>Close</Button>
-		<Button onclick={handleSendNow} loading={isSending} disabled={!isFrequencySaved}>
+		<Button variant="outline" disabled={isSending} onclick={() => (previewOpen = false)}>
+			Close
+		</Button>
+		<Button onclick={() => preview && sendNow(preview.frequency)} loading={isSending}>
 			<Send class="mr-1 h-4 w-4" aria-hidden="true" />
 			Send Now
 		</Button>

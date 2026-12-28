@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"vacaytracker-api/internal/domain"
+	"vacaytracker-api/internal/dto"
 	"vacaytracker-api/internal/repository"
 	"vacaytracker-api/internal/resend"
 )
@@ -48,6 +49,7 @@ type edition struct {
 
 // NewsletterPreview is the newsletter as it would be sent to an admin today
 type NewsletterPreview struct {
+	Frequency  string // it decides what the newsletter is about
 	Content    *EmailContent
 	Admin      *domain.User
 	Recipients []*domain.User // who subscribed to it
@@ -70,17 +72,26 @@ func (s *NewsletterService) Preview(ctx context.Context, adminID string) (*Newsl
 	if err != nil {
 		return nil, err
 	}
-	return &NewsletterPreview{Content: content, Admin: admin, Recipients: today.recipients}, nil
+	return &NewsletterPreview{
+		Frequency:  today.schedule.Frequency,
+		Content:    content,
+		Admin:      admin,
+		Recipients: today.recipients,
+	}, nil
 }
 
-// Send sends the newsletter to everyone who subscribed to it and returns how many they are
-func (s *NewsletterService) Send(ctx context.Context) (int, error) {
+// Send sends the newsletter to everyone who subscribed to it and returns how many they are. It
+// refuses to if the newsletter no longer has the frequency that the admin has seen.
+func (s *NewsletterService) Send(ctx context.Context, expectedFrequency string) (int, error) {
 	s.sending.Lock()
 	defer s.sending.Unlock()
 
 	today, err := s.collect(ctx)
 	if err != nil {
 		return 0, err
+	}
+	if current := today.schedule.Frequency; current != expectedFrequency {
+		return 0, dto.ErrFrequencyChangedError(current)
 	}
 	return s.send(ctx, today)
 }
@@ -142,7 +153,9 @@ func collectEdition(ctx context.Context, tx repository.Repositories, now time.Ti
 	if settings.Newsletter.Frequency == "weekly" {
 		from, until = lastWeek(now)
 		title = "Weekly Summary"
-		period = from.Format("2 January") + " - " + until.AddDate(0, 0, -1).Format("2 January 2006")
+		// Not a day before until: in some time zones Sunday has no midnight, and that is on Saturday
+		lastDay := until.Add(-time.Nanosecond)
+		period = from.Format("2 January") + " - " + lastDay.Format("2 January 2006")
 	}
 
 	stats, err := tx.Vacations.GetStats(ctx, from, until)

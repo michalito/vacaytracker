@@ -1280,6 +1280,7 @@ Today's newsletter as the requesting admin would get it, and who is subscribed t
 **Response (200 OK):**
 ```json
 {
+  "frequency": "monthly",
   "subject": "VacayTracker Monthly Summary",
   "htmlBody": "<!DOCTYPE html>...",
   "textBody": "VacayTracker Monthly Summary - December 2026...",
@@ -1300,7 +1301,14 @@ Send the newsletter now to everyone with the `weeklyDigest` email preference, wh
 
 **Auth Required:** Yes (Admin only)
 
-**Request:** no body
+**Request:**
+```json
+{
+  "expectedFrequency": "monthly"
+}
+```
+
+`expectedFrequency` (`weekly` or `monthly`) is the frequency that the admin has seen, in the settings or in the preview. It decides what the newsletter is about.
 
 **Response (200 OK):**
 ```json
@@ -1317,6 +1325,8 @@ The emails are sent in the background, so the response does not tell whether the
 
 | Code | Status | Condition |
 |------|--------|-----------|
+| `VALIDATION_ERROR` | 400 | `expectedFrequency` is missing or unknown |
+| `FREQUENCY_CHANGED` | 409 | The saved frequency is not `expectedFrequency` (`details`: `current`) |
 | `EMAIL_NOT_CONFIGURED` | 422 | `RESEND_API_KEY` or `EMAIL_FROM_ADDRESS` is missing |
 
 **Implementation File:** `internal/handler/admin.go`
@@ -1416,6 +1426,7 @@ Send the email of the preview to the requesting admin, and to nobody else. Unlik
 | `ALREADY_EXISTS` | 409 | Duplicate resource, e.g. a registered email |
 | `BALANCE_CHANGED` | 409 | The balance has changed to `current` in the meantime (`details`: `current`) |
 | `DEFAULT_CHANGED` | 409 | The default has changed to `current` days in the meantime (`details`: `current`) |
+| `FREQUENCY_CHANGED` | 409 | The newsletter has been changed to a `current` one in the meantime (`details`: `current`) |
 | `PASSWORD_CHANGED` | 409 | The password was changed by somebody else at the same time |
 | `OVERLAPPING_REQUEST` | 409 | Request overlaps with an existing vacation |
 | `REQUEST_ALREADY_PROCESSED` | 409 | This request has already been processed |

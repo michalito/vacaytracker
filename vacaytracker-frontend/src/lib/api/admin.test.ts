@@ -225,10 +225,11 @@ describe('adminApi', () => {
 			const mockResponse = { success: true, sentCount: 5 };
 			mockRequest.mockResolvedValueOnce(mockResponse);
 
-			const result = await adminApi.sendNewsletter();
+			const result = await adminApi.sendNewsletter('weekly');
 
 			expect(mockRequest).toHaveBeenCalledWith('/admin/newsletter/send', {
-				method: 'POST'
+				method: 'POST',
+				body: JSON.stringify({ expectedFrequency: 'weekly' })
 			});
 			expect(result).toEqual(mockResponse);
 		});

@@ -32,6 +32,7 @@ const (
 	ErrInsufficientBalance     = "INSUFFICIENT_BALANCE"
 	ErrBalanceChanged          = "BALANCE_CHANGED"
 	ErrDefaultChanged          = "DEFAULT_CHANGED"
+	ErrFrequencyChanged        = "FREQUENCY_CHANGED"
 	ErrPasswordChanged         = "PASSWORD_CHANGED"
 	ErrCannotCancelApproved    = "CANNOT_CANCEL_APPROVED"
 	ErrCannotCancelRejected    = "CANNOT_CANCEL_REJECTED"
@@ -188,6 +189,18 @@ func ErrDefaultChangedError(current int) *AppError {
 	return NewAppError(
 		ErrDefaultChanged,
 		fmt.Sprintf("The default has changed to %d days in the meantime", current),
+		http.StatusConflict,
+	).WithDetails(map[string]interface{}{
+		"current": current,
+	})
+}
+
+// ErrFrequencyChangedError returns the error for sending a newsletter that does not have the
+// expected frequency
+func ErrFrequencyChangedError(current string) *AppError {
+	return NewAppError(
+		ErrFrequencyChanged,
+		fmt.Sprintf("The newsletter has been changed to a %s one in the meantime", current),
 		http.StatusConflict,
 	).WithDetails(map[string]interface{}{
 		"current": current,

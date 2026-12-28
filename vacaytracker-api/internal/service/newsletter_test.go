@@ -100,6 +100,14 @@ func (a *afterFirstTx) WithinTx(ctx context.Context, fn func(tx repository.Repos
 	return err
 }
 
+func (f *newsletterFixture) makeWeekly(t *testing.T) {
+	t.Helper()
+	settings, err := f.settings.Get(context.Background())
+	require.NoError(t, err)
+	settings.Newsletter = domain.NewsletterConfig{Enabled: true, Frequency: "weekly", DayOfMonth: 1}
+	require.NoError(t, f.settings.Update(context.Background(), settings))
+}
+
 func (f *newsletterFixture) lastSent(t *testing.T) *time.Time {
 	t.Helper()
 	settings, err := f.settings.Get(context.Background())
@@ -110,7 +118,7 @@ func (f *newsletterFixture) lastSent(t *testing.T) *time.Time {
 func TestNewsletter_Send(t *testing.T) {
 	f := newNewsletterFixture(t, monday14June)
 
-	count, err := f.Send(context.Background())
+	count, err := f.Send(context.Background(), "monthly")
 
 	require.NoError(t, err)
 	assert.Equal(t, 2, count)
@@ -127,15 +135,12 @@ func TestNewsletter_Send(t *testing.T) {
 
 func TestNewsletter_IsNotSentTwice(t *testing.T) {
 	f := newNewsletterFixture(t, monday14June)
-	settings, err := f.settings.Get(context.Background())
-	require.NoError(t, err)
-	settings.Newsletter = domain.NewsletterConfig{Enabled: true, Frequency: "weekly", DayOfMonth: 1}
-	require.NoError(t, f.settings.Update(context.Background(), settings))
+	f.makeWeekly(t)
 
 	// If the date cannot be saved, the next check would send the newsletter again
 	testutil.FailWrites(t, f.db, "UPDATE ON settings")
 	require.Error(t, f.sendIfDue(context.Background()))
-	_, err = f.db.Exec("DROP TRIGGER fail_writes")
+	_, err := f.db.Exec("DROP TRIGGER fail_writes")
 	require.NoError(t, err)
 
 	require.NoError(t, f.sendIfDue(context.Background()))
@@ -146,10 +151,7 @@ func TestNewsletter_IsNotSentTwice(t *testing.T) {
 func TestNewsletter_ScheduleWaitsForAnAdminWhoIsSendingIt(t *testing.T) {
 	ctx := context.Background()
 	f := newNewsletterFixture(t, monday14June)
-	settings, err := f.settings.Get(ctx)
-	require.NoError(t, err)
-	settings.Newsletter = domain.NewsletterConfig{Enabled: true, Frequency: "weekly", DayOfMonth: 1}
-	require.NoError(t, f.settings.Update(ctx, settings))
+	f.makeWeekly(t)
 
 	scheduled := make(chan error, 1)
 	f.transactor.call = func() {
@@ -157,7 +159,7 @@ func TestNewsletter_ScheduleWaitsForAnAdminWhoIsSendingIt(t *testing.T) {
 		time.Sleep(100 * time.Millisecond) // enough to send it, if nothing stopped the schedule
 	}
 
-	_, err = f.Send(ctx)
+	_, err := f.Send(ctx, "weekly")
 
 	require.NoError(t, err)
 	require.NoError(t, <-scheduled)
@@ -169,13 +171,12 @@ func TestNewsletter_ScheduleWaitsForAnAdminWhoIsSendingIt(t *testing.T) {
 func TestNewsletter_IsFromOneMoment(t *testing.T) {
 	ctx := context.Background()
 	f := newNewsletterFixture(t, monday14June)
-	settings, err := f.settings.Get(ctx)
-	require.NoError(t, err)
-	settings.Newsletter = domain.NewsletterConfig{Enabled: true, Frequency: "weekly", DayOfMonth: 1}
-	require.NoError(t, f.settings.Update(ctx, settings))
+	f.makeWeekly(t)
 	require.NoError(t, f.users.UpdateVacationBalance(ctx, "other", 2))
 	f.transactor.call = func() {
 		f.now = func() time.Time { return monday14June.AddDate(0, 0, 1) }
+		settings, err := f.settings.Get(ctx)
+		require.NoError(t, err)
 		settings.Newsletter.Frequency = "monthly"
 		require.NoError(t, f.settings.Update(ctx, settings))
 		require.NoError(t, f.users.UpdateProfile(ctx, &domain.User{ID: "admin", Email: "admin@test.com", Name: "Admin", Role: domain.RoleEmployee}))
@@ -209,10 +210,7 @@ func TestNewsletter_IsFromTheDayItsTransactionStarts(t *testing.T) {
 	ctx := context.Background()
 	midnight := time.Date(2027, time.June, 14, 0, 0, 0, 0, time.UTC)
 	f := newNewsletterFixture(t, midnight.Add(-time.Second))
-	settings, err := f.settings.Get(ctx)
-	require.NoError(t, err)
-	settings.Newsletter = domain.NewsletterConfig{Enabled: true, Frequency: "weekly", DayOfMonth: 1}
-	require.NoError(t, f.settings.Update(ctx, settings))
+	f.makeWeekly(t)
 	f.NewsletterService.transactor = &waitingTransactor{f.db, func() {
 		f.now = func() time.Time { return midnight }
 	}}
@@ -221,9 +219,39 @@ func TestNewsletter_IsFromTheDayItsTransactionStarts(t *testing.T) {
 
 	require.NotNil(t, f.lastSent(t))
 	assert.True(t, f.lastSent(t).Equal(midnight))
+
+	f.now = func() time.Time { return midnight.Add(-time.Second) }
 	preview, err := f.Preview(ctx, "admin")
 	require.NoError(t, err)
 	assert.Contains(t, preview.Content.Text, "7 June - 13 June 2027")
+}
+
+// In Santiago, clocks go from Saturday 23:59 to Sunday 1:00 on 5 September 2027
+func TestNewsletter_WeekEndsOnADayWithoutMidnight(t *testing.T) {
+	santiago, err := time.LoadLocation("America/Santiago")
+	require.NoError(t, err)
+	f := newNewsletterFixture(t, time.Date(2027, time.September, 6, 9, 0, 0, 0, santiago))
+	f.makeWeekly(t)
+
+	preview, err := f.Preview(context.Background(), "admin")
+
+	require.NoError(t, err)
+	assert.Contains(t, preview.Content.Text, "30 August - 5 September 2027")
+}
+
+// The frequency decides what the newsletter is about: what is sent is what the admin has seen
+func TestNewsletter_FrequencyHasChanged(t *testing.T) {
+	f := newNewsletterFixture(t, monday14June)
+	preview, err := f.Preview(context.Background(), "admin")
+	require.NoError(t, err)
+	assert.Equal(t, "monthly", preview.Frequency)
+	f.makeWeekly(t)
+
+	_, err = f.Send(context.Background(), preview.Frequency)
+
+	assertAppError(t, err, dto.ErrFrequencyChanged)
+	assert.Nil(t, f.lastSent(t))
+	assert.Empty(t, sentEmails(f.emailService, f.resend))
 }
 
 // The middleware has let them in as an admin, but that was before the preview is made
@@ -244,7 +272,7 @@ func TestNewsletter_NobodyToSendTo(t *testing.T) {
 		for _, id := range []string{"emp", "admin"} {
 			require.NoError(t, f.users.UpdateEmailPreferences(context.Background(), id, domain.EmailPreferences{}))
 		}
-		count, err := f.Send(context.Background())
+		count, err := f.Send(context.Background(), "monthly")
 		require.NoError(t, err)
 		assert.Zero(t, count)
 		assert.Nil(t, f.lastSent(t))
@@ -255,7 +283,7 @@ func TestNewsletter_NobodyToSendTo(t *testing.T) {
 		f := newNewsletterFixture(t, monday14June)
 		f.emailService.Close(context.Background())
 		f.emailService.outbox = nil
-		_, err := f.Send(context.Background())
+		_, err := f.Send(context.Background(), "monthly")
 		assertAppError(t, err, dto.ErrEmailNotConfigured)
 		assert.Nil(t, f.lastSent(t))
 	})
@@ -278,7 +306,7 @@ func TestNewsletter_KeepsBalancesPrivate(t *testing.T) {
 	require.NoError(t, f.users.UpdateVacationBalance(ctx, "emp", 1))
 	require.NoError(t, f.users.UpdateVacationBalance(ctx, "other", 2))
 
-	_, err := f.Send(ctx)
+	_, err := f.Send(ctx, "monthly")
 
 	require.NoError(t, err)
 	emails := map[string]resend.Email{}
@@ -297,10 +325,7 @@ func TestNewsletter_KeepsBalancesPrivate(t *testing.T) {
 func TestNewsletter_WeeklyIsAboutTheLastWeek(t *testing.T) {
 	ctx := context.Background()
 	f := newNewsletterFixture(t, monday14June)
-	settings, err := f.settings.Get(ctx)
-	require.NoError(t, err)
-	settings.Newsletter.Frequency = "weekly"
-	require.NoError(t, f.settings.Update(ctx, settings))
+	f.makeWeekly(t)
 	for id, submitted := range map[string]string{
 		"the week before": "2027-06-06 23:59:59",
 		"last Monday":     "2027-06-07 00:00:00",

@@ -70,6 +70,11 @@ type ResetBalancesRequest struct {
 	ExpectedDefault *int `json:"expectedDefault" binding:"required"`
 }
 
+// SendNewsletterRequest confirms which newsletter is sent: its frequency decides what it is about
+type SendNewsletterRequest struct {
+	ExpectedFrequency string `json:"expectedFrequency" binding:"required,oneof=weekly monthly"`
+}
+
 // ============================================
 // Vacation Requests
 // ============================================

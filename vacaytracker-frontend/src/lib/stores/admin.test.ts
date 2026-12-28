@@ -904,7 +904,7 @@ describe('admin store', () => {
 				message: ''
 			});
 			vi.mocked(adminApi.getSettings).mockResolvedValue({ ...mockSettings, newsletter });
-			await admin.sendNewsletter();
+			await admin.sendNewsletter('weekly');
 
 			answer.resolve(mockSettings); // read before the newsletter was sent
 			await saving;
@@ -925,8 +925,24 @@ describe('admin store', () => {
 			newsletter: { ...mockSettings.newsletter, lastSentAt }
 		});
 
-		expect(await admin.sendNewsletter()).toEqual(answer);
+		expect(await admin.sendNewsletter('weekly')).toEqual(answer);
 
+		expect(adminApi.sendNewsletter).toHaveBeenCalledWith('weekly');
 		expect(admin.settings?.newsletter.lastSentAt).toBe(lastSentAt);
+	});
+
+	it('sendNewsletter loads the settings again if the frequency has changed', async () => {
+		vi.mocked(adminApi.getSettings).mockResolvedValue(mockSettings);
+		await admin.fetchSettings();
+		const refusal = new ApiException('FREQUENCY_CHANGED', 'changed to a monthly one', 409);
+		vi.mocked(adminApi.sendNewsletter).mockRejectedValue(refusal);
+		vi.mocked(adminApi.getSettings).mockResolvedValue({
+			...mockSettings,
+			newsletter: { ...mockSettings.newsletter, frequency: 'monthly' }
+		});
+
+		await expect(admin.sendNewsletter('weekly')).rejects.toBe(refusal);
+
+		expect(admin.settings?.newsletter.frequency).toBe('monthly');
 	});
 });
