@@ -80,7 +80,7 @@ SQLite
 
 | Package | Contains |
 |---------|----------|
-| `cmd/server` | Entry point: runs the API, or `server backup <file>` |
+| `cmd/server` | Entry point: runs the API, `server migrate` or `server backup <file>` |
 | `internal/server` | Puts everything together (`server.go`), routes (`router.go`), start and shutdown |
 | `internal/config` | Settings from the environment |
 | `internal/middleware` | Sessions, roles, limits, logs, security headers |
