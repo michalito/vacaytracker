@@ -19,6 +19,8 @@
 	let isLoadingPreview = $state(false);
 	let preview = $state<NewsletterPreview | null>(null);
 	let previewOpen = $state(false);
+	// The server makes the newsletter with the saved frequency
+	const isFrequencySaved = $derived(config.frequency === admin.settings?.newsletter.frequency);
 
 	const frequencyOptions = [
 		{ value: 'weekly', label: 'Weekly' },
@@ -78,11 +80,22 @@
 			</div>
 			{#if config.enabled}
 				<div class="flex gap-2">
-					<Button variant="outline" size="sm" onclick={handlePreview} loading={isLoadingPreview}>
+					<Button
+						variant="outline"
+						size="sm"
+						onclick={handlePreview}
+						loading={isLoadingPreview}
+						disabled={!isFrequencySaved}
+					>
 						<Eye class="w-4 h-4 mr-1" />
 						Preview
 					</Button>
-					<Button size="sm" onclick={handleSendNow} loading={isSending}>
+					<Button
+						size="sm"
+						onclick={handleSendNow}
+						loading={isSending}
+						disabled={!isFrequencySaved}
+					>
 						<Send class="w-4 h-4 mr-1" />
 						Send Now
 					</Button>
@@ -112,6 +125,11 @@
 					options={frequencyOptions}
 					onchange={(value) => (config.frequency = value as NewsletterConfig['frequency'])}
 				/>
+				{#if !isFrequencySaved}
+					<p class="text-sm text-ocean-600" role="status">
+						Save the new frequency to preview or send the newsletter.
+					</p>
+				{/if}
 
 				{#if config.frequency === 'monthly'}
 					<Select

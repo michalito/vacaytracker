@@ -801,6 +801,3 @@ func TestVacationListPending_MultipleUsers(t *testing.T) {
 		assert.NotEmpty(t, r.UserEmail)
 	}
 }
-
-// Ensure the unused import does not cause a compilation error.
-var _ repository.RequestStats

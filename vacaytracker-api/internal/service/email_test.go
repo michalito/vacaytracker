@@ -135,7 +135,7 @@ func TestEmail_Contents(t *testing.T) {
 		StartDate: "2027-06-21", EndDate: "2027-06-25", TotalDays: 5, Status: domain.StatusRejected, RejectionReason: &reason,
 	})
 	s.UserCreated(owner, "p&ss'word")
-	s.PasswordReset(owner, "an<other")
+	s.PasswordReset(owner, " an<other  one ")
 
 	emails := sentEmails(s, fake)
 	require.Len(t, emails, 3)
@@ -178,7 +178,7 @@ An admin has given you a new password for VacayTracker. The old one no longer wo
 
 Your login credentials:
 - Email: pat@test.com
-- Temporary Password: an<other
+- Temporary Password:  an<other  one 
 
 Please change your password in your settings after signing in. If you did not ask for a new one, tell your admin.
 
@@ -187,7 +187,7 @@ Login at: https://vacay.example.com
 ---
 VacayTracker - Your vacation tracking companion
 `, reset.Text)
-	assert.Contains(t, reset.HTML, "an&lt;other")
+	assert.Contains(t, reset.HTML, `white-space: pre-wrap;"> an&lt;other  one </code>`, "HTML would show one space")
 	assert.Contains(t, reset.HTML, "pat@test.com")
 }
 

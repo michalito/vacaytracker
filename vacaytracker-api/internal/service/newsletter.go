@@ -20,9 +20,7 @@ const (
 
 // NewsletterService sends a summary of the team's vacations to everyone who subscribed to it
 type NewsletterService struct {
-	userRepo     repository.UserRepository
-	vacationRepo repository.VacationRepository
-	settingsRepo repository.SettingsRepository
+	transactor   repository.Transactor
 	emailService *EmailService
 	now          func() time.Time
 	// sending is held while a newsletter is sent, so that the schedule does not send another one
@@ -31,60 +29,59 @@ type NewsletterService struct {
 }
 
 // NewNewsletterService creates a new NewsletterService
-func NewNewsletterService(
-	userRepo repository.UserRepository,
-	vacationRepo repository.VacationRepository,
-	settingsRepo repository.SettingsRepository,
-	emailService *EmailService,
-) *NewsletterService {
+func NewNewsletterService(transactor repository.Transactor, emailService *EmailService) *NewsletterService {
 	return &NewsletterService{
-		userRepo:     userRepo,
-		vacationRepo: vacationRepo,
-		settingsRepo: settingsRepo,
+		transactor:   transactor,
 		emailService: emailService,
 		now:          time.Now,
 	}
 }
 
-// Render returns the newsletter as it would be sent to the given reader today
-func (s *NewsletterService) Render(ctx context.Context, reader *domain.User) (*EmailContent, error) {
-	data, err := s.collect(ctx, s.now())
-	if err != nil {
-		return nil, err
-	}
-	return s.renderFor(reader, data)
+// edition is the newsletter as of one moment. Everything in it is read in one transaction: with an
+// older list of recipients, somebody who is no longer an admin could get the balances of today.
+type edition struct {
+	time       time.Time
+	schedule   domain.NewsletterConfig
+	data       newsletterData
+	recipients []*domain.User
 }
 
-// Recipients returns the users who subscribed to the newsletter
-func (s *NewsletterService) Recipients(ctx context.Context) ([]*domain.User, error) {
-	return s.userRepo.GetNewsletterRecipients(ctx)
+// Render returns the newsletter as it would be sent to the given reader today, and the users who
+// subscribed to it
+func (s *NewsletterService) Render(ctx context.Context, reader *domain.User) (*EmailContent, []*domain.User, error) {
+	today, err := s.collect(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	content, err := s.renderFor(reader, today.data)
+	return content, today.recipients, err
 }
 
 // Send sends the newsletter to everyone who subscribed to it and returns how many they are
 func (s *NewsletterService) Send(ctx context.Context) (int, error) {
 	s.sending.Lock()
 	defer s.sending.Unlock()
-	return s.send(ctx)
-}
 
-// send does the work of Send. The caller holds the lock.
-func (s *NewsletterService) send(ctx context.Context) (int, error) {
-	if err := s.emailService.requireConfigured(); err != nil {
-		return 0, err
-	}
-	recipients, err := s.Recipients(ctx)
-	if err != nil || len(recipients) == 0 {
-		return 0, err
-	}
-
-	now := s.now()
-	data, err := s.collect(ctx, now)
+	today, err := s.collect(ctx)
 	if err != nil {
 		return 0, err
 	}
-	emails := make([]resend.Email, len(recipients))
-	for i, recipient := range recipients {
-		content, err := s.renderFor(recipient, data)
+	return s.send(ctx, today)
+}
+
+// send sends an edition of the newsletter. The caller has held the lock since before it was
+// collected.
+func (s *NewsletterService) send(ctx context.Context, e *edition) (int, error) {
+	if err := s.emailService.requireConfigured(); err != nil {
+		return 0, err
+	}
+	if len(e.recipients) == 0 {
+		return 0, nil
+	}
+
+	emails := make([]resend.Email, len(e.recipients))
+	for i, recipient := range e.recipients {
+		content, err := s.renderFor(recipient, e.data)
 		if err != nil {
 			return 0, err
 		}
@@ -93,21 +90,31 @@ func (s *NewsletterService) send(ctx context.Context) (int, error) {
 
 	// The date comes first: if it cannot be saved, the schedule would send the newsletter again
 	// every hour
-	if err := s.settingsRepo.UpdateLastNewsletterSent(ctx, now); err != nil {
+	err := s.transactor.WithinTx(ctx, func(tx repository.Repositories) error {
+		return tx.Settings.UpdateLastNewsletterSent(ctx, e.time)
+	})
+	if err != nil {
 		return 0, err
 	}
 	for _, email := range emails {
 		s.emailService.outbox.add(email)
 	}
-	return len(recipients), nil
+	return len(emails), nil
 }
 
-// collect gathers what the newsletter is about: the numbers of the last week or month, depending on
-// how often it is sent, and who is on vacation until the end of the next month
-func (s *NewsletterService) collect(ctx context.Context, now time.Time) (newsletterData, error) {
-	settings, err := s.settingsRepo.Get(ctx)
+func (s *NewsletterService) collect(ctx context.Context) (*edition, error) {
+	now := s.now()
+	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*edition, error) {
+		return collectEdition(ctx, tx, now)
+	})
+}
+
+// collectEdition gathers what the newsletter is about: the numbers of the last week or month,
+// depending on how often it is sent, and who is on vacation until the end of the next month
+func collectEdition(ctx context.Context, tx repository.Repositories, now time.Time) (*edition, error) {
+	settings, err := tx.Settings.Get(ctx)
 	if err != nil {
-		return newsletterData{}, err
+		return nil, err
 	}
 
 	// Counting from the first of the month: a month before 31 March would be 3 March
@@ -122,26 +129,35 @@ func (s *NewsletterService) collect(ctx context.Context, now time.Time) (newslet
 		period = from.Format("2 January") + " - " + until.AddDate(0, 0, -1).Format("2 January 2006")
 	}
 
-	stats, err := s.vacationRepo.GetStats(ctx, from, until)
+	stats, err := tx.Vacations.GetStats(ctx, from, until)
 	if err != nil {
-		return newsletterData{}, err
+		return nil, err
 	}
-	upcoming, err := s.vacationRepo.ListTeam(ctx, now.Format(time.DateOnly), endOfNextMonth.Format(time.DateOnly))
+	upcoming, err := tx.Vacations.ListTeam(ctx, now.Format(time.DateOnly), endOfNextMonth.Format(time.DateOnly))
 	if err != nil {
-		return newsletterData{}, err
+		return nil, err
 	}
-	lowBalance, err := s.userRepo.GetLowBalanceUsers(ctx, lowBalanceThreshold)
+	lowBalance, err := tx.Users.GetLowBalanceUsers(ctx, lowBalanceThreshold)
 	if err != nil {
-		return newsletterData{}, err
+		return nil, err
+	}
+	recipients, err := tx.Users.GetNewsletterRecipients(ctx)
+	if err != nil {
+		return nil, err
 	}
 
-	return newsletterData{
-		Title:         title,
-		Period:        period,
-		Stats:         stats,
-		Upcoming:      upcoming,
-		UpcomingUntil: endOfNextMonth.Format("2 January 2006"),
-		LowBalance:    lowBalance,
+	return &edition{
+		time:     now,
+		schedule: settings.Newsletter,
+		data: newsletterData{
+			Title:         title,
+			Period:        period,
+			Stats:         stats,
+			Upcoming:      upcoming,
+			UpcomingUntil: endOfNextMonth.Format("2 January 2006"),
+			LowBalance:    lowBalance,
+		},
+		recipients: recipients,
 	}, nil
 }
 
@@ -186,14 +202,14 @@ func (s *NewsletterService) sendIfDue(ctx context.Context) error {
 	s.sending.Lock()
 	defer s.sending.Unlock()
 
-	settings, err := s.settingsRepo.Get(ctx)
+	today, err := s.collect(ctx)
 	if err != nil {
 		return err
 	}
-	if !newsletterDue(settings.Newsletter, s.now()) {
+	if !newsletterDue(today.schedule, today.time) {
 		return nil
 	}
-	count, err := s.send(ctx)
+	count, err := s.send(ctx, today)
 	if err != nil {
 		return err
 	}

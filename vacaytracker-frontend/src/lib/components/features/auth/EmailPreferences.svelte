@@ -22,7 +22,7 @@
 			const result = await authApi.updateEmailPreferences({
 				vacationUpdates,
 				weeklyDigest,
-				teamNotifications
+				...(auth.isAdmin && { teamNotifications })
 			});
 
 			// Update local auth store

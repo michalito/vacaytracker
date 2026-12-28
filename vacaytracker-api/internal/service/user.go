@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 
@@ -56,18 +57,25 @@ func (s *UserService) SetPassword(ctx context.Context, id, password, currentUser
 	if id == currentUserID {
 		return nil, dto.ErrForbiddenError("change your own password in your settings")
 	}
+	user, err := requireUser(ctx, s.userRepo, id)
+	if err != nil {
+		return nil, err
+	}
 	hash, err := s.authService.HashPassword(password)
 	if err != nil {
 		return nil, err
 	}
 
-	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.User, error) {
-		user, err := requireUser(ctx, tx.Users, id)
-		if err != nil {
-			return nil, err
-		}
-		return user, tx.Users.UpdatePassword(ctx, id, user.PasswordHash, hash)
-	})
+	// Hashing takes long enough for another change to come first. Whoever made that one has already
+	// told the user a password, or knows it.
+	err = s.userRepo.UpdatePassword(ctx, id, user.PasswordHash, hash)
+	if errors.Is(err, repository.ErrPasswordChanged) {
+		return nil, dto.ErrPasswordChangedError()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return user, nil
 }
 
 // Delete deletes a user

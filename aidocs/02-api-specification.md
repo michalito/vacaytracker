@@ -209,7 +209,7 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `email` | string | Yes | Valid email format, case does not matter |
-| `password` | string | Yes | Min 6, max 72 characters |
+| `password` | string | Yes | Not empty, max 72 characters |
 
 **Response (200 OK):**
 ```json
@@ -987,6 +987,7 @@ Content-Type: application/json
 | `USER_NOT_FOUND` | 404 | User doesn't exist |
 | `VALIDATION_ERROR` | 400 | Password too short/long |
 | `FORBIDDEN` | 403 | Own account: use [PUT /api/auth/password](#put-apiauthpassword) |
+| `PASSWORD_CHANGED` | 409 | Somebody else changed it at the same time (nothing is saved, no email is sent) |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1415,6 +1416,7 @@ Send the email of the preview to the requesting admin, and to nobody else. Unlik
 | `ALREADY_EXISTS` | 409 | Duplicate resource, e.g. a registered email |
 | `BALANCE_CHANGED` | 409 | The balance has changed to `current` in the meantime (`details`: `current`) |
 | `DEFAULT_CHANGED` | 409 | The default has changed to `current` days in the meantime (`details`: `current`) |
+| `PASSWORD_CHANGED` | 409 | The password was changed by somebody else at the same time |
 | `OVERLAPPING_REQUEST` | 409 | Request overlaps with an existing vacation |
 | `REQUEST_ALREADY_PROCESSED` | 409 | This request has already been processed |
 | `CANNOT_CANCEL_APPROVED` | 409 | Approved requests cannot be cancelled |

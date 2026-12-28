@@ -62,6 +62,7 @@ func TestNewsletterDue(t *testing.T) {
 type newsletterFixture struct {
 	*NewsletterService
 	*vacationFixture
+	transactor *afterFirstTx
 	settings *sqlite.SettingsRepository
 	resend   *fakeResend
 }
@@ -76,9 +77,27 @@ func newNewsletterFixture(t *testing.T, now time.Time) *newsletterFixture {
 	require.NoError(t, f.users.UpdateEmailPreferences(context.Background(), "other", domain.EmailPreferences{VacationUpdates: true, TeamNotifications: true}))
 	settings := sqlite.NewSettingsRepository(f.db)
 	emails, fake := newTestEmailService(f.users)
-	s := NewNewsletterService(f.users, f.requests, settings, emails)
+	s := NewNewsletterService(f.db, emails)
 	s.now = func() time.Time { return now }
-	return &newsletterFixture{s, f, settings, fake}
+	transactor := &afterFirstTx{Transactor: f.db}
+	s.transactor = transactor
+	return &newsletterFixture{s, f, transactor, settings, fake}
+}
+
+// afterFirstTx calls a function right after the first transaction, which is when the newsletter has
+// been collected, but not sent
+type afterFirstTx struct {
+	repository.Transactor
+	once sync.Once
+	call func()
+}
+
+func (a *afterFirstTx) WithinTx(ctx context.Context, fn func(tx repository.Repositories) error) error {
+	err := a.Transactor.WithinTx(ctx, fn)
+	if a.call != nil {
+		a.once.Do(a.call)
+	}
+	return err
 }
 
 func (f *newsletterFixture) lastSent(t *testing.T) *time.Time {
@@ -124,17 +143,6 @@ func TestNewsletter_IsNotSentTwice(t *testing.T) {
 	assert.Len(t, sentEmails(f.emailService, f.resend), 2, "one for each subscriber")
 }
 
-// duringStats calls a function while a newsletter is being put together
-type duringStats struct {
-	repository.VacationRepository
-	call func()
-}
-
-func (r duringStats) GetStats(ctx context.Context, from, until time.Time) (*repository.RequestStats, error) {
-	r.call()
-	return r.VacationRepository.GetStats(ctx, from, until)
-}
-
 func TestNewsletter_ScheduleWaitsForAnAdminWhoIsSendingIt(t *testing.T) {
 	ctx := context.Background()
 	f := newNewsletterFixture(t, monday14June)
@@ -144,19 +152,44 @@ func TestNewsletter_ScheduleWaitsForAnAdminWhoIsSendingIt(t *testing.T) {
 	require.NoError(t, f.settings.Update(ctx, settings))
 
 	scheduled := make(chan error, 1)
-	var once sync.Once
-	f.vacationRepo = duringStats{f.vacationRepo, func() {
-		once.Do(func() {
-			go func() { scheduled <- f.sendIfDue(ctx) }()
-			time.Sleep(100 * time.Millisecond) // enough to send it, if nothing stopped the schedule
-		})
-	}}
+	f.transactor.call = func() {
+		go func() { scheduled <- f.sendIfDue(ctx) }()
+		time.Sleep(100 * time.Millisecond) // enough to send it, if nothing stopped the schedule
+	}
 
 	_, err = f.Send(ctx)
 
 	require.NoError(t, err)
 	require.NoError(t, <-scheduled)
 	assert.Len(t, sentEmails(f.emailService, f.resend), 2, "one for each subscriber")
+}
+
+// If its parts were from different moments, somebody who is no longer an admin could get the balances
+// of today, or a monthly edition could be sent on a Monday
+func TestNewsletter_IsFromOneMoment(t *testing.T) {
+	ctx := context.Background()
+	f := newNewsletterFixture(t, monday14June)
+	settings, err := f.settings.Get(ctx)
+	require.NoError(t, err)
+	settings.Newsletter = domain.NewsletterConfig{Enabled: true, Frequency: "weekly", DayOfMonth: 1}
+	require.NoError(t, f.settings.Update(ctx, settings))
+	require.NoError(t, f.users.UpdateVacationBalance(ctx, "other", 2))
+	f.transactor.call = func() {
+		settings.Newsletter.Frequency = "monthly"
+		require.NoError(t, f.settings.Update(ctx, settings))
+		require.NoError(t, f.users.UpdateProfile(ctx, &domain.User{ID: "admin", Email: "admin@test.com", Name: "Admin", Role: domain.RoleEmployee}))
+		require.NoError(t, f.users.UpdateVacationBalance(ctx, "other", 3))
+	}
+
+	require.NoError(t, f.sendIfDue(ctx))
+
+	texts := map[string]string{}
+	for _, email := range sentEmails(f.emailService, f.resend) {
+		texts[email.To] = email.Text
+	}
+	require.Len(t, texts, 2)
+	assert.Contains(t, texts["admin@test.com"], "VacayTracker Weekly Summary - 7 June - 13 June 2027\n")
+	assert.Contains(t, texts["admin@test.com"], "- Other Employee: 2 days remaining")
 }
 
 func TestNewsletter_NobodyToSendTo(t *testing.T) {
@@ -188,7 +221,7 @@ func TestNewsletter_AtTheEndOfAMonth(t *testing.T) {
 	reader, err := f.users.GetByID(context.Background(), "admin")
 	require.NoError(t, err)
 
-	content, err := f.Render(context.Background(), reader)
+	content, _, err := f.Render(context.Background(), reader)
 
 	require.NoError(t, err)
 	assert.Contains(t, content.Text, "Monthly Summary - February 2027")
@@ -237,7 +270,7 @@ func TestNewsletter_WeeklyIsAboutTheLastWeek(t *testing.T) {
 	reader, err := f.users.GetByID(ctx, "emp")
 	require.NoError(t, err)
 
-	content, err := f.Render(ctx, reader)
+	content, _, err := f.Render(ctx, reader)
 
 	require.NoError(t, err)
 	assert.Equal(t, "VacayTracker Weekly Summary", content.Subject)
@@ -278,7 +311,7 @@ func TestNewsletter_Contents(t *testing.T) {
 	reader, err := f.users.GetByID(ctx, "admin")
 	require.NoError(t, err)
 
-	content, err := f.Render(ctx, reader)
+	content, _, err := f.Render(ctx, reader)
 
 	require.NoError(t, err)
 	assert.Equal(t, "VacayTracker Monthly Summary", content.Subject)

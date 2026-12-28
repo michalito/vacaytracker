@@ -32,6 +32,7 @@ const (
 	ErrInsufficientBalance     = "INSUFFICIENT_BALANCE"
 	ErrBalanceChanged          = "BALANCE_CHANGED"
 	ErrDefaultChanged          = "DEFAULT_CHANGED"
+	ErrPasswordChanged         = "PASSWORD_CHANGED"
 	ErrCannotCancelApproved    = "CANNOT_CANCEL_APPROVED"
 	ErrCannotCancelRejected    = "CANNOT_CANCEL_REJECTED"
 	ErrOverlappingRequest      = "OVERLAPPING_REQUEST"
@@ -191,6 +192,12 @@ func ErrDefaultChangedError(current int) *AppError {
 	).WithDetails(map[string]interface{}{
 		"current": current,
 	})
+}
+
+// ErrPasswordChangedError returns the error for replacing a password that somebody else has just
+// replaced
+func ErrPasswordChangedError() *AppError {
+	return NewAppError(ErrPasswordChanged, "The password was changed by somebody else at the same time", http.StatusConflict)
 }
 
 // ErrCannotCancelApprovedError returns the error for cancelling an approved request

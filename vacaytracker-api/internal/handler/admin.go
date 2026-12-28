@@ -381,12 +381,7 @@ func (h *AdminHandler) PreviewNewsletter(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
-	content, err := h.newsletterService.Render(c.Request.Context(), admin)
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-	recipients, err := h.newsletterService.Recipients(c.Request.Context())
+	content, recipients, err := h.newsletterService.Render(c.Request.Context(), admin)
 	if err != nil {
 		respondError(c, err)
 		return
@@ -457,7 +452,7 @@ func (h *AdminHandler) exampleEmail(c *gin.Context) (template string, admin *dom
 	admin, err := h.currentAdmin(c)
 	if err == nil {
 		if req.Template == "newsletter" {
-			content, err = h.newsletterService.Render(c.Request.Context(), admin)
+			content, _, err = h.newsletterService.Render(c.Request.Context(), admin)
 		} else {
 			content, err = h.emailService.Sample(req.Template, admin)
 		}
