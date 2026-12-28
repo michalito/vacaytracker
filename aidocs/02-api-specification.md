@@ -1494,4 +1494,3 @@ export const vacationApi = {
 
 - [00-architecture-overview.md](./00-architecture-overview.md) - System architecture
 - [01-database-schema.md](./01-database-schema.md) - Database design
-- [04-backend-tasks.md](./04-backend-tasks.md) - Handler implementation tasks

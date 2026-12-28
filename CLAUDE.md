@@ -276,8 +276,6 @@ The `aidocs/` directory describes the application as it is. Update it together w
 - `09-deployment-guide.md` — Installation, settings, update, backup
 - `10-development-workflow.md` — Branches, commits, CI
 
-`03-implementation-roadmap.md`, `04-backend-tasks.md`, `05-frontend-tasks.md`, `docs/features.md` and `docs/go.md` are the plans from before the application was built. They are outdated: do not follow or update them.
-
 ## Important Guidelines
 
 - If uncertain about Svelte implementation, read the latest Svelte 5 docs first
