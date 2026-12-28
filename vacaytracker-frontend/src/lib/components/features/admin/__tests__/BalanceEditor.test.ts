@@ -13,6 +13,11 @@ import { admin } from '#lib/stores/admin.svelte.js';
 import { toast } from '#lib/stores/toast.svelte.js';
 import BalanceEditor from '../BalanceEditor.svelte';
 
+const balanceChanged = new ApiException('BALANCE_CHANGED', 'changed to 17', 409, {
+	from: '2026-01-01',
+	left: 17
+});
+
 const alice: ManagedUser = {
 	id: 'u1',
 	email: 'alice@example.com',
@@ -53,7 +58,7 @@ describe('BalanceEditor', () => {
 	it('saves a new balance, including zero', async () => {
 		await enter('0');
 
-		expect(admin.setDaysLeft).toHaveBeenCalledWith('u1', 0, 20);
+		expect(admin.setDaysLeft).toHaveBeenCalledWith('u1', 0, alice.balance);
 		await waitFor(() => expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument());
 	});
 
@@ -97,9 +102,7 @@ describe('BalanceEditor', () => {
 	it.each(['a double click', 'a held Enter key'])(
 		'does not replace a balance that changed during the edit because of %s',
 		async (repeat) => {
-			vi.mocked(admin.setDaysLeft).mockRejectedValueOnce(
-				new ApiException('BALANCE_CHANGED', 'changed to 17', 409, { current: 17 })
-			);
+			vi.mocked(admin.setDaysLeft).mockRejectedValueOnce(balanceChanged);
 			const { user, input, save } = await startEdit();
 			await user.clear(input);
 			await user.type(input, '22');
@@ -109,32 +112,84 @@ describe('BalanceEditor', () => {
 				await save();
 			} else {
 				await user.keyboard('{Enter>5/}');
+				expect(input).toBeInTheDocument(); // not closed: the admin has to see the 17
 			}
 
-			expect(vi.mocked(admin.setDaysLeft).mock.calls).toEqual([['u1', 22, 20]]);
+			expect(vi.mocked(admin.setDaysLeft).mock.calls).toEqual([['u1', 22, alice.balance]]);
 			expect(toast.toasts).toMatchObject([{ type: 'error', description: 'changed to 17' }]);
 		}
 	);
 
 	it('replaces a balance that changed during the edit when it is entered again', async () => {
-		vi.mocked(admin.setDaysLeft).mockRejectedValueOnce(
-			new ApiException('BALANCE_CHANGED', 'changed to 17', 409, { current: 17 })
-		);
+		vi.mocked(admin.setDaysLeft).mockRejectedValueOnce(balanceChanged);
 		const { user, input, save, reload } = await startEdit();
 		await reload(17);
 		await user.clear(input);
 		await user.type(input, '22');
 
 		await save();
-		expect(admin.setDaysLeft).toHaveBeenLastCalledWith('u1', 22, 20);
+		expect(admin.setDaysLeft).toHaveBeenLastCalledWith('u1', 22, alice.balance);
 		expect(toast.toasts[0].description).toBe('changed to 17');
 		expect(input).toHaveValue(17);
 
 		await user.clear(input);
 		await user.type(input, '22');
 		await save();
-		expect(admin.setDaysLeft).toHaveBeenLastCalledWith('u1', 22, 17);
+		expect(admin.setDaysLeft).toHaveBeenLastCalledWith('u1', 22, balanceChanged.details);
 		await waitFor(() => expect(input).not.toBeInTheDocument());
+	});
+
+	describe('focus', () => {
+		const editButton = () => screen.queryByRole('button', { name: 'Edit balance for Alice Smith' });
+
+		it('starts in the field, with the number selected', async () => {
+			const { user, input } = await startEdit();
+			expect(input).toHaveFocus();
+
+			await user.keyboard('12{Enter}');
+
+			expect(admin.setDaysLeft).toHaveBeenCalledExactlyOnceWith('u1', 12, alice.balance);
+			await waitFor(() => expect(editButton()).toHaveFocus());
+		});
+
+		it.each(['{Enter}', '{Escape}'])('returns to the edit button after %s', async (key) => {
+			const { user } = await startEdit();
+
+			await user.keyboard(key);
+
+			expect(editButton()).toHaveFocus();
+			expect(admin.setDaysLeft).not.toHaveBeenCalled();
+		});
+
+		it('stays where it is before an edit, and when the user has moved on', async () => {
+			render(BalanceEditor, { props: { user: { ...alice, id: 'u2', name: 'Bob Jones' } } });
+			expect(document.body).toHaveFocus();
+			const answer = Promise.withResolvers<ManagedUser>();
+			vi.mocked(admin.setDaysLeft).mockReturnValue(answer.promise);
+			const { user } = await startEdit();
+			await user.keyboard('12{Enter}');
+
+			const other = screen.getByRole('button', { name: 'Edit balance for Bob Jones' });
+			other.focus();
+			answer.resolve(alice);
+
+			await waitFor(() => expect(editButton()).toBeInTheDocument());
+			expect(other).toHaveFocus();
+		});
+	});
+
+	it('is locked while the number is being saved', async () => {
+		const answer = Promise.withResolvers<ManagedUser>();
+		vi.mocked(admin.setDaysLeft).mockReturnValue(answer.promise);
+		const { user, input } = await startEdit();
+		await user.keyboard('12{Enter}');
+
+		expect(input).toBeDisabled();
+		for (const button of screen.getAllByRole('button')) expect(button).toBeDisabled();
+
+		answer.reject(new Error('offline'));
+		await waitFor(() => expect(input).toBeEnabled());
+		expect(input).toHaveValue(12);
 	});
 
 	it('shows why saving failed and keeps the number', async () => {

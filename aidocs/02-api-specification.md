@@ -130,6 +130,8 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 }
 ```
 
+The API refuses a request body with a field that it does not know (`VALIDATION_ERROR`). Ignoring a misspelled or outdated one would report success for something that was not done.
+
 ### HTTP Status Codes
 
 | Status | Usage |
@@ -502,7 +504,7 @@ Content-Type: application/json
 | `OVERLAPPING_REQUEST` | 409 | Overlaps another pending or approved request |
 | `INVALID_DATE_RANGE` | 400 | End date before start date |
 | `DATE_IN_PAST` | 400 | Start date is in the past |
-| `TOO_FAR_AHEAD` | 400 | End date is after the end of the next vacation year |
+| `TOO_FAR_AHEAD` | 422 | End date is after the end of the next vacation year |
 | `VALIDATION_ERROR` | 400 | Invalid date format, or no business days in the range |
 
 **Implementation File:** `internal/handler/vacation.go`
@@ -1068,6 +1070,7 @@ Content-Type: application/json
 
 {
   "daysLeft": 18,
+  "expectedFrom": "2027-01-01",
   "expectedDaysLeft": 15
 }
 ```
@@ -1077,11 +1080,12 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `daysLeft` | number | Yes | What `balance.left` will be: whole number, 0-365 |
-| `expectedDaysLeft` | number | No | The `balance.left` that the new number is based on |
+| `expectedFrom` | string | Yes | The `balance.from` that the new number is based on: `YYYY-MM-DD` |
+| `expectedDaysLeft` | number | Yes | The `balance.left` that the new number is based on |
 
 **Business Rules:**
 - The difference is stored as a correction of this vacation year. The next one starts without it
-- The new number takes back every approval since the caller read the old one. Send that one as `expectedDaysLeft` to have the correction refused if it is no longer the current one
+- The correction is refused if the balance is no longer the expected one. The new number would take back what was approved in the meantime, or count in the vacation year that has just begun
 
 **Response (200 OK):** the updated user, as in `GET /api/admin/users/:id`
 
@@ -1090,8 +1094,8 @@ Content-Type: application/json
 | Code | Status | Condition |
 |------|--------|-----------|
 | `USER_NOT_FOUND` | 404 | User doesn't exist |
-| `VALIDATION_ERROR` | 400 | `daysLeft` is missing or out of range |
-| `BALANCE_CHANGED` | 409 | `balance.left` is not `expectedDaysLeft` (`details`: `current`) |
+| `VALIDATION_ERROR` | 400 | A field is missing, or `daysLeft` is out of range |
+| `BALANCE_CHANGED` | 409 | The balance is not the expected one (`details`: the current `from` and `left`) |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1173,7 +1177,7 @@ Content-Type: application/json
 ```
 
 **Side Effects:**
-- On approval, the days are no longer `pending` but `used` or `upcoming` in the user's [balance](#balances). That is refused if they are more than what is `left`, which only a correction or a change of the yearly days can cause
+- On approval, the days are no longer `pending` but `used` or `upcoming` in the user's [balance](#balances). That is refused if they are more than what is `left` in one of the vacation years. New requests cannot take that many, but it can happen after a correction, or a change of the yearly days or of `vacationResetMonth`
 - Email notification sent to user (if enabled)
 
 **Errors:**
@@ -1183,7 +1187,7 @@ Content-Type: application/json
 | `REQUEST_NOT_FOUND` | 404 | Request doesn't exist (the user may have cancelled it) |
 | `REQUEST_ALREADY_PROCESSED` | 409 | Not in pending status |
 | `OVERLAPPING_REQUEST` | 409 | Approval of days that are already part of another approved vacation of the user |
-| `INSUFFICIENT_BALANCE` | 422 | Approval would exceed the user's current balance |
+| `INSUFFICIENT_BALANCE` | 422 | Approval would take more days than are left in one of the vacation years |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1306,7 +1310,7 @@ Today's newsletter as the requesting admin would get it, and who is subscribed t
 }
 ```
 
-The newsletter contains the numbers of the requests from the previous month (or week, if `frequency` is `weekly`), the approved vacations from today until the end of next month, and the reader's own balance. Admins also get a list of the employees with 5 days or fewer left.
+The newsletter contains the numbers of the requests from the previous month (or week, if `frequency` is `weekly`), the approved vacations from today until the end of next month, and the reader's own balance. Admins also get a list of everybody with 5 days or fewer left, admins included.
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1428,7 +1432,6 @@ Send the email of the preview to the requesting admin, and to nobody else. Unlik
 | `VALIDATION_ERROR` | 400 | Depends on the field |
 | `INVALID_DATE_RANGE` | 400 | End date cannot be before the start date |
 | `DATE_IN_PAST` | 400 | Start date cannot be in the past |
-| `TOO_FAR_AHEAD` | 400 | Vacation can only be requested until the end of the next vacation year |
 
 ### Resource Errors (404)
 
@@ -1442,7 +1445,7 @@ Send the email of the preview to the requesting admin, and to nobody else. Unlik
 | Code | HTTP Status | Message |
 |------|-------------|---------|
 | `ALREADY_EXISTS` | 409 | Duplicate resource, e.g. a registered email |
-| `BALANCE_CHANGED` | 409 | The balance has changed to `current` in the meantime (`details`: `current`) |
+| `BALANCE_CHANGED` | 409 | The balance has changed in the meantime (`details`: `from`, `left`) |
 | `FREQUENCY_CHANGED` | 409 | The newsletter has been changed to a `current` one in the meantime (`details`: `current`) |
 | `PASSWORD_CHANGED` | 409 | The password was changed by somebody else at the same time |
 | `OVERLAPPING_REQUEST` | 409 | Request overlaps with an existing vacation |
@@ -1455,6 +1458,7 @@ Send the email of the preview to the requesting admin, and to nobody else. Unlik
 | Code | HTTP Status | Message |
 |------|-------------|---------|
 | `INSUFFICIENT_BALANCE` | 422 | Not enough vacation days in a vacation year (`details`: `requested`, `available`, `from`, `to`) |
+| `TOO_FAR_AHEAD` | 422 | Vacation can only be requested until the end of the next vacation year |
 | `WRONG_PASSWORD` | 422 | Current password is incorrect |
 | `EMAIL_NOT_CONFIGURED` | 422 | Email is not configured on the server |
 

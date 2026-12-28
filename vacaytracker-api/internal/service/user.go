@@ -134,15 +134,10 @@ func (s *UserService) List(ctx context.Context, role *domain.Role, search string
 	return result, nil
 }
 
-// SetDaysLeft corrects how many days a user has left in the current vacation year. See setDaysLeft
-// for the optional expected number.
-func (s *UserService) SetDaysLeft(ctx context.Context, id string, days int, expected *int) (*domain.UserBalance, error) {
+// SetDaysLeft corrects how many days a user has left in the current vacation year
+func (s *UserService) SetDaysLeft(ctx context.Context, id string, req dto.SetDaysLeftRequest) (*domain.UserBalance, error) {
 	return withinTx(ctx, s.transactor, func(tx repository.Repositories) (*domain.UserBalance, error) {
-		today := calendarDate(s.now())
-		if err := setDaysLeft(ctx, tx, id, days, expected, today); err != nil {
-			return nil, err
-		}
-		return currentBalance(ctx, tx, id, today)
+		return setDaysLeft(ctx, tx, id, req, calendarDate(s.now()))
 	})
 }
 
@@ -178,13 +173,11 @@ func createUser(ctx context.Context, tx repository.Repositories, req dto.CreateU
 	if err := tx.Users.Create(ctx, user); err != nil {
 		return nil, err
 	}
-	if req.DaysLeft != nil {
-		if err := setDaysLeft(ctx, tx, user.ID, *req.DaysLeft, nil, today); err != nil {
-			return nil, err
-		}
+	created, err := currentBalance(ctx, tx, user.ID, today)
+	if err != nil || req.DaysLeft == nil {
+		return created, err
 	}
-
-	return currentBalance(ctx, tx, user.ID, today)
+	return correctBalance(ctx, tx, created, *req.DaysLeft, today)
 }
 
 func updateUser(ctx context.Context, tx repository.Repositories, id string, req dto.UpdateUserRequest, currentUserID string, today time.Time) (*domain.UserBalance, error) {
@@ -246,6 +239,28 @@ func updateUser(ctx context.Context, tx repository.Repositories, id string, req 
 
 // replacePassword returns the user as of now. Hashing takes long enough for other changes to come
 // first, and the new password must go to the user's current email address.
+// setDaysLeft refuses to replace another balance than the one the admin has seen: the new number
+// would take back what was approved in the meantime, or count in the vacation year that has just
+// begun.
+func setDaysLeft(ctx context.Context, tx repository.Repositories, id string, req dto.SetDaysLeftRequest, today time.Time) (*domain.UserBalance, error) {
+	user, err := currentBalance(ctx, tx, id, today)
+	if err != nil {
+		return nil, err
+	}
+	if user.Balance.Year.First.Format(time.DateOnly) != req.ExpectedFrom || user.Balance.Left() != *req.ExpectedDaysLeft {
+		return nil, dto.ErrBalanceChangedError(user.Balance)
+	}
+	return correctBalance(ctx, tx, user, *req.DaysLeft, today)
+}
+
+// correctBalance stores the difference to the number of days that will be left
+func correctBalance(ctx context.Context, tx repository.Repositories, user *domain.UserBalance, daysLeft int, today time.Time) (*domain.UserBalance, error) {
+	if err := tx.Balances.Correct(ctx, user.ID, today, daysLeft-user.Balance.Left()); err != nil {
+		return nil, err
+	}
+	return currentBalance(ctx, tx, user.ID, today)
+}
+
 func replacePassword(ctx context.Context, tx repository.Repositories, id, expectedHash, newHash string) (*domain.User, error) {
 	user, err := requireUser(ctx, tx.Users, id)
 	if err != nil {

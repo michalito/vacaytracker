@@ -127,6 +127,22 @@ func TestVacationYear_ReviewAfterTheYearHasEnded(t *testing.T) {
 	assert.Equal(t, 10, f.left(t, "emp"))
 }
 
+// The days of the old year still have to be enough, even though a new year has begun
+func TestVacationYear_ReviewAfterTheYearHasEnded_NotEnoughDays(t *testing.T) {
+	f := newVacationFixture(t)
+	require.NoError(t, f.submit("emp", "20/12/2027", "31/12/2027"))
+	id := f.requestsOf(t, "emp")[0].ID
+	require.NoError(t, f.balances.Correct(context.Background(), "emp", monday14June, -1))
+	f.now = func() time.Time { return time.Date(2028, time.January, 10, 9, 0, 0, 0, time.UTC) }
+
+	err := f.approval(id)()
+
+	assertAppError(t, err, dto.ErrInsufficientBalance)
+	assert.ErrorContains(t, err, "from 1 January 2027 to 31 December 2027: 10 requested, 9 available")
+	assert.Equal(t, domain.StatusPending, f.request(t, id).Status)
+	assert.Equal(t, 10, f.left(t, "emp"))
+}
+
 // The days of a request are settled when it is created
 func TestVacationYear_NewWeekendPolicyKeepsTheHistory(t *testing.T) {
 	f := newVacationFixture(t)

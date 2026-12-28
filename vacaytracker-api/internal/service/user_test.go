@@ -355,6 +355,18 @@ func TestUserDelete_Rejections(t *testing.T) {
 // Balances
 // ============================================
 
+// correction builds a request from the balance that the user has now
+func (f *userFixture) correction(t *testing.T, id string, days int) dto.SetDaysLeftRequest {
+	t.Helper()
+	user, err := f.GetByID(context.Background(), id)
+	require.NoError(t, err)
+	return dto.SetDaysLeftRequest{
+		DaysLeft:         &days,
+		ExpectedFrom:     user.Balance.Year.First.Format(time.DateOnly),
+		ExpectedDaysLeft: new(user.Balance.Left()),
+	}
+}
+
 func TestUserSetDaysLeft(t *testing.T) {
 	f := newUserFixture(t)
 	ctx := context.Background()
@@ -363,9 +375,9 @@ func TestUserSetDaysLeft(t *testing.T) {
 	testutil.CreateTestVacation(t, requests, "waiting", "emp", "2027-07-05", "2027-07-06", 2, domain.StatusPending)
 	before := f.stored(t, "emp")
 
-	// More than the yearly days, none at all, and again on the same day
+	// More than the yearly days, none at all, and from there back, always on the same day
 	for _, days := range []int{30, 0, 7} {
-		user, err := f.SetDaysLeft(ctx, "emp", days, nil)
+		user, err := f.SetDaysLeft(ctx, "emp", f.correction(t, "emp", days))
 		require.NoError(t, err)
 		assert.Equal(t, domain.Balance{Year: yearOf(2027), Total: days + 3, Used: 3, Pending: 2}, user.Balance)
 		assert.Equal(t, days, f.left(t, "emp"))
@@ -376,24 +388,34 @@ func TestUserSetDaysLeft(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 10, nextYear.Balance.Total, "the correction ends with the vacation year")
 
-	_, err = f.SetDaysLeft(ctx, "nope", 10, nil)
+	_, err = f.SetDaysLeft(ctx, "nope", f.correction(t, "emp", 10))
 	assertAppError(t, err, dto.ErrUserNotFound)
 }
 
-func TestUserSetDaysLeft_OnlyReplacesTheExpectedNumber(t *testing.T) {
+func TestUserSetDaysLeft_ChangedInTheMeantime(t *testing.T) {
 	f := newUserFixture(t)
-	ctx := context.Background()
+	seen := f.correction(t, "emp", 12)
+	testutil.CreateTestVacation(t, sqlite.NewVacationRepository(f.db), "approved", "emp", "2027-07-05", "2027-07-06", 2, domain.StatusApproved)
 
-	_, err := f.SetDaysLeft(ctx, "emp", 12, new(13))
+	_, err := f.SetDaysLeft(context.Background(), "emp", seen)
+
 	assertAppError(t, err, dto.ErrBalanceChanged)
-	assert.ErrorContains(t, err, "changed to 10")
-	assert.Equal(t, 10, f.left(t, "emp"))
+	assert.ErrorContains(t, err, "Days left from 1 January 2027 to 31 December 2027: 8")
+	assert.Equal(t, 8, f.left(t, "emp"))
+}
 
-	for _, days := range []int{0, 12} { // the second one expects 0, which is not "nothing"
-		_, err = f.SetDaysLeft(ctx, "emp", days, new(f.left(t, "emp")))
-		require.NoError(t, err)
-		assert.Equal(t, days, f.left(t, "emp"))
-	}
+// The number of days is the same in the new year, but the correction was meant for the old one
+func TestUserSetDaysLeft_VacationYearHasEnded(t *testing.T) {
+	f := newUserFixture(t)
+	seen := f.correction(t, "emp", 12)
+	f.now = func() time.Time { return time.Date(2028, time.January, 1, 0, 0, 0, 0, time.UTC) }
+	require.Equal(t, 10, f.left(t, "emp"))
+
+	_, err := f.SetDaysLeft(context.Background(), "emp", seen)
+
+	assertAppError(t, err, dto.ErrBalanceChanged)
+	assert.ErrorContains(t, err, "Days left from 1 January 2028 to 31 December 2028: 10")
+	assert.Equal(t, 10, f.left(t, "emp"))
 }
 
 // ============================================
@@ -471,6 +493,7 @@ func TestUserList_Pages(t *testing.T) {
 // Database failures must not look like business errors: the handler logs them and answers 500
 func TestUserService_UnexpectedErrorsAreNotAppErrors(t *testing.T) {
 	f := newUserFixture(t)
+	correction := f.correction(t, "emp", 5)
 	require.NoError(t, f.db.Close())
 	ctx := context.Background()
 
@@ -483,7 +506,7 @@ func TestUserService_UnexpectedErrorsAreNotAppErrors(t *testing.T) {
 		"Delete":      func() error { return f.Delete(ctx, "emp", "admin") },
 		"GetByID":     func() error { _, err := f.GetByID(ctx, "emp"); return err },
 		"List":        func() error { _, err := f.List(ctx, nil, "", 1, 20); return err },
-		"SetDaysLeft": func() error { _, err := f.SetDaysLeft(ctx, "emp", 5, nil); return err },
+		"SetDaysLeft": func() error { _, err := f.SetDaysLeft(ctx, "emp", correction); return err },
 	}
 
 	for name, call := range calls {

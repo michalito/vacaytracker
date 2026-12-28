@@ -3,10 +3,15 @@ import { isStateConflict } from '#lib/api/client.js';
 import { auth } from '#lib/stores/auth.svelte.js';
 import { calendar } from '#lib/stores/calendar.svelte.js';
 import { vacation } from '#lib/stores/vacation.svelte.js';
-import type { ManagedUser, Settings, VacationRequest, PaginationInfo } from '#lib/types/index.js';
+import type {
+	ManagedUser,
+	PaginationInfo,
+	SeenBalance,
+	Settings,
+	VacationRequest
+} from '#lib/types/index.js';
+import { isFresh } from '#lib/utils/cache.js';
 import { createSequence } from '#lib/utils/sequence.js';
-
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 const NO_PAGES: PaginationInfo = { page: 1, limit: 10, total: 0, totalPages: 0 };
 
@@ -33,7 +38,7 @@ function createAdminStore() {
 		settings: null
 	});
 
-	// When the data was loaded; null from the start of a fetch until it succeeds. Not reactive on
+	// When the data was asked for; null from the start of a fetch until it succeeds. Not reactive on
 	// purpose: fetch* functions are commands, and an $effect that calls one must not re-run just
 	// because the fetch refreshed the cache (that would refetch in a loop).
 	const cachedAt: Record<Loadable, number | null> = {
@@ -44,7 +49,7 @@ function createAdminStore() {
 
 	function isCacheValid(key: Loadable): boolean {
 		const timestamp = cachedAt[key];
-		return timestamp !== null && Date.now() - timestamp < CACHE_TTL;
+		return timestamp !== null && isFresh(timestamp);
 	}
 
 	const usersSequence = createSequence();
@@ -75,6 +80,7 @@ function createAdminStore() {
 		}
 
 		const isLatest = usersSequence.next();
+		const requestedAt = Date.now();
 		usersQuery = params;
 		cachedAt.users = null;
 		errors.users = null;
@@ -99,7 +105,7 @@ function createAdminStore() {
 			pagination = response.pagination;
 			totalBalance = response.totalBalance;
 			usersKey = key;
-			cachedAt.users = Date.now();
+			cachedAt.users = requestedAt;
 		} catch (e) {
 			if (!isLatest()) return;
 			console.error('Failed to fetch users:', e);
@@ -123,13 +129,14 @@ function createAdminStore() {
 		// Every review starts a new fetch, so an older one that answers late is outdated: it
 		// would bring back a request that has just been reviewed
 		const isLatest = pendingSequence.next();
+		const requestedAt = Date.now();
 		cachedAt.pendingRequests = null;
 		errors.pendingRequests = null;
 		try {
 			const response = await adminApi.pendingRequests();
 			if (!isLatest()) return;
 			pendingRequests = response.requests;
-			cachedAt.pendingRequests = Date.now();
+			cachedAt.pendingRequests = requestedAt;
 		} catch (e) {
 			if (!isLatest()) return;
 			console.error('Failed to fetch pending requests:', e);
@@ -143,13 +150,14 @@ function createAdminStore() {
 		}
 
 		const isLatest = settingsSequence.next();
+		const requestedAt = Date.now();
 		cachedAt.settings = null;
 		errors.settings = null;
 		try {
 			const response = await adminApi.getSettings();
 			if (!isLatest()) return;
 			settings = response;
-			cachedAt.settings = Date.now();
+			cachedAt.settings = requestedAt;
 		} catch (e) {
 			if (!isLatest()) return;
 			console.error('Failed to fetch settings:', e);
@@ -229,8 +237,8 @@ function createAdminStore() {
 		return saveUser(id, adminApi.updateUser(id, data));
 	}
 
-	function setDaysLeft(id: string, daysLeft: number, expected: number) {
-		return saveUser(id, adminApi.setDaysLeft(id, daysLeft, expected));
+	function setDaysLeft(id: string, daysLeft: number, seen: SeenBalance) {
+		return saveUser(id, adminApi.setDaysLeft(id, daysLeft, seen));
 	}
 
 	async function setPassword(id: string, password: string): Promise<void> {

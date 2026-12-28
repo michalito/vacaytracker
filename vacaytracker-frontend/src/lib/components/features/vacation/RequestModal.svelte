@@ -78,7 +78,9 @@
 	}
 
 	function validate(): boolean {
-		const exceeded = years.find((year) => year.requested > year.available);
+		const exceeded = years.find(
+			({ requested, available }) => requested > 0 && requested > available
+		);
 		if (!dateRange.start || !dateRange.end) {
 			dateError = 'Please select a date range';
 		} else if (estimatedDays === 0) {

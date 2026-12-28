@@ -206,6 +206,22 @@ describe('RequestModal', () => {
 			expect(vacation.createRequest).not.toHaveBeenCalled();
 		});
 
+		// For example because the yearly days were lowered after a vacation was approved
+		it('does not mind a negative balance in a year without days of the vacation', async () => {
+			serve(
+				mockBalance({ total: 5 }),
+				mockBalance({ from: '2027-01-01', to: '2027-12-31', total: 0, upcoming: 1 })
+			);
+			vi.mocked(vacation.createRequest).mockResolvedValue({ status: 'pending' } as VacationRequest);
+			const user = userEvent.setup();
+			render(RequestModal, { props: { open: true } });
+			await pickRange('2026-06-08', '2026-06-12');
+
+			await user.click(screen.getByRole('button', { name: 'Submit Request' }));
+
+			expect(vacation.createRequest).toHaveBeenCalledOnce();
+		});
+
 		it('only offers the days until the end of the next vacation year', async () => {
 			serve(mockBalance({ to: '2026-06-10' }));
 			const user = userEvent.setup();

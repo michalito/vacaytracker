@@ -36,7 +36,7 @@ func TestMigrateToVacationYears_KeepsWhatIsLeft(t *testing.T) {
 	ctx := context.Background()
 	db := newDatabaseVersion1(t)
 	settings := &domain.Settings{VacationResetMonth: 4}
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+	today := time.Date(2027, time.February, 10, 0, 0, 0, 0, time.UTC)
 	thisYear := settings.VacationYear(today)
 	monday := func(year domain.VacationYear, week int) time.Time {
 		day := year.First.AddDate(0, 0, 7*week)
@@ -62,7 +62,7 @@ func TestMigrateToVacationYears_KeepsWhatIsLeft(t *testing.T) {
 	request("rejected", monday(thisYear, 41), 5, domain.StatusRejected)
 	request("next year", monday(thisYear.Next(), 1), 2, domain.StatusApproved)
 
-	require.NoError(t, db.RunMigrations())
+	require.NoError(t, db.RunMigrations(today))
 
 	balances := sqlite.NewBalanceRepository(db)
 	for _, want := range []struct {
@@ -85,7 +85,30 @@ func TestMigrateToVacationYears_KeepsWhatIsLeft(t *testing.T) {
 		total[request.ID] = request.TotalDays()
 	}
 	assert.Equal(t, map[string]int{"last year": 5, "this year": 3, "pending": 4, "rejected": 5, "next year": 2}, total)
-	require.NoError(t, db.RunMigrations(), "it only runs once")
+	require.NoError(t, db.RunMigrations(today), "it only runs once")
+}
+
+// The day of the server decides, like everywhere else. In both cases UTC is in another vacation year.
+func TestMigrateToVacationYears_AtTheTurnOfTheYear(t *testing.T) {
+	for name, now := range map[string]time.Time{
+		"after midnight in Athens":    time.Date(2028, time.January, 1, 0, 30, 0, 0, time.FixedZone("", 2*60*60)),
+		"before midnight in New York": time.Date(2027, time.December, 31, 23, 30, 0, 0, time.FixedZone("", -5*60*60)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := newDatabaseVersion1(t)
+			_, err := db.Exec("INSERT INTO users (id, email, password_hash, name, vacation_balance) VALUES ('anna', 'anna@test.com', '', 'Anna', 12)")
+			require.NoError(t, err)
+
+			require.NoError(t, db.RunMigrations(now))
+
+			today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+			settings, err := sqlite.NewSettingsRepository(db).Get(context.Background())
+			require.NoError(t, err)
+			user, err := sqlite.NewBalanceRepository(db).Get(context.Background(), "anna", settings.VacationYear(today), today)
+			require.NoError(t, err)
+			assert.Equal(t, 12, user.Balance.Left())
+		})
+	}
 }
 
 // The number of days of a request does not change, even if the weekend policy has
@@ -109,7 +132,7 @@ func TestMigrateToVacationYears_FindsTheDaysOfARequest(t *testing.T) {
 				INSERT INTO vacation_requests (id, user_id, start_date, end_date, total_days) VALUES ('r1', 'anna', '2027-06-18', '2027-06-21', ?)`, tt.total)
 			require.NoError(t, err)
 
-			require.NoError(t, db.RunMigrations())
+			require.NoError(t, db.RunMigrations(time.Now()))
 
 			request, err := sqlite.NewVacationRepository(db).GetByID(context.Background(), "r1")
 			require.NoError(t, err)

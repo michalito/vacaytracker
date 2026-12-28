@@ -105,15 +105,15 @@ describe('adminApi', () => {
 	});
 
 	describe('setDaysLeft', () => {
-		it('sends PUT to /admin/users/{id}/balance with the new and the expected number', async () => {
+		it('sends PUT to /admin/users/{id}/balance with the new number and the balance it is based on', async () => {
 			const mockResponse = { id: 'user-1', yearlyDays: null };
 			mockRequest.mockResolvedValueOnce(mockResponse);
 
-			const result = await adminApi.setDaysLeft('user-1', 25, 20);
+			const result = await adminApi.setDaysLeft('user-1', 25, { from: '2026-01-01', left: 20 });
 
 			expect(mockRequest).toHaveBeenCalledWith('/admin/users/user-1/balance', {
 				method: 'PUT',
-				body: JSON.stringify({ daysLeft: 25, expectedDaysLeft: 20 })
+				body: JSON.stringify({ daysLeft: 25, expectedFrom: '2026-01-01', expectedDaysLeft: 20 })
 			});
 			expect(result).toEqual(mockResponse);
 		});

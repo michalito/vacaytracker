@@ -37,6 +37,9 @@ export interface Balance {
 	available: number;
 }
 
+/** The balance that a correction is based on: its vacation year and what was left */
+export type SeenBalance = Pick<Balance, 'from' | 'left'>;
+
 /** A user as admins see them */
 export interface ManagedUser extends User {
 	/** Null if the user gets the company's default */

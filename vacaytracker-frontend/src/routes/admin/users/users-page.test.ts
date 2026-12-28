@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { userEvent } from '@testing-library/user-event';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ManagedUser } from '#lib/types/index.js';
 
 // Only the HTTP layer is mocked: the real admin store (and its cache) and the real page run
@@ -55,6 +55,10 @@ describe('admin users page', () => {
 		vi.mocked(adminApi.getSettings).mockRejectedValue(new Error('not needed here'));
 	});
 
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it('shows everyone again after filtering by role and switching back to All Roles', async () => {
 		render(UsersPage);
 		expect(await screen.findByText('Alice Smith')).toBeInTheDocument();
@@ -85,6 +89,20 @@ describe('admin users page', () => {
 		expect(
 			screen.queryByRole('button', { name: 'Set a new password for Bob Jones', hidden: true })
 		).not.toBeInTheDocument();
+	});
+
+	it('asks for the same list again when a new day begins', async () => {
+		vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+		vi.setSystemTime(new Date(2030, 11, 31, 23, 58));
+		render(UsersPage);
+		await chooseRole('Admin');
+		await waitFor(() => expect(screen.queryByText('Alice Smith')).not.toBeInTheDocument());
+		const callsBefore = vi.mocked(adminApi.listUsers).mock.calls.length;
+
+		vi.advanceTimersByTime(5 * 60 * 1000);
+
+		await waitFor(() => expect(adminApi.listUsers).toHaveBeenCalledTimes(callsBefore + 1));
+		expect(adminApi.listUsers).toHaveBeenLastCalledWith(expect.objectContaining({ role: 'admin' }));
 	});
 
 	it('does not refetch on every keystroke in the search box', async () => {

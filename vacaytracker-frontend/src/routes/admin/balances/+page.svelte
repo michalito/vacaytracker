@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { admin } from '#lib/stores/admin.svelte.js';
+	import { onNewDay } from '#lib/stores/clock.svelte.js';
 	import { formatDateMedium } from '#lib/utils/date.js';
 	import Card from '#lib/components/ui/Card.svelte';
 	import BalanceEditor from '#lib/components/features/admin/BalanceEditor.svelte';
@@ -10,6 +11,8 @@
 	$effect(() => {
 		admin.fetchUsers({ limit: 20 });
 	});
+
+	onNewDay(admin.refreshUsers); // a new vacation year may have begun
 
 	function handlePageChange(page: number) {
 		admin.fetchUsers({ page, limit: 20 });

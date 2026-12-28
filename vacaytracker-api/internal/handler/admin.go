@@ -208,7 +208,7 @@ func (h *AdminHandler) UpdateBalance(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userService.SetDaysLeft(c.Request.Context(), userID, *req.DaysLeft, req.ExpectedDaysLeft)
+	user, err := h.userService.SetDaysLeft(c.Request.Context(), userID, req)
 	if err != nil {
 		respondError(c, err)
 		return

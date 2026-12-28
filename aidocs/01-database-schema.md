@@ -118,6 +118,8 @@ The files are part of the program. At startup the API runs those that are not in
 
 To change the schema, add a file such as `003_add_departments.sql`. Never edit one that has been released: databases that already ran it would stay as they are.
 
+The statements can use the parameter `:today`, the day of the server (`TZ`). `date('now')` is the day in UTC, which can be in another vacation year.
+
 | Migration | What it changes |
 |-----------|-----------------|
 | `001_init.sql` | The first tables |

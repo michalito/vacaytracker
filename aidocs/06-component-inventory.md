@@ -112,7 +112,7 @@ Paths are relative to `vacaytracker-frontend/src/lib/`.
 | **admin** | Users, pending requests and settings |
 | **calendar** | The team's vacations by month, the view and the filter |
 | **toast** | Notifications |
-| **clock** | Today's date, which changes at midnight |
+| **clock** | Today's date, which changes at midnight. `onNewDay()` calls back when it does |
 
 ### API (`api/`)
 
@@ -124,6 +124,7 @@ Paths are relative to `vacaytracker-frontend/src/lib/`.
 |------|-----|
 | `date.ts` | Parsing, formatting, calendar days, counting business days |
 | `changes.ts` | What an admin changed in a form, so that only that is sent |
+| `cache.ts` | How long loaded data is shown without asking for it again |
 | `sequence.ts` | Ignoring outdated answers of overlapping requests |
 | `colors.ts` | A colour per user |
 | `limits.ts` | Limits that the API also enforces |

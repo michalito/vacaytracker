@@ -161,7 +161,7 @@ func ErrTooFarAheadError(limit time.Time) *AppError {
 	return NewAppError(
 		ErrTooFarAhead,
 		"Vacation can only be requested until "+limit.Format(dayLayout),
-		http.StatusBadRequest,
+		http.StatusUnprocessableEntity,
 	)
 }
 
@@ -193,13 +193,15 @@ func ErrInsufficientBalanceError(requested, available int, year domain.VacationY
 
 // ErrBalanceChangedError returns the error for replacing a balance that is no longer the
 // expected one
-func ErrBalanceChangedError(current int) *AppError {
+func ErrBalanceChangedError(current domain.Balance) *AppError {
 	return NewAppError(
 		ErrBalanceChanged,
-		fmt.Sprintf("The balance has changed to %d in the meantime", current),
+		fmt.Sprintf("The balance has changed in the meantime. Days left from %s to %s: %d",
+			current.Year.First.Format(dayLayout), current.Year.Last.Format(dayLayout), current.Left()),
 		http.StatusConflict,
 	).WithDetails(map[string]interface{}{
-		"current": current,
+		"from": current.Year.First.Format(time.DateOnly),
+		"left": current.Left(),
 	})
 }
 

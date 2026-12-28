@@ -7,9 +7,8 @@ import { auth } from '#lib/stores/auth.svelte.js';
 import { calendar } from '#lib/stores/calendar.svelte.js';
 import { clock } from '#lib/stores/clock.svelte.js';
 import type { Balance, CreateVacationForm, VacationRequest } from '#lib/types/index.js';
+import { isFresh } from '#lib/utils/cache.js';
 import { createSequence } from '#lib/utils/sequence.js';
-
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 /**
  * The signed-in user's own requests and balances. A review changes both, so the API answers with
@@ -23,7 +22,6 @@ function createVacationStore() {
 	let isLoading = $state(false);
 	let error = $state<string | null>(null);
 	let cachedAt: number | null = null;
-	let cachedOn = '';
 	const fetchSequence = createSequence();
 
 	const today = $derived(clock.today);
@@ -44,18 +42,12 @@ function createVacationStore() {
 			.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 	);
 
-	// A new day moves days from upcoming to used, or starts a new vacation year
-	function isCacheValid(): boolean {
-		return cachedAt !== null && Date.now() - cachedAt < CACHE_TTL && cachedOn === clock.today;
-	}
-
 	async function fetchRequests(options?: { force?: boolean }): Promise<void> {
-		if (!options?.force && isCacheValid()) return;
+		if (!options?.force && cachedAt !== null && isFresh(cachedAt)) return;
 
 		// Every change below starts a new fetch, so an older one that answers late is outdated
 		const isLatest = fetchSequence.next();
-		// The answer may arrive after midnight, but is from before
-		const day = clock.today;
+		const requestedAt = Date.now();
 		cachedAt = null;
 		error = null;
 		// Later fetches refresh in the background: the current list stays visible
@@ -66,8 +58,7 @@ function createVacationStore() {
 			requests = response.requests;
 			balances = response.balances;
 			hasLoaded = true;
-			cachedAt = Date.now();
-			cachedOn = day;
+			cachedAt = requestedAt;
 		} catch (e) {
 			if (!isLatest()) return;
 			console.error('Failed to fetch requests and balances:', e);

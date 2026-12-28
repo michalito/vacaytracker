@@ -3,6 +3,7 @@ import type {
 	ManagedUser,
 	UserListResponse,
 	VacationRequest,
+	SeenBalance,
 	Settings,
 	SettingsForm,
 	CreateUserForm,
@@ -63,11 +64,11 @@ export const adminApi = {
 		return request(`/admin/users/${id}`, { method: 'DELETE' });
 	},
 
-	/** Refused if the user has another number of days left than `expected` */
-	setDaysLeft: (id: string, daysLeft: number, expected: number): Promise<ManagedUser> => {
+	/** Refused if the balance is no longer the one that the admin has seen */
+	setDaysLeft: (id: string, daysLeft: number, seen: SeenBalance): Promise<ManagedUser> => {
 		return request(`/admin/users/${id}/balance`, {
 			method: 'PUT',
-			body: JSON.stringify({ daysLeft, expectedDaysLeft: expected })
+			body: JSON.stringify({ daysLeft, expectedFrom: seen.from, expectedDaysLeft: seen.left })
 		});
 	},
 

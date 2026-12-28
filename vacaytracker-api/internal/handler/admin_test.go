@@ -295,12 +295,12 @@ func TestAdminUsers_RefuseEmailsThatBrowsersRefuse(t *testing.T) {
 		"a@foo.-bar.org",
 		"a@" + strings.Repeat("b", 64) + ".org",
 	} {
-		for method, path := range map[string]string{
-			http.MethodPost: "/api/admin/users",
-			http.MethodPut:  "/api/admin/users/user-42",
+		for _, request := range [][3]string{
+			{http.MethodPost, "/api/admin/users", `{"email":"` + email + `","password":"securePass1","name":"New User","role":"employee"}`},
+			{http.MethodPut, "/api/admin/users/user-42", `{"email":"` + email + `"}`},
 		} {
-			body := `{"email":"` + email + `","password":"securePass1","name":"New User","role":"employee"}`
-			req := httptest.NewRequest(method, path, strings.NewReader(body))
+			method, body := request[0], request[2]
+			req := httptest.NewRequest(method, request[1], strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
 			deps.router.ServeHTTP(w, req)
@@ -551,6 +551,11 @@ func TestAdminDeleteUser_NotFound(t *testing.T) {
 // UpdateBalance tests
 // ===================================================================
 
+// correctionOf returns the body for a correction by an admin who has seen a balance of this year
+func correctionOf(left int, daysLeft string) string {
+	return fmt.Sprintf(`{"daysLeft":%s,"expectedFrom":"%d-01-01","expectedDaysLeft":%d}`, daysLeft, time.Now().Year(), left)
+}
+
 func TestAdminUpdateBalance_Success(t *testing.T) {
 	deps := setupAdminTest(t)
 
@@ -563,7 +568,7 @@ func TestAdminUpdateBalance_Success(t *testing.T) {
 		return nil, nil
 	}
 
-	body := `{"daysLeft":30}`
+	body := correctionOf(20, "30")
 	req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42/balance", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -585,7 +590,7 @@ func TestAdminUpdateBalance_UserNotFound(t *testing.T) {
 		return nil, nil
 	}
 
-	body := `{"daysLeft":30}`
+	body := correctionOf(20, "30")
 	req := httptest.NewRequest(http.MethodPut, "/api/admin/users/nonexistent/balance", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -600,21 +605,53 @@ func TestAdminUpdateBalance_UserNotFound(t *testing.T) {
 }
 
 func TestAdminUpdateBalance_InvalidBody(t *testing.T) {
-	deps := setupAdminTest(t)
+	for name, body := range map[string]string{
+		"empty":                     `{}`,
+		"without the days left":     `{"expectedFrom":"2027-01-01","expectedDaysLeft":20}`,
+		"without the vacation year": `{"daysLeft":30,"expectedDaysLeft":20}`,
+		"without the expected days": `{"daysLeft":30,"expectedFrom":"2027-01-01"}`,
+		"another date format":       `{"daysLeft":30,"expectedFrom":"01/01/2027","expectedDaysLeft":20}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			deps := setupAdminTest(t)
+			req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42/balance", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
 
-	// Missing required daysLeft field
-	body := `{}`
-	req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42/balance", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
+			deps.router.ServeHTTP(w, req)
 
-	deps.router.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			var resp dto.ErrorResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, dto.ErrValidation, resp.Code)
+		})
+	}
+}
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+// Ignoring a field that the API does not know would report success for something it did not do
+func TestAdmin_RefusesUnknownFields(t *testing.T) {
+	for name, request := range map[string][3]string{
+		"balance of a user before vacation years": {http.MethodPut, "/api/admin/users/user-42", `{"name":"X","vacationBalance":8,"expectedBalance":20}`},
+		"new user before vacation years": {http.MethodPost, "/api/admin/users",
+			`{"email":"new@test.com","password":"securePass1","name":"New User","role":"employee","vacationBalance":8}`},
+		"misspelled": {http.MethodPut, "/api/admin/users/user-42/balance",
+			`{"daysLeft":5,"expectedFrom":"2027-01-01","expectedDaysLeft":20,"expectedBalance":99}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			deps := setupAdminTest(t)
+			deps.userRepo.GetByIDFn = func(ctx context.Context, id string) (*domain.User, error) {
+				t.Error("must not get as far as the service")
+				return nil, nil
+			}
+			req := httptest.NewRequest(request[0], request[1], strings.NewReader(request[2]))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
 
-	var resp dto.ErrorResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, dto.ErrValidation, resp.Code)
+			deps.router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		})
+	}
 }
 
 // The expected number of 0 checks that it is not mistaken for a missing one
@@ -628,7 +665,7 @@ func TestAdminUpdateBalance_ChangedInTheMeantime(t *testing.T) {
 		return nil
 	}
 
-	body := `{"daysLeft":30,"expectedDaysLeft":0}`
+	body := correctionOf(0, "30")
 	req := httptest.NewRequest(http.MethodPut, "/api/admin/users/user-42/balance", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
@@ -638,7 +675,7 @@ func TestAdminUpdateBalance_ChangedInTheMeantime(t *testing.T) {
 	var resp dto.ErrorResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
 	assert.Equal(t, dto.ErrBalanceChanged, resp.Code)
-	assert.EqualValues(t, 20, resp.Details["current"])
+	assert.Equal(t, map[string]any{"from": fmt.Sprintf("%d-01-01", time.Now().Year()), "left": 20.0}, resp.Details)
 }
 
 // null is a value for the yearly days, so it must not be mistaken for a missing field
@@ -1178,7 +1215,7 @@ func TestAdminDayLimits(t *testing.T) {
 		{"yearly days of a new user", http.MethodPost, "/api/admin/users", newUser + `"yearlyDays":%s}`, http.StatusCreated},
 		{"days left of a new user", http.MethodPost, "/api/admin/users", newUser + `"daysLeft":%s}`, http.StatusCreated},
 		{"yearly days", http.MethodPut, "/api/admin/users/user-42", `{"yearlyDays":%s}`, http.StatusOK},
-		{"days left", http.MethodPut, "/api/admin/users/user-42/balance", `{"daysLeft":%s}`, http.StatusOK},
+		{"days left", http.MethodPut, "/api/admin/users/user-42/balance", correctionOf(20, "%s"), http.StatusOK},
 	}
 	numbers := map[string]bool{"0": true, "365": true, "-1": false, "366": false, "1.5": false, `"1"`: false}
 

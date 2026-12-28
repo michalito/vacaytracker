@@ -63,9 +63,10 @@ type SetPasswordRequest struct {
 // The number is a pointer because "required" rejects a plain int that is 0.
 type SetDaysLeftRequest struct {
 	DaysLeft *int `json:"daysLeft" binding:"required,min=0,max=365"`
-	// ExpectedDaysLeft is the number the new one is based on. If the user has another one by now,
-	// the correction is refused instead of taking back what happened in between.
-	ExpectedDaysLeft *int `json:"expectedDaysLeft"`
+	// The balance the new number is based on: the first day of its vacation year and the days left.
+	// If it is another one by now, the correction is refused.
+	ExpectedFrom     string `json:"expectedFrom" binding:"required,datetime=2006-01-02"`
+	ExpectedDaysLeft *int   `json:"expectedDaysLeft" binding:"required"`
 }
 
 // SendNewsletterRequest confirms which newsletter is sent: its frequency decides what it is about

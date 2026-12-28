@@ -15,6 +15,9 @@ var browserEmail = regexp.MustCompile("^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@" + dom
 const domainLabel = "[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
 
 func init() {
+	// A misspelled or outdated field would do nothing, and the answer would say that all is well
+	binding.EnableDecoderDisallowUnknownFields = true
+
 	validate := binding.Validator.Engine().(*validator.Validate)
 
 	// The rule "email" takes more than that, for example quotes and letters outside ASCII. Somebody

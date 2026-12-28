@@ -315,14 +315,16 @@ describe('vacation store', () => {
 			expect(calendarApi.getMonth).not.toHaveBeenCalled();
 		});
 
-		it('shows the current balance when it turns out to be too low', async () => {
+		// The second one happens when an admin has changed the month in which vacation years start
+		it.each([
+			['INSUFFICIENT_BALANCE', 'Not enough days'],
+			['TOO_FAR_AHEAD', 'Only until 30 June']
+		])('shows the current balances when the server refuses with %s', async (code, message) => {
 			await vacation.fetchRequests();
-			vi.mocked(vacationApi.create).mockRejectedValue(
-				new ApiException('INSUFFICIENT_BALANCE', 'Not enough days', 422)
-			);
+			vi.mocked(vacationApi.create).mockRejectedValue(new ApiException(code, message, 422));
 			serve([], 3);
 
-			await expect(vacation.createRequest(DATES)).rejects.toThrow('Not enough days');
+			await expect(vacation.createRequest(DATES)).rejects.toThrow(message);
 			await settle();
 
 			expect(daysLeft()).toBe(3);

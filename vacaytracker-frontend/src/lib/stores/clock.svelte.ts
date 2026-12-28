@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { createSubscriber } from 'svelte/reactivity';
 import { formatDateISO } from '#lib/utils/date.js';
 
@@ -18,3 +19,13 @@ export const clock = {
 		return formatDateISO(new Date());
 	}
 };
+
+/** Calls back whenever a new day starts while the component exists. Call it during its setup. */
+export function onNewDay(callback: () => void): void {
+	let day = clock.today;
+	$effect(() => {
+		if (clock.today === day) return;
+		day = clock.today;
+		untrack(callback);
+	});
+}

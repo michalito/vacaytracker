@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { admin } from '#lib/stores/admin.svelte.js';
+	import { onNewDay } from '#lib/stores/clock.svelte.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -36,6 +37,8 @@
 		loadUsers();
 		admin.fetchSettings(); // the company's default days, which the user form names
 	});
+
+	onNewDay(admin.refreshUsers); // a new vacation year may have begun
 
 	function loadUsers(page = 1) {
 		admin.fetchUsers({

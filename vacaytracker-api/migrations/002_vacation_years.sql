@@ -52,8 +52,8 @@ CREATE TABLE balance_corrections (
 -- Everybody keeps the number of days they have left now, except that vacations in the next vacation
 -- year no longer count against this one
 WITH vacation_year (first_day, yearly_days) AS (
-    SELECT date('now', 'start of month',
-                '-' || ((strftime('%m', 'now') - vacation_reset_month + 12) % 12) || ' months'),
+    SELECT date(:today, 'start of month',
+                '-' || ((strftime('%m', :today) - vacation_reset_month + 12) % 12) || ' months'),
            default_vacation_days
     FROM settings
 ),
@@ -67,6 +67,6 @@ corrections AS (
     FROM users u, vacation_year
 )
 INSERT INTO balance_corrections (user_id, day, days)
-SELECT user_id, date('now'), days FROM corrections WHERE days <> 0;
+SELECT user_id, :today, days FROM corrections WHERE days <> 0;
 
 ALTER TABLE users DROP COLUMN vacation_balance;

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -94,7 +95,7 @@ func openDatabase(path string) (*sqlite.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.RunMigrations(); err != nil {
+	if err := db.RunMigrations(time.Now()); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return db, nil

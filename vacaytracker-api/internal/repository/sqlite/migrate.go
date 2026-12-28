@@ -8,12 +8,14 @@ import (
 	"io/fs"
 	"log"
 	"strings"
+	"time"
 
 	"vacaytracker-api/migrations"
 )
 
-// RunMigrations executes all pending database migrations
-func (db *DB) RunMigrations() error {
+// RunMigrations executes all pending database migrations. They get the day of now as the parameter
+// :today, because SQLite only knows the day in UTC, which can be another one.
+func (db *DB) RunMigrations(now time.Time) error {
 	// Create schema_migrations table if it doesn't exist
 	if err := db.createMigrationsTable(); err != nil {
 		return fmt.Errorf("failed to create migrations table: %w", err)
@@ -50,7 +52,7 @@ func (db *DB) RunMigrations() error {
 			continue // Already applied
 		}
 
-		if err := db.executeMigration(file, version); err != nil {
+		if err := db.executeMigration(file, version, sql.Named("today", now.Format(time.DateOnly))); err != nil {
 			return fmt.Errorf("failed to execute migration %s: %w", file, err)
 		}
 
@@ -111,8 +113,9 @@ func extractVersion(filename string) string {
 	return version
 }
 
-// executeMigration executes a single migration file within a transaction
-func (db *DB) executeMigration(filename, version string) error {
+// executeMigration executes a single migration file within a transaction. Every statement gets the
+// parameters that it uses.
+func (db *DB) executeMigration(filename, version string, params ...any) error {
 	// Read migration file
 	content, err := fs.ReadFile(migrations.Files, filename)
 	if err != nil {
@@ -122,7 +125,7 @@ func (db *DB) executeMigration(filename, version string) error {
 	// Execute migration within a transaction
 	return db.transaction(context.Background(), func(tx *sql.Tx) error {
 		// Execute the migration SQL
-		if _, err := tx.Exec(string(content)); err != nil {
+		if _, err := tx.Exec(string(content), params...); err != nil {
 			return fmt.Errorf("failed to execute migration SQL: %w", err)
 		}
 

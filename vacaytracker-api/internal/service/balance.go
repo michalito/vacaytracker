@@ -50,18 +50,3 @@ func requireDays(ctx context.Context, tx repository.Repositories, settings *doma
 	}
 	return nil
 }
-
-// setDaysLeft corrects a user's balance so that the given number of days is left in the current
-// vacation year. The new number takes back every approval since the admin looked at the balance, so
-// a caller that says which balance it expected is refused if the user has another one.
-func setDaysLeft(ctx context.Context, tx repository.Repositories, userID string, days int, expected *int, today time.Time) error {
-	user, err := currentBalance(ctx, tx, userID, today)
-	if err != nil {
-		return err
-	}
-	left := user.Balance.Left()
-	if expected != nil && *expected != left {
-		return dto.ErrBalanceChangedError(left)
-	}
-	return tx.Balances.Correct(ctx, userID, today, days-left)
-}

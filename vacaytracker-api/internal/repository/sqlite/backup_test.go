@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,7 +22,7 @@ func newDatabase(t *testing.T) (db *sqlite.DB, path string) {
 	db, err := sqlite.New(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
-	require.NoError(t, db.RunMigrations())
+	require.NoError(t, db.RunMigrations(time.Now()))
 	testutil.CreateTestUser(t, sqlite.NewUserRepository(db), "anna", "anna@test.com", "Anna", domain.RoleAdmin, 20)
 	return db, path
 }
@@ -39,7 +40,7 @@ func TestRunMigrations_LeaveOtherApplicationsAlone(t *testing.T) {
 			_, err = db.Exec(schema)
 			require.NoError(t, err)
 
-			assert.ErrorContains(t, db.RunMigrations(), "belongs to another application")
+			assert.ErrorContains(t, db.RunMigrations(time.Now()), "belongs to another application")
 
 			var ours bool
 			require.NoError(t, db.QueryRow("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'vacation_requests')").Scan(&ours))
@@ -56,8 +57,8 @@ func TestRunMigrations_ContinueAnInterruptedStart(t *testing.T) {
 	_, err = db.Exec("CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))")
 	require.NoError(t, err)
 
-	require.NoError(t, db.RunMigrations())
-	assert.NoError(t, db.RunMigrations())
+	require.NoError(t, db.RunMigrations(time.Now()))
+	assert.NoError(t, db.RunMigrations(time.Now()))
 }
 
 func TestBackup_OfARunningServer(t *testing.T) {
@@ -76,7 +77,7 @@ func TestBackup_OfARunningServer(t *testing.T) {
 	copied, err := sqlite.New(target)
 	require.NoError(t, err)
 	defer copied.Close()
-	require.NoError(t, copied.RunMigrations())
+	require.NoError(t, copied.RunMigrations(time.Now()))
 	anna, err := sqlite.NewUserRepository(copied).GetByID(ctx, "anna")
 	require.NoError(t, err)
 	require.NotNil(t, anna)

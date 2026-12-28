@@ -23,7 +23,7 @@ func SetupTestDB(t *testing.T) *sqlite.DB {
 	db, err := sqlite.New(dbPath)
 	require.NoError(t, err)
 
-	require.NoError(t, db.RunMigrations())
+	require.NoError(t, db.RunMigrations(time.Now()))
 
 	t.Cleanup(func() {
 		db.Close()
