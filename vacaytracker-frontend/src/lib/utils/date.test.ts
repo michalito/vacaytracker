@@ -11,7 +11,7 @@ import {
 	getMonday,
 	getWeekDays,
 	getCalendarGridDays,
-	getMonthsForWeek,
+	getMonthsBetween,
 	formatDateShort,
 	formatDateMedium,
 	formatDateLong,
@@ -334,31 +334,26 @@ describe('getCalendarGridDays', () => {
 	});
 });
 
-describe('getMonthsForWeek', () => {
-	it('returns a single month for a week fully within one month', () => {
-		// June 4, 2025 => week Mon Jun 2 - Sun Jun 8 (all in June)
-		const date = new Date(2025, 5, 4);
-		const months = getMonthsForWeek(date);
-		expect(months).toHaveLength(1);
-		expect(months[0]).toEqual({ month: 6, year: 2025 });
+describe('getMonthsBetween', () => {
+	it('returns one month for days within it', () => {
+		expect(getMonthsBetween(new Date(2025, 5, 1), new Date(2025, 5, 30))).toEqual([
+			{ month: 6, year: 2025 }
+		]);
 	});
 
-	it('returns two months for a week spanning a month boundary', () => {
-		// June 30, 2025 => week Mon Jun 30 - Sun Jul 6
-		const date = new Date(2025, 5, 30);
-		const months = getMonthsForWeek(date);
-		expect(months).toHaveLength(2);
-		expect(months[0]).toEqual({ month: 6, year: 2025 });
-		expect(months[1]).toEqual({ month: 7, year: 2025 });
+	it('returns both months when the last day is the first of the next one', () => {
+		expect(getMonthsBetween(new Date(2025, 5, 30), new Date(2025, 6, 1))).toEqual([
+			{ month: 6, year: 2025 },
+			{ month: 7, year: 2025 }
+		]);
 	});
 
-	it('returns two months for a week spanning a year boundary', () => {
-		// Dec 31, 2025 is a Wednesday => week Mon Dec 29 - Sun Jan 4, 2026
-		const date = new Date(2025, 11, 31);
-		const months = getMonthsForWeek(date);
-		expect(months).toHaveLength(2);
-		expect(months[0]).toEqual({ month: 12, year: 2025 });
-		expect(months[1]).toEqual({ month: 1, year: 2026 });
+	it('crosses the end of a year', () => {
+		expect(getMonthsBetween(new Date(2025, 11, 31), new Date(2026, 1, 1))).toEqual([
+			{ month: 12, year: 2025 },
+			{ month: 1, year: 2026 },
+			{ month: 2, year: 2026 }
+		]);
 	});
 });
 

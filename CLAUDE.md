@@ -137,7 +137,7 @@ export const someStore = createSomeStore();
 - `vacation.usedDays` (approved, started this year) and `vacation.upcomingDays` (approved, not started) only split up what was already deducted.
 - Change requests, balances and users through the stores, not the API modules: each change reloads what depends on it (requests, balance, users, pending list, team calendar). The answer to a change may be shown at once, but only a fetch that started after it is final: something else can have changed in the meantime. When the server refuses because the data was out of date (`isStateConflict`), the store reloads it and rethrows, so show the server's message.
 - Fetches overlap. Use `createSequence()` (`#lib/utils/sequence.js`) to drop the answer to any fetch but the latest.
-- A failed refresh keeps the old data visible. Pages say so with `ui/LoadError.svelte` (`vacation.error`, `admin.errors`, `calendar.currentMonthError`).
+- A failed refresh keeps the old data visible. Pages say so with `ui/LoadError.svelte` (`vacation.error`, `admin.errors`, `calendar.overviewError`).
 - `admin.users` is one page of a filtered list. Figures about the whole team come from the API (`admin.pagination.total`, `admin.totalBalance`).
 - Stores outlive navigation, so signing out does a full page load (`restartAtLogin()`).
 - Stores also outlive a test, but not a test file: reset them with `vi.resetModules()` or give the scenario its own file. `npx vitest run --sequence.shuffle.tests` finds tests that depend on their order.

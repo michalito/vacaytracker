@@ -43,6 +43,11 @@ const own: VacationRequest = {
 };
 
 const bobs: TeamVacation = { ...dates, id: 'v1', userId: 'u3', userName: 'Bob Jones' };
+const alices: TeamVacation = { ...dates, id: 'v2', userId: 'u2', userName: 'Alice Smith' };
+
+function figure(label: string) {
+	return screen.getByText(label).parentElement;
+}
 
 describe('dashboard page left open overnight', () => {
 	beforeEach(() => {
@@ -56,10 +61,11 @@ describe('dashboard page left open overnight', () => {
 
 	it('moves on to the new day and month without being touched', async () => {
 		vi.mocked(authApi.login).mockResolvedValue({ token: 'token', user: captain });
+		let july = [bobs];
 		vi.mocked(calendarApi.getMonth).mockImplementation(async (month, year) => ({
 			month,
 			year,
-			vacations: month === 7 ? [bobs] : []
+			vacations: month === 7 ? july : []
 		}));
 		vi.mocked(settingsApi.getPublic).mockRejectedValue(new Error('not needed'));
 		vi.mocked(vacationApi.list).mockResolvedValue({
@@ -79,8 +85,11 @@ describe('dashboard page left open overnight', () => {
 		expect(await screen.findByText('days upcoming')).toBeInTheDocument();
 		expect(screen.getByText('Next escape: Jul 1-3')).toBeInTheDocument();
 		expect(await screen.findByText('No one is currently on vacation')).toBeInTheDocument();
+		expect(figure('On Leave Today')).toHaveTextContent('0');
+		expect(figure('Upcoming This Week')).toHaveTextContent('1'); // it starts next month
 
-		vi.advanceTimersByTime(3 * 60 * 1000);
+		july = [bobs, alices]; // approved while nobody looks at the page
+		vi.advanceTimersByTime(8 * 60 * 60 * 1000);
 
 		expect(await screen.findByText('days used this year')).toBeInTheDocument();
 		expect(screen.queryByText('days upcoming')).not.toBeInTheDocument();
@@ -88,6 +97,11 @@ describe('dashboard page left open overnight', () => {
 		expect(
 			await screen.findByRole('button', { name: "Bob Jones's vacation details" })
 		).toBeInTheDocument();
+		expect(
+			await screen.findByRole('button', { name: "Alice Smith's vacation details" })
+		).toBeInTheDocument();
+		expect(figure('On Leave Today')).toHaveTextContent('2');
+		expect(figure('Upcoming This Week')).toHaveTextContent('0');
 		expect(screen.queryByText('No one is currently on vacation')).not.toBeInTheDocument();
 	});
 });

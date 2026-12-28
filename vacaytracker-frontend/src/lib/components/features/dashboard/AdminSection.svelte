@@ -12,7 +12,7 @@
 
 	interface Props {
 		isLoading?: boolean;
-		/** Null if they have not been loaded. */
+		/** At least those of the next seven days; null if they have not been loaded. */
 		teamVacations?: TeamVacation[] | null;
 	}
 

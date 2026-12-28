@@ -141,23 +141,14 @@ export function getCalendarGridDays(year: number, month: number): CalendarDay[] 
 	return days;
 }
 
-// Get the months needed for a week view (handles month boundaries)
-export function getMonthsForWeek(date: Date): { month: number; year: number }[] {
-	const start = getMonday(date);
-	const end = addDays(start, 6);
+/** The months that the days from start to end fall in. */
+export function getMonthsBetween(start: Date, end: Date): { month: number; year: number }[] {
 	const months: { month: number; year: number }[] = [];
-
-	const startMonth = start.getMonth() + 1;
-	const startYear = start.getFullYear();
-	months.push({ month: startMonth, year: startYear });
-
-	const endMonth = end.getMonth() + 1;
-	const endYear = end.getFullYear();
-
-	if (startMonth !== endMonth || startYear !== endYear) {
-		months.push({ month: endMonth, year: endYear });
+	let first = new Date(start.getFullYear(), start.getMonth(), 1);
+	while (first <= end) {
+		months.push({ month: first.getMonth() + 1, year: first.getFullYear() });
+		first = addMonths(first, 1);
 	}
-
 	return months;
 }
 
