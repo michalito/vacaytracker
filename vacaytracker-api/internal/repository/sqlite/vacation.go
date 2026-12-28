@@ -141,8 +141,8 @@ func (r *VacationRepository) DeletePending(ctx context.Context, id string) error
 	return requireRow(result, repository.ErrNotPending)
 }
 
-// GetMonthlyStats counts the requests that were submitted in the month that begins at the given time
-func (r *VacationRepository) GetMonthlyStats(ctx context.Context, month time.Time) (*repository.MonthlyStats, error) {
+// GetStats counts the requests that were submitted from one time until just before another
+func (r *VacationRepository) GetStats(ctx context.Context, from, until time.Time) (*repository.RequestStats, error) {
 	query := `
 		SELECT
 			COUNT(*) as total,
@@ -154,10 +154,10 @@ func (r *VacationRepository) GetMonthlyStats(ctx context.Context, month time.Tim
 		WHERE created_at >= ? AND created_at < ?
 	`
 
-	var stats repository.MonthlyStats
+	var stats repository.RequestStats
 	err := r.db.QueryRowContext(ctx, query,
-		month.UTC().Format(time.DateTime),
-		month.AddDate(0, 1, 0).UTC().Format(time.DateTime),
+		from.UTC().Format(time.DateTime),
+		until.UTC().Format(time.DateTime),
 	).Scan(
 		&stats.TotalSubmitted,
 		&stats.TotalApproved,
@@ -166,7 +166,7 @@ func (r *VacationRepository) GetMonthlyStats(ctx context.Context, month time.Tim
 		&stats.DaysApproved,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get monthly stats: %w", err)
+		return nil, fmt.Errorf("failed to count the requests of a period: %w", err)
 	}
 
 	return &stats, nil

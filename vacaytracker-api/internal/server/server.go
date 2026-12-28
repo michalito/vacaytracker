@@ -47,7 +47,7 @@ func New(ctx context.Context, cfg *config.Config, db *sqlite.DB) (*Server, error
 	}
 
 	emailService := service.NewEmailService(cfg, userRepo)
-	newsletterService := service.NewNewsletterService(userRepo, vacationRepo, settingsRepo, emailService)
+	newsletterService := service.NewNewsletterService(db, emailService)
 
 	router, err := newRouter(cfg, authService, handlers{
 		health:   handler.NewHealthHandler(),

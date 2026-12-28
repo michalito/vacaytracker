@@ -29,8 +29,6 @@
 
 		if (!password) {
 			errors.password = 'Password is required';
-		} else if (password.length < 6) {
-			errors.password = 'Password must be at least 6 characters';
 		}
 
 		const isValid = Object.keys(errors).length === 0;
@@ -133,6 +131,7 @@
 					placeholder="you@company.com"
 					bind:value={email}
 					error={errors.email}
+					autocomplete="username"
 					required
 				/>
 
@@ -142,6 +141,7 @@
 					placeholder="Enter your password"
 					bind:value={password}
 					error={errors.password}
+					autocomplete="current-password"
 					showPasswordToggle
 					required
 				/>
@@ -180,7 +180,7 @@
 			<!-- Footer -->
 			<div class="px-8 py-4 bg-ocean-50/50 border-t border-ocean-100/50">
 				<p class="text-center text-sm text-ocean-600">
-					Contact your administrator if you need access
+					Contact your administrator if you need access or forgot your password
 				</p>
 			</div>
 		</div>

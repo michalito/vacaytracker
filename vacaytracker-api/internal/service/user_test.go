@@ -53,6 +53,110 @@ func requireAppError(t *testing.T, err error, code string) {
 }
 
 // ============================================
+// SetPassword
+// ============================================
+
+func TestUserSetPassword(t *testing.T) {
+	ctx := context.Background()
+	f := newUserFixture(t)
+	auth := service.NewAuthService(f.users, "test-secret-key-for-jwt-signing")
+	oldToken, _, err := auth.Login(ctx, "emp@test.com", "password123")
+	require.NoError(t, err)
+
+	user, err := f.SetPassword(ctx, "emp", "a new password", "admin")
+
+	require.NoError(t, err)
+	assert.Equal(t, "emp@test.com", user.Email)
+	_, _, err = auth.Login(ctx, "emp@test.com", "password123")
+	requireAppError(t, err, dto.ErrInvalidCredentials)
+	_, _, err = auth.Login(ctx, "emp@test.com", "a new password")
+	require.NoError(t, err)
+	claims, err := auth.ParseToken(oldToken)
+	require.NoError(t, err)
+	_, err = auth.Authenticate(ctx, claims)
+	requireAppError(t, err, dto.ErrAuthTokenInvalid)
+}
+
+func TestUserSetPassword_Refused(t *testing.T) {
+	f := newUserFixture(t)
+	for name, tt := range map[string]struct{ id, password, code string }{
+		// It would work without the current password
+		"for oneself":  {"admin", "a new password", dto.ErrForbidden},
+		"unknown user": {"nobody", "a new password", dto.ErrUserNotFound},
+		"too short":    {"emp", "1234567", dto.ErrValidation},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := f.SetPassword(context.Background(), tt.id, tt.password, "admin")
+			requireAppError(t, err, tt.code)
+		})
+	}
+	auth := service.NewAuthService(f.users, "test-secret-key-for-jwt-signing")
+	for _, email := range []string{"emp@test.com", "admin@test.com"} {
+		_, _, err := auth.Login(context.Background(), email, "password123")
+		assert.NoError(t, err)
+	}
+}
+
+// readHook calls a function after a user was read
+type readHook struct {
+	repository.UserRepository
+	after func()
+}
+
+func (r *readHook) GetByID(ctx context.Context, id string) (*domain.User, error) {
+	user, err := r.UserRepository.GetByID(ctx, id)
+	r.after()
+	return user, err
+}
+
+// Hashing the password takes a moment, in which another admin can edit or delete the user
+func TestUserSetPassword_WhileTheUserChanges(t *testing.T) {
+	ctx := context.Background()
+	f := newUserFixture(t)
+	users := &readHook{UserRepository: f.users}
+	auth := service.NewAuthService(f.users, "test-secret-key-for-jwt-signing")
+	svc := service.NewUserService(users, f.db, auth)
+
+	users.after = func() {
+		_, err := f.Update(ctx, "emp", dto.UpdateUserRequest{Email: "moved@test.com"}, "admin")
+		require.NoError(t, err)
+	}
+	user, err := svc.SetPassword(ctx, "emp", "a new password", "admin")
+	require.NoError(t, err)
+	assert.Equal(t, "moved@test.com", user.Email, "gets the password")
+	_, _, err = auth.Login(ctx, "moved@test.com", "a new password")
+	require.NoError(t, err)
+
+	users.after = func() { require.NoError(t, f.Delete(ctx, "emp", "admin")) }
+	_, err = svc.SetPassword(ctx, "emp", "another password", "admin")
+	requireAppError(t, err, dto.ErrUserNotFound)
+}
+
+// ============================================
+// ResetPassword (the command for whoever runs the server)
+// ============================================
+
+func TestResetPassword(t *testing.T) {
+	ctx := context.Background()
+	f := newUserFixture(t)
+	auth := service.NewAuthService(f.users, "test-secret-key-for-jwt-signing")
+
+	password, err := auth.ResetPassword(ctx, "Admin@test.com")
+	require.NoError(t, err)
+	_, _, err = auth.Login(ctx, "admin@test.com", password)
+	require.NoError(t, err)
+	_, _, err = auth.Login(ctx, "admin@test.com", "password123")
+	requireAppError(t, err, dto.ErrInvalidCredentials)
+
+	another, err := auth.ResetPassword(ctx, "admin@test.com")
+	require.NoError(t, err)
+	assert.NotEqual(t, password, another)
+
+	_, err = auth.ResetPassword(ctx, "nobody@test.com")
+	requireAppError(t, err, dto.ErrUserNotFound)
+}
+
+// ============================================
 // Create
 // ============================================
 

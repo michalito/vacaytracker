@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { authApi } from '#lib/api/auth.js';
 	import { toast } from '#lib/stores/toast.svelte.js';
+	import { getPasswordError } from '#lib/utils/limits.js';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Card from '#lib/components/ui/Card.svelte';
@@ -25,8 +26,8 @@
 
 		if (!newPassword) {
 			errors.newPassword = 'New password is required';
-		} else if (newPassword.length < 8) {
-			errors.newPassword = 'Password must be at least 8 characters';
+		} else {
+			errors.newPassword = getPasswordError(newPassword);
 		}
 
 		if (!confirmPassword) {
@@ -35,7 +36,7 @@
 			errors.confirmPassword = 'Passwords do not match';
 		}
 
-		return Object.keys(errors).length === 0;
+		return Object.values(errors).every((error) => !error);
 	}
 
 	function resetForm() {
@@ -79,6 +80,7 @@
 			placeholder="Enter your current password"
 			bind:value={currentPassword}
 			error={errors.currentPassword}
+			autocomplete="current-password"
 			required
 		/>
 
@@ -88,6 +90,7 @@
 			placeholder="Enter your new password"
 			bind:value={newPassword}
 			error={errors.newPassword}
+			autocomplete="new-password"
 			required
 		/>
 
@@ -97,6 +100,7 @@
 			placeholder="Confirm your new password"
 			bind:value={confirmPassword}
 			error={errors.confirmPassword}
+			autocomplete="new-password"
 			required
 		/>
 

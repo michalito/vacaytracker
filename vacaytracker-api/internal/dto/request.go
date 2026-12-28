@@ -4,17 +4,18 @@ package dto
 // Authentication Requests
 // ============================================
 
-// LoginRequest represents the login request body
+// LoginRequest represents the login request body. It has no minimum length for the password: a
+// rule for new passwords must not lock out those who have an older one.
 type LoginRequest struct {
 	Email    string `json:"email" binding:"required,email"`
-	Password string `json:"password" binding:"required,min=6,max=72"`
+	Password string `json:"password" binding:"required,max=72"`
 }
 
 // ChangePasswordRequest represents the password change request body. A new password has no line
 // breaks, because browsers leave them out of password fields.
 type ChangePasswordRequest struct {
 	CurrentPassword string `json:"currentPassword" binding:"required"`
-	NewPassword     string `json:"newPassword" binding:"required,min=6,max=72,excludesall=\r\n"`
+	NewPassword     string `json:"newPassword" binding:"required,min=8,max=72,excludesall=\r\n"`
 }
 
 // UpdateEmailPreferencesRequest represents the email preferences update request
@@ -31,7 +32,7 @@ type UpdateEmailPreferencesRequest struct {
 // CreateUserRequest represents the user creation request body
 type CreateUserRequest struct {
 	Email           string `json:"email" binding:"required,email,browser_email"`
-	Password        string `json:"password" binding:"required,min=6,max=72,excludesall=\r\n"`
+	Password        string `json:"password" binding:"required,min=8,max=72,excludesall=\r\n"`
 	Name            string `json:"name" binding:"required,min=1,max=100"`
 	Role            string `json:"role" binding:"required,oneof=admin employee"`
 	VacationBalance *int   `json:"vacationBalance" binding:"omitempty,min=0,max=365"`
@@ -50,6 +51,11 @@ type UpdateUserRequest struct {
 	StartDate *string `json:"startDate,omitempty" binding:"omitempty,len=0|datetime=2006-01-02"`
 }
 
+// SetPasswordRequest is the new password an admin gives to somebody who forgot theirs
+type SetPasswordRequest struct {
+	Password string `json:"password" binding:"required,min=8,max=72,excludesall=\r\n"`
+}
+
 // UpdateVacationBalanceRequest represents the balance update request.
 // The balance is a pointer because "required" rejects a plain int that is 0.
 type UpdateVacationBalanceRequest struct {
@@ -62,6 +68,11 @@ type UpdateVacationBalanceRequest struct {
 // ResetBalancesRequest confirms the number of days that every employee will have
 type ResetBalancesRequest struct {
 	ExpectedDefault *int `json:"expectedDefault" binding:"required"`
+}
+
+// SendNewsletterRequest confirms which newsletter is sent: its frequency decides what it is about
+type SendNewsletterRequest struct {
+	ExpectedFrequency string `json:"expectedFrequency" binding:"required,oneof=weekly monthly"`
 }
 
 // ============================================
@@ -113,5 +124,5 @@ type NewsletterConfigRequest struct {
 
 // ExampleEmailRequest names the email to preview or to send as a test
 type ExampleEmailRequest struct {
-	Template string `json:"template" binding:"required,oneof=welcome request_submitted request_approved request_rejected admin_notification newsletter"`
+	Template string `json:"template" binding:"required,oneof=welcome password_reset request_submitted request_approved request_rejected admin_notification newsletter"`
 }

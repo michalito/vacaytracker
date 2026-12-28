@@ -67,6 +67,7 @@ func newRouter(cfg *config.Config, authService *service.AuthService, h handlers)
 	admin.GET("/users/:id", h.admin.GetUser)
 	admin.PUT("/users/:id", h.admin.UpdateUser)
 	admin.DELETE("/users/:id", h.admin.DeleteUser)
+	admin.PUT("/users/:id/password", h.admin.SetPassword)
 	admin.PUT("/users/:id/balance", h.admin.UpdateBalance)
 	admin.POST("/users/reset-balances", h.admin.ResetBalances)
 

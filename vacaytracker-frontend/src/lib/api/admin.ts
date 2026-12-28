@@ -7,6 +7,7 @@ import type {
 	SettingsForm,
 	CreateUserForm,
 	UpdateUserForm,
+	NewsletterConfig,
 	NewsletterPreview,
 	NewsletterSendResponse,
 	TestEmailResponse,
@@ -48,6 +49,13 @@ export const adminApi = {
 		return request(`/admin/users/${id}`, {
 			method: 'PUT',
 			body: JSON.stringify(data)
+		});
+	},
+
+	setPassword: (id: string, password: string): Promise<void> => {
+		return request(`/admin/users/${id}/password`, {
+			method: 'PUT',
+			body: JSON.stringify({ password })
 		});
 	},
 
@@ -106,8 +114,14 @@ export const adminApi = {
 	},
 
 	// Newsletter
-	sendNewsletter: (): Promise<NewsletterSendResponse> => {
-		return request('/admin/newsletter/send', { method: 'POST' });
+	/** Sends the newsletter if it still has the frequency that the admin has seen */
+	sendNewsletter: (
+		expectedFrequency: NewsletterConfig['frequency']
+	): Promise<NewsletterSendResponse> => {
+		return request('/admin/newsletter/send', {
+			method: 'POST',
+			body: JSON.stringify({ expectedFrequency })
+		});
 	},
 
 	getNewsletterPreview: (): Promise<NewsletterPreview> => {

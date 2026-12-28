@@ -179,5 +179,3 @@ Every hour the API checks whether the newsletter is due today and has not been s
 | [08-security-checklist.md](./08-security-checklist.md) | What protects what |
 | [09-deployment-guide.md](./09-deployment-guide.md) | Installation and operation |
 | [10-development-workflow.md](./10-development-workflow.md) | Branches, commits, CI |
-
-The plans from before the application was built are kept for reference and no longer match it: [03](./03-implementation-roadmap.md), [04](./04-backend-tasks.md), [05](./05-frontend-tasks.md), [`docs/features.md`](../docs/features.md) and [`docs/go.md`](../docs/go.md).

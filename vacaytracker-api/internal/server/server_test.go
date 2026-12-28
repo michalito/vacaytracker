@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 
 	"vacaytracker-api/internal/config"
 	"vacaytracker-api/internal/domain"
@@ -169,6 +170,18 @@ func TestLimits_CountPerUserAndFailedLogin(t *testing.T) {
 		require.Equal(t, http.StatusUnauthorized, a.login("anna@example.com", "wrong-password").Code)
 	}
 	assert.Equal(t, http.StatusTooManyRequests, a.login("anna@example.com", "password123").Code)
+}
+
+// Passwords from before the minimum length was raised keep working
+func TestLogin_TakesShortPasswords(t *testing.T) {
+	a := newApp(t)
+	anna := a.createUser("anna", domain.RoleEmployee)
+	hash, err := bcrypt.GenerateFromPassword([]byte("123456"), bcrypt.MinCost)
+	require.NoError(t, err)
+	require.NoError(t, a.users.UpdatePassword(context.Background(), anna.ID, anna.PasswordHash, string(hash)))
+
+	assert.Equal(t, http.StatusOK, a.login(anna.Email, "123456").Code)
+	assert.Equal(t, http.StatusUnauthorized, a.login(anna.Email, "12345").Code)
 }
 
 func TestLogin_IgnoresTheCaseOfTheEmailAddress(t *testing.T) {

@@ -6,6 +6,7 @@
 	import {
 		Mail,
 		Send,
+		KeyRound,
 		UserPlus,
 		Clock,
 		CheckCircle,
@@ -31,6 +32,13 @@
 			name: 'Welcome Email',
 			description: 'Sent to new users with login credentials',
 			icon: UserPlus,
+			color: 'text-ocean-500'
+		},
+		{
+			id: 'password_reset',
+			name: 'New Password',
+			description: 'Sent when an admin sets a new password',
+			icon: KeyRound,
 			color: 'text-ocean-500'
 		},
 		{
@@ -164,7 +172,8 @@
 		</div>
 
 		<p class="text-xs text-ocean-500 pt-2 border-t border-sand-200">
-			<strong>Note:</strong> Test emails use sample data and are sent to your admin email address.
+			<strong>Note:</strong> Test emails are sent to your admin email address. They use sample data, except
+			for the newsletter: it is today's, with the real balances.
 		</p>
 	</div>
 </Card>

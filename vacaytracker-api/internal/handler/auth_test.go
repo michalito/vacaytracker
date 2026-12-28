@@ -155,7 +155,7 @@ func TestLogin_MissingPassword(t *testing.T) {
 	router := gin.New()
 	router.POST("/api/auth/login", h.Login)
 
-	// Password is required by binding:"required,min=6,max=72"
+	// Password is required by binding:"required,max=72"
 	body := `{"email":"test@example.com"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

@@ -162,18 +162,20 @@ DB → Repositories (user, vacation, settings)
 
 **Sessions**: The JWT only names the user (`sub`) and the password it was issued for (`pwk`). `AuthMiddleware` loads the user for every request, so handlers get the current role and a deleted user or changed password ends the session at once. Never put permissions into the token.
 
+**Passwords**: New ones need 8 characters (`dto/request.go`, `HashPassword`, `getPasswordError()` in the frontend). The login takes shorter ones, or people with an older password would be locked out. Admins set a new password for others, never for themselves; `server reset-password <email>` is for the only admin.
+
 **Error handling**: Services return `*dto.AppError` (`internal/dto/errors.go`: code, message, HTTP status) for broken business rules and pass unexpected errors on unchanged. Handlers hand every service error to `respondError` (`internal/handler/respond.go`; middleware uses `AbortWithError`), which logs unexpected ones and answers 500.
 
 **Transactions**: Work that reads and then writes runs in `Transactor.WithinTx`, which hands out repositories bound to the transaction. So does reading things that must fit together, such as a user's requests and balance. The database has one connection, so using any other repository inside the function deadlocks. Write transaction bodies as plain functions (`approveRequest(ctx, tx, ...)`), not service methods, so that the service's own repositories are out of reach.
 
 **Vacation balance**: `users.vacation_balance` is the number of days left, not a yearly allowance. Approval deducts the days in the same transaction that changes the status; pending requests reserve nothing. Reviewed requests cannot be cancelled or reviewed again. `Review`, `DeletePending` and `DeductVacationBalance` check their precondition in SQL. Test these rules against `testutil.SetupTestDB`, not mocks. An admin's correction sets an absolute balance, so it carries the balance the admin saw (`expectedBalance`) and is refused with `BALANCE_CHANGED` if that is no longer the current one. In the same way, a reset of all balances carries the default the admin has confirmed (`expectedDefault`, `DEFAULT_CHANGED`).
 
-**Email**: Handlers tell the `EmailService` what happened (`RequestCreated`, `RequestReviewed`, `UserCreated`); it decides who gets which email and puts it in the outbox (`internal/service/outbox.go`), so sending never blocks or fails a request.
+**Email**: Handlers tell the `EmailService` what happened (`RequestCreated`, `RequestReviewed`, `UserCreated`, `PasswordReset`); it decides who gets which email and puts it in the outbox (`internal/service/outbox.go`), so sending never blocks or fails a request.
 - The outbox is one goroutine with a queue in memory: one email at a time, retries only for temporary errors, and one idempotency key per email so that a retry cannot deliver it twice. `Server.Run` empties it on shutdown, after the requests and the newsletter have ended. Whatever could not be sent is logged as `[EMAIL ERROR]` with its recipient.
 - Templates are the files in `internal/service/emails/`: per email an `.html` and a `.txt` that fill in the blocks of `layout.html` and `layout.txt`. A template that only contains white space does not replace a block's default. Emails, previews and test emails share `emailTemplate.render`.
 - Tests replace Resend: `newTestEmailService` in `internal/service`, `withResend` (via `RESEND_BASE_URL`) in `internal/server`.
 
-**Newsletter**: `NewsletterService.RunSchedule` checks every hour whether the newsletter is due; it runs as long as the server does. "Today" follows `TZ`. The sending date is saved before the emails are queued, so a failure can lose a newsletter but not send it every hour. A lock keeps the schedule and an admin from sending it at the same time.
+**Newsletter**: `NewsletterService.RunSchedule` checks every hour whether the newsletter is due; it runs as long as the server does. "Today" follows `TZ`. The sending date is saved before the emails are queued, so a failure can lose a newsletter but not send it every hour. A lock keeps the schedule and an admin from sending it at the same time. An admin sends the newsletter with the frequency they have seen (`expectedFrequency`), and is refused with `FREQUENCY_CHANGED` if that is no longer the saved one. Everything in it, the recipients and the frequency included, is read in one transaction (`edition`). The numbers are those of the last complete week or month, depending on the frequency. Only admins get the list of low balances (`renderFor`).
 
 **Migrations**: SQL files in `migrations/`, embedded in the program and run at server startup.
 
@@ -275,8 +277,6 @@ The `aidocs/` directory describes the application as it is. Update it together w
 - `08-security-checklist.md` — What protects what, known limitations
 - `09-deployment-guide.md` — Installation, settings, update, backup
 - `10-development-workflow.md` — Branches, commits, CI
-
-`03-implementation-roadmap.md`, `04-backend-tasks.md`, `05-frontend-tasks.md`, `docs/features.md` and `docs/go.md` are the plans from before the application was built. They are outdated: do not follow or update them.
 
 ## Important Guidelines
 

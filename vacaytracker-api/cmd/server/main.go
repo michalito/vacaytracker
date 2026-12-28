@@ -1,13 +1,15 @@
 // Command server runs the VacayTracker API, configured with environment variables.
 //
-//	server                 runs the API
-//	server migrate         only brings the database to the current version
-//	server backup <file>   writes a copy of the database, also while the API is running
+//	server                          runs the API
+//	server migrate                  only brings the database to the current version
+//	server backup <file>            writes a copy of the database, also while the API is running
+//	server reset-password <email>   gives a user a random password and prints it
 package main
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -18,6 +20,7 @@ import (
 	"vacaytracker-api/internal/config"
 	"vacaytracker-api/internal/repository/sqlite"
 	"vacaytracker-api/internal/server"
+	"vacaytracker-api/internal/service"
 )
 
 func main() {
@@ -42,9 +45,25 @@ func run(ctx context.Context, args []string) error {
 		return db.Close()
 	case len(args) == 2 && args[0] == "backup":
 		return sqlite.Backup(ctx, config.Load().DBPath, args[1])
+	case len(args) == 2 && args[0] == "reset-password":
+		return resetPassword(ctx, config.Load(), args[1])
 	default:
-		return errors.New("usage: server [migrate | backup <file>]")
+		return errors.New("usage: server [migrate | backup <file> | reset-password <email>]")
 	}
+}
+
+func resetPassword(ctx context.Context, cfg *config.Config, email string) error {
+	db, err := openDatabase(cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	auth := service.NewAuthService(sqlite.NewUserRepository(db), cfg.JWTSecret)
+	password, err := auth.ResetPassword(ctx, email)
+	if err := errors.Join(err, db.Close()); err != nil {
+		return err
+	}
+	fmt.Println("New password:", password)
+	return nil
 }
 
 func serve(ctx context.Context, cfg *config.Config) error {

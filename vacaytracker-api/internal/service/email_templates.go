@@ -20,14 +20,16 @@ var emailFiles embed.FS
 // The names are also the ones the API uses for previews and test emails
 var (
 	welcomeEmail           = parseEmailTemplate("welcome", "Welcome to VacayTracker!")
+	passwordResetEmail     = parseEmailTemplate("password_reset", "Your New VacayTracker Password")
 	requestSubmittedEmail  = parseEmailTemplate("request_submitted", "Vacation Request Submitted")
 	requestApprovedEmail   = parseEmailTemplate("request_approved", "Vacation Request Approved!")
 	requestRejectedEmail   = parseEmailTemplate("request_rejected", "Vacation Request Update")
 	adminNotificationEmail = parseEmailTemplate("admin_notification", "New Vacation Request Pending")
-	newsletterEmail        = parseEmailTemplate("newsletter", "VacayTracker Monthly Summary")
+	newsletterEmail        = parseEmailTemplate("newsletter", "VacayTracker {{.Title}}")
 )
 
-type welcomeEmailData struct {
+// credentialsEmailData is what a user needs to sign in
+type credentialsEmailData struct {
 	UserName     string
 	UserEmail    string
 	TempPassword string
@@ -45,13 +47,18 @@ type requestEmailData struct {
 
 type newsletterData struct {
 	UserName string
-	// Period is the month of the statistics
+	// DaysLeft is the reader's own balance
+	DaysLeft int
+	// Title says how often the newsletter comes
+	Title string
+	// Period is the month or the week of the statistics
 	Period string
-	Stats  *repository.MonthlyStats
+	Stats  *repository.RequestStats
 	// Upcoming are the approved vacations from today until UpcomingUntil
 	Upcoming      []*domain.TeamVacation
 	UpcomingUntil string
-	LowBalance    []*domain.User
+	// LowBalance are the employees with few days left, if the reader is an admin
+	LowBalance []*domain.User
 }
 
 // EmailContent is an email without its recipient
@@ -63,7 +70,7 @@ type EmailContent struct {
 
 type emailTemplate struct {
 	name    string
-	subject string
+	subject *texttemplate.Template
 	html    *htmltemplate.Template
 	text    *texttemplate.Template
 }
@@ -72,25 +79,28 @@ type emailTemplate struct {
 func parseEmailTemplate(name, subject string) *emailTemplate {
 	return &emailTemplate{
 		name:    name,
-		subject: subject,
+		subject: texttemplate.Must(texttemplate.New("subject").Parse(subject)),
 		html:    htmltemplate.Must(htmltemplate.ParseFS(emailFiles, "emails/layout.html", "emails/"+name+".html")),
 		text:    texttemplate.Must(texttemplate.ParseFS(emailFiles, "emails/layout.txt", "emails/"+name+".txt")),
 	}
 }
 
 func (t *emailTemplate) render(appURL string, data any) (*EmailContent, error) {
+	var subject, html, text strings.Builder
+	if err := t.subject.Execute(&subject, data); err != nil {
+		return nil, fmt.Errorf("failed to render the subject of the %s email: %w", t.name, err)
+	}
 	page := struct {
 		Subject string
 		AppURL  string
 		Data    any
-	}{t.subject, appURL, data}
+	}{subject.String(), appURL, data}
 
-	var html, text strings.Builder
 	if err := t.html.Execute(&html, page); err != nil {
 		return nil, fmt.Errorf("failed to render the %s email: %w", t.name, err)
 	}
 	if err := t.text.Execute(&text, page); err != nil {
 		return nil, fmt.Errorf("failed to render the text of the %s email: %w", t.name, err)
 	}
-	return &EmailContent{Subject: t.subject, HTML: html.String(), Text: text.String()}, nil
+	return &EmailContent{Subject: subject.String(), HTML: html.String(), Text: text.String()}, nil
 }

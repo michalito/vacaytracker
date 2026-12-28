@@ -8,6 +8,7 @@
 	import Pagination from '#lib/components/ui/Pagination.svelte';
 	import UserTable from '#lib/components/features/admin/UserTable.svelte';
 	import UserModal from '#lib/components/features/admin/UserModal.svelte';
+	import PasswordModal from '#lib/components/features/admin/PasswordModal.svelte';
 	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
 	import LoadError from '#lib/components/ui/LoadError.svelte';
 	import Skeleton from '#lib/components/ui/Skeleton.svelte';
@@ -24,6 +25,8 @@
 	let roleFilter = $state<'all' | Role>('all');
 	let isUserModalOpen = $state(false);
 	let editingUser = $state<User | null>(null);
+	let passwordUser = $state<User | null>(null);
+	let isPasswordOpen = $state(false);
 	let deletingUser = $state<User | null>(null);
 	let isDeleteOpen = $state(false);
 	let isDeleting = $state(false);
@@ -55,6 +58,11 @@
 	function openEditModal(user: User) {
 		editingUser = user;
 		isUserModalOpen = true;
+	}
+
+	function openPasswordModal(user: User) {
+		passwordUser = user;
+		isPasswordOpen = true;
 	}
 
 	function openDeleteModal(user: User) {
@@ -149,7 +157,12 @@
 				</div>
 			{/if}
 		{:else}
-			<UserTable users={admin.users} onEdit={openEditModal} onDelete={openDeleteModal} />
+			<UserTable
+				users={admin.users}
+				onEdit={openEditModal}
+				onSetPassword={openPasswordModal}
+				onDelete={openDeleteModal}
+			/>
 
 			{#if admin.pagination.totalPages > 1}
 				<div class="mt-4 pt-4 border-t border-sand-200">
@@ -177,6 +190,12 @@
 	user={editingUser}
 	defaultVacationDays={admin.settings?.defaultVacationDays}
 	onClosed={() => (editingUser = null)}
+/>
+
+<PasswordModal
+	bind:open={isPasswordOpen}
+	user={passwordUser}
+	onClosed={() => (passwordUser = null)}
 />
 
 <ConfirmDialog

@@ -151,15 +151,15 @@ func (m *MockUserRepository) UpdateAllBalances(ctx context.Context, balance int)
 
 // MockVacationRepository is a mock implementation of repository.VacationRepository.
 type MockVacationRepository struct {
-	CreateFn          func(ctx context.Context, req *domain.VacationRequest) error
-	GetByIDFn         func(ctx context.Context, id string) (*domain.VacationRequest, error)
-	ListByUserFn      func(ctx context.Context, userID string, status *domain.VacationStatus, year *int) ([]*domain.VacationRequest, error)
-	ListPendingFn     func(ctx context.Context) ([]*domain.VacationRequest, error)
-	ListTeamFn        func(ctx context.Context, from, to string) ([]*domain.TeamVacation, error)
-	ReviewFn          func(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error
-	DeletePendingFn   func(ctx context.Context, id string) error
-	HasOverlapFn      func(ctx context.Context, userID, startDate, endDate string, statuses ...domain.VacationStatus) (bool, error)
-	GetMonthlyStatsFn func(ctx context.Context, month time.Time) (*repository.MonthlyStats, error)
+	CreateFn        func(ctx context.Context, req *domain.VacationRequest) error
+	GetByIDFn       func(ctx context.Context, id string) (*domain.VacationRequest, error)
+	ListByUserFn    func(ctx context.Context, userID string, status *domain.VacationStatus, year *int) ([]*domain.VacationRequest, error)
+	ListPendingFn   func(ctx context.Context) ([]*domain.VacationRequest, error)
+	ListTeamFn      func(ctx context.Context, from, to string) ([]*domain.TeamVacation, error)
+	ReviewFn        func(ctx context.Context, id string, status domain.VacationStatus, reviewedBy string, rejectionReason *string) error
+	DeletePendingFn func(ctx context.Context, id string) error
+	HasOverlapFn    func(ctx context.Context, userID, startDate, endDate string, statuses ...domain.VacationStatus) (bool, error)
+	GetStatsFn      func(ctx context.Context, from, until time.Time) (*repository.RequestStats, error)
 }
 
 func (m *MockVacationRepository) Create(ctx context.Context, req *domain.VacationRequest) error {
@@ -218,11 +218,11 @@ func (m *MockVacationRepository) HasOverlap(ctx context.Context, userID, startDa
 	return false, nil
 }
 
-func (m *MockVacationRepository) GetMonthlyStats(ctx context.Context, month time.Time) (*repository.MonthlyStats, error) {
-	if m.GetMonthlyStatsFn != nil {
-		return m.GetMonthlyStatsFn(ctx, month)
+func (m *MockVacationRepository) GetStats(ctx context.Context, from, until time.Time) (*repository.RequestStats, error) {
+	if m.GetStatsFn != nil {
+		return m.GetStatsFn(ctx, from, until)
 	}
-	return &repository.MonthlyStats{}, nil
+	return &repository.RequestStats{}, nil
 }
 
 // MockSettingsRepository is a mock implementation of repository.SettingsRepository.

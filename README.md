@@ -61,12 +61,13 @@ VacayTracker sends emails with [Resend](https://resend.com). Without the setting
 | Email | Who gets it |
 |-------|-------------|
 | Welcome | A new user, with their temporary password |
+| New password | A user whose password an admin has replaced |
 | Request submitted | The employee who submitted it |
 | Request approved, request rejected | The employee, once an admin has decided |
 | New request | The admins |
 | Newsletter | Everybody who subscribed to it |
 
-Except for the welcome email, people choose in their settings which ones they want.
+Except for the two with a password, people choose in their settings which ones they want.
 
 1. Create an account at [resend.com](https://resend.com) and an API key.
 2. Verify your domain there. To try it out without a domain, use `onboarding@resend.dev` as the sender. Resend then only delivers to the address of your own account.
@@ -135,4 +136,4 @@ npm run build
 
 ## License
 
-MIT
+[MIT](LICENSE)

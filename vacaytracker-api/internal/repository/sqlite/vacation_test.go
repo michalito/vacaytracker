@@ -587,10 +587,10 @@ func TestVacationHasOverlap_VariousPatterns(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// GetMonthlyStats
+// GetStats
 // ---------------------------------------------------------------------------
 
-func TestVacationGetMonthlyStats(t *testing.T) {
+func TestVacationGetStats(t *testing.T) {
 	_, userRepo, vacRepo := setupRepos(t)
 	ctx := context.Background()
 
@@ -604,7 +604,7 @@ func TestVacationGetMonthlyStats(t *testing.T) {
 
 	// They were submitted just now
 	now := time.Now().UTC()
-	stats, err := vacRepo.GetMonthlyStats(ctx, time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC))
+	stats, err := vacRepo.GetStats(ctx, now.Add(-time.Hour), now.Add(time.Hour))
 	require.NoError(t, err)
 	require.NotNil(t, stats)
 
@@ -617,7 +617,7 @@ func TestVacationGetMonthlyStats(t *testing.T) {
 }
 
 // The database keeps UTC, but a month begins and ends at midnight where the company is
-func TestVacationGetMonthlyStats_FollowsTheTimeZone(t *testing.T) {
+func TestVacationGetStats_FollowsTheTimeZone(t *testing.T) {
 	db, userRepo, vacRepo := setupRepos(t)
 	athens, err := time.LoadLocation("Europe/Athens")
 	require.NoError(t, err)
@@ -635,22 +635,24 @@ func TestVacationGetMonthlyStats_FollowsTheTimeZone(t *testing.T) {
 	}
 
 	for month, want := range map[time.Month]int{time.February: 1, time.March: 2, time.April: 2} {
-		stats, err := vacRepo.GetMonthlyStats(context.Background(), time.Date(2027, month, 1, 0, 0, 0, 0, athens))
+		from := time.Date(2027, month, 1, 0, 0, 0, 0, athens)
+		stats, err := vacRepo.GetStats(context.Background(), from, from.AddDate(0, 1, 0))
 		require.NoError(t, err)
 		assert.Equal(t, want, stats.TotalSubmitted, month)
 	}
 }
 
 // ---------------------------------------------------------------------------
-// 25b. GetMonthlyStats empty month
+// 25b. GetStats empty month
 // ---------------------------------------------------------------------------
 
-func TestVacationGetMonthlyStats_Empty(t *testing.T) {
+func TestVacationGetStats_Empty(t *testing.T) {
 	_, _, vacRepo := setupRepos(t)
 	ctx := context.Background()
 
 	// Query a month with no data
-	stats, err := vacRepo.GetMonthlyStats(ctx, time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC))
+	from := time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC)
+	stats, err := vacRepo.GetStats(ctx, from, from.AddDate(0, 1, 0))
 	require.NoError(t, err)
 	require.NotNil(t, stats)
 
@@ -799,6 +801,3 @@ func TestVacationListPending_MultipleUsers(t *testing.T) {
 		assert.NotEmpty(t, r.UserEmail)
 	}
 }
-
-// Ensure the unused import does not cause a compilation error.
-var _ repository.MonthlyStats

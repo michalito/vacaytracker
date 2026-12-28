@@ -9,6 +9,7 @@ vi.mock('#lib/api/admin.js', () => ({
 }));
 
 import { adminApi } from '#lib/api/admin.js';
+import { auth } from '#lib/stores/auth.svelte.js';
 import UsersPage from './+page.svelte';
 
 function makeUser(id: string, name: string, role: User['role']): User {
@@ -66,6 +67,22 @@ describe('admin users page', () => {
 		expect(adminApi.listUsers).toHaveBeenLastCalledWith(
 			expect.objectContaining({ role: undefined })
 		);
+	});
+
+	it('offers a new password for everyone but oneself', async () => {
+		vi.spyOn(auth, 'user', 'get').mockReturnValue(everyone[1]);
+		const user = userEvent.setup();
+		render(UsersPage);
+
+		await user.click(
+			await screen.findByRole('button', { name: 'Set a new password for Alice Smith' })
+		);
+		expect(await screen.findByRole('dialog', { name: 'Set New Password' })).toHaveTextContent(
+			'Alice Smith'
+		);
+		expect(
+			screen.queryByRole('button', { name: 'Set a new password for Bob Jones', hidden: true })
+		).not.toBeInTheDocument();
 	});
 
 	it('does not refetch on every keystroke in the search box', async () => {

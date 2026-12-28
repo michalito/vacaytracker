@@ -209,7 +209,7 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `email` | string | Yes | Valid email format, case does not matter |
-| `password` | string | Yes | Min 6, max 72 characters |
+| `password` | string | Yes | Not empty, max 72 characters |
 
 **Response (200 OK):**
 ```json
@@ -326,7 +326,7 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `currentPassword` | string | Yes | Must match current |
-| `newPassword` | string | Yes | Min 6 characters, max 72 bytes, no line breaks |
+| `newPassword` | string | Yes | Min 8 characters, max 72 bytes, no line breaks |
 
 **Response (200 OK):**
 ```json
@@ -780,7 +780,7 @@ Content-Type: application/json
 | Field | Type | Required | Validation |
 |-------|------|----------|------------|
 | `email` | string | Yes | Valid email that browsers accept in the login form, so without quotes or letters outside ASCII; unique |
-| `password` | string | Yes | Min 6 characters, max 72 bytes, no line breaks |
+| `password` | string | Yes | Min 8 characters, max 72 bytes, no line breaks |
 | `name` | string | Yes | Min 1, max 100 chars |
 | `role` | string | Yes | `admin` or `employee` |
 | `vacationBalance` | number | No | Whole number, 0-365. Default: the `defaultVacationDays` setting |
@@ -944,6 +944,50 @@ Authorization: Bearer <token>
 |------|--------|-----------|
 | `USER_NOT_FOUND` | 404 | User doesn't exist |
 | `FORBIDDEN` | 403 | Own account, or would leave no admins |
+
+**Implementation File:** `internal/handler/admin.go`
+
+---
+
+### PUT /api/admin/users/:id/password
+
+Give another user a new password, for example because they forgot theirs. This ends all of their sessions. They get an email with the password if email is configured.
+
+**Auth Required:** Yes (Admin only)
+
+**Request:**
+```http
+PUT /api/admin/users/550e8400-e29b-41d4-a716-446655440000/password HTTP/1.1
+Host: localhost:3000
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "password": "temporaryPassword123"
+}
+```
+
+**Request Schema:**
+
+| Field | Type | Required | Validation |
+|-------|------|----------|------------|
+| `password` | string | Yes | Min 8 characters, max 72 bytes, no line breaks |
+
+**Response (200 OK):**
+```json
+{
+  "message": "Password changed successfully"
+}
+```
+
+**Errors:**
+
+| Code | Status | Condition |
+|------|--------|-----------|
+| `USER_NOT_FOUND` | 404 | User doesn't exist |
+| `VALIDATION_ERROR` | 400 | Password too short/long |
+| `FORBIDDEN` | 403 | Own account: use [PUT /api/auth/password](#put-apiauthpassword) |
+| `PASSWORD_CHANGED` | 409 | Somebody else changed it at the same time (nothing is saved, no email is sent) |
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1236,6 +1280,7 @@ Today's newsletter as the requesting admin would get it, and who is subscribed t
 **Response (200 OK):**
 ```json
 {
+  "frequency": "monthly",
   "subject": "VacayTracker Monthly Summary",
   "htmlBody": "<!DOCTYPE html>...",
   "textBody": "VacayTracker Monthly Summary - December 2026...",
@@ -1244,7 +1289,7 @@ Today's newsletter as the requesting admin would get it, and who is subscribed t
 }
 ```
 
-The newsletter contains the numbers of the previous month's requests, the approved vacations from today until the end of next month, and the employees with 5 days or fewer left.
+The newsletter contains the numbers of the requests from the previous month (or week, if `frequency` is `weekly`), the approved vacations from today until the end of next month, and the reader's own balance. Admins also get a list of the employees with 5 days or fewer left.
 
 **Implementation File:** `internal/handler/admin.go`
 
@@ -1256,7 +1301,14 @@ Send the newsletter now to everyone with the `weeklyDigest` email preference, wh
 
 **Auth Required:** Yes (Admin only)
 
-**Request:** no body
+**Request:**
+```json
+{
+  "expectedFrequency": "monthly"
+}
+```
+
+`expectedFrequency` (`weekly` or `monthly`) is the frequency that the admin has seen, in the settings or in the preview. It decides what the newsletter is about.
 
 **Response (200 OK):**
 ```json
@@ -1273,6 +1325,8 @@ The emails are sent in the background, so the response does not tell whether the
 
 | Code | Status | Condition |
 |------|--------|-----------|
+| `VALIDATION_ERROR` | 400 | `expectedFrequency` is missing or unknown |
+| `FREQUENCY_CHANGED` | 409 | The saved frequency is not `expectedFrequency` (`details`: `current`) |
 | `EMAIL_NOT_CONFIGURED` | 422 | `RESEND_API_KEY` or `EMAIL_FROM_ADDRESS` is missing |
 
 **Implementation File:** `internal/handler/admin.go`
@@ -1292,7 +1346,7 @@ An email as the requesting admin would get it, with made-up data (the newsletter
 }
 ```
 
-`template` is one of `welcome`, `request_submitted`, `request_approved`, `request_rejected`, `admin_notification` and `newsletter`.
+`template` is one of `welcome`, `password_reset`, `request_submitted`, `request_approved`, `request_rejected`, `admin_notification` and `newsletter`.
 
 **Response (200 OK):**
 ```json
@@ -1372,6 +1426,8 @@ Send the email of the preview to the requesting admin, and to nobody else. Unlik
 | `ALREADY_EXISTS` | 409 | Duplicate resource, e.g. a registered email |
 | `BALANCE_CHANGED` | 409 | The balance has changed to `current` in the meantime (`details`: `current`) |
 | `DEFAULT_CHANGED` | 409 | The default has changed to `current` days in the meantime (`details`: `current`) |
+| `FREQUENCY_CHANGED` | 409 | The newsletter has been changed to a `current` one in the meantime (`details`: `current`) |
+| `PASSWORD_CHANGED` | 409 | The password was changed by somebody else at the same time |
 | `OVERLAPPING_REQUEST` | 409 | Request overlaps with an existing vacation |
 | `REQUEST_ALREADY_PROCESSED` | 409 | This request has already been processed |
 | `CANNOT_CANCEL_APPROVED` | 409 | Approved requests cannot be cancelled |
@@ -1494,4 +1550,3 @@ export const vacationApi = {
 
 - [00-architecture-overview.md](./00-architecture-overview.md) - System architecture
 - [01-database-schema.md](./01-database-schema.md) - Database design
-- [04-backend-tasks.md](./04-backend-tasks.md) - Handler implementation tasks

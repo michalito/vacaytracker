@@ -233,6 +233,16 @@ function createAdminStore() {
 		return saveUser(id, adminApi.updateBalance(id, balance, expectedBalance));
 	}
 
+	async function setPassword(id: string, password: string): Promise<void> {
+		try {
+			await adminApi.setPassword(id, password);
+		} catch (e) {
+			// Probably deleted by someone else
+			if (isStateConflict(e)) await refreshUsers();
+			throw e;
+		}
+	}
+
 	// The user's requests are deleted with them
 	async function refreshAfterDelete(id: string): Promise<void> {
 		await Promise.all([
@@ -274,11 +284,17 @@ function createAdminStore() {
 		return updated;
 	}
 
-	async function sendNewsletter() {
-		const response = await adminApi.sendNewsletter();
-		// They include when the newsletter was last sent
-		await fetchSettings({ force: true });
-		return response;
+	async function sendNewsletter(expectedFrequency: Parameters<typeof adminApi.sendNewsletter>[0]) {
+		try {
+			const response = await adminApi.sendNewsletter(expectedFrequency);
+			// They include when the newsletter was last sent
+			await fetchSettings({ force: true });
+			return response;
+		} catch (e) {
+			// Another admin has changed the frequency
+			if (isStateConflict(e)) await fetchSettings({ force: true });
+			throw e;
+		}
 	}
 
 	return {
@@ -309,6 +325,7 @@ function createAdminStore() {
 		fetchSettings,
 		createUser,
 		updateUser,
+		setPassword,
 		deleteUser,
 		updateBalance,
 		resetAllBalances,

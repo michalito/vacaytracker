@@ -158,6 +158,28 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.ToUserResponse(user))
 }
 
+// SetPassword handles PUT /api/admin/users/:id/password
+// Gives another user a new password and ends their sessions
+func (h *AdminHandler) SetPassword(c *gin.Context) {
+	var req dto.SetPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondInvalidBody(c, err)
+		return
+	}
+
+	user, err := h.userService.SetPassword(c.Request.Context(), c.Param("id"), req.Password, middleware.GetUserID(c))
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+
+	h.emailService.PasswordReset(user, req.Password)
+
+	c.JSON(http.StatusOK, dto.MessageResponse{
+		Message: "Password changed successfully",
+	})
+}
+
 // DeleteUser handles DELETE /api/admin/users/:id
 // Deletes a user
 func (h *AdminHandler) DeleteUser(c *gin.Context) {
@@ -331,7 +353,13 @@ func (h *AdminHandler) UpdateSettings(c *gin.Context) {
 // SendNewsletter handles POST /api/admin/newsletter/send
 // Sends the newsletter to everyone who subscribed to it
 func (h *AdminHandler) SendNewsletter(c *gin.Context) {
-	count, err := h.newsletterService.Send(c.Request.Context())
+	var req dto.SendNewsletterRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		respondInvalidBody(c, err)
+		return
+	}
+
+	count, err := h.newsletterService.Send(c.Request.Context(), req.ExpectedFrequency)
 	if err != nil {
 		respondError(c, err)
 		return
@@ -354,30 +382,21 @@ func (h *AdminHandler) SendNewsletter(c *gin.Context) {
 // PreviewNewsletter handles GET /api/admin/newsletter/preview
 // Returns today's newsletter and who would get it, without sending it
 func (h *AdminHandler) PreviewNewsletter(c *gin.Context) {
-	admin, err := h.currentAdmin(c)
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-	content, err := h.newsletterService.Render(c.Request.Context(), admin)
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-	recipients, err := h.newsletterService.Recipients(c.Request.Context())
+	preview, err := h.newsletterService.Preview(c.Request.Context(), middleware.GetUserID(c))
 	if err != nil {
 		respondError(c, err)
 		return
 	}
 
-	addresses := make([]string, len(recipients))
-	for i, recipient := range recipients {
+	addresses := make([]string, len(preview.Recipients))
+	for i, recipient := range preview.Recipients {
 		addresses[i] = recipient.Email
 	}
 	c.JSON(http.StatusOK, dto.NewsletterPreviewResponse{
-		Subject:        content.Subject,
-		HTMLBody:       content.HTML,
-		TextBody:       content.Text,
+		Frequency:      preview.Frequency,
+		Subject:        preview.Content.Subject,
+		HTMLBody:       preview.Content.HTML,
+		TextBody:       preview.Content.Text,
 		Recipients:     addresses,
 		RecipientCount: len(addresses),
 	})
@@ -390,11 +409,11 @@ func (h *AdminHandler) PreviewNewsletter(c *gin.Context) {
 // SendTestEmail handles POST /api/admin/email/test
 // Sends an example of an email to the admin who asks for it, and to nobody else
 func (h *AdminHandler) SendTestEmail(c *gin.Context) {
-	template, admin, content, ok := h.exampleEmail(c)
+	template, address, content, ok := h.exampleEmail(c)
 	if !ok {
 		return
 	}
-	if err := h.emailService.SendTest(c.Request.Context(), template, admin.Email, content); err != nil {
+	if err := h.emailService.SendTest(c.Request.Context(), template, address, content); err != nil {
 		respondError(c, err)
 		return
 	}
@@ -402,8 +421,8 @@ func (h *AdminHandler) SendTestEmail(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.TestEmailResponse{
 		Success:  true,
 		Template: template,
-		SentTo:   admin.Email,
-		Message:  "Test email sent to " + admin.Email,
+		SentTo:   address,
+		Message:  "Test email sent to " + address,
 	})
 }
 
@@ -423,30 +442,32 @@ func (h *AdminHandler) PreviewEmail(c *gin.Context) {
 	})
 }
 
-// exampleEmail renders the email the request asks for as the current admin would get it. If it
-// cannot, it answers the request and returns false.
-func (h *AdminHandler) exampleEmail(c *gin.Context) (template string, admin *domain.User, content *service.EmailContent, ok bool) {
+// exampleEmail renders the email the request asks for as the current admin would get it, and returns
+// that admin's address with it. If it cannot, it answers the request and returns false.
+func (h *AdminHandler) exampleEmail(c *gin.Context) (template, address string, content *service.EmailContent, ok bool) {
 	var req dto.ExampleEmailRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		respondInvalidBody(c, err)
 		return
 	}
 
-	admin, err := h.currentAdmin(c)
-	if err == nil {
-		if req.Template == "newsletter" {
-			content, err = h.newsletterService.Render(c.Request.Context(), admin)
-		} else {
-			content, err = h.emailService.Sample(req.Template, admin)
+	ctx, adminID := c.Request.Context(), middleware.GetUserID(c)
+	if req.Template == "newsletter" {
+		preview, err := h.newsletterService.Preview(ctx, adminID)
+		if err != nil {
+			respondError(c, err)
+			return
 		}
+		return req.Template, preview.Admin.Email, preview.Content, true
+	}
+
+	admin, err := h.userService.GetByID(ctx, adminID)
+	if err == nil {
+		content, err = h.emailService.Sample(req.Template, admin)
 	}
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	return req.Template, admin, content, true
-}
-
-func (h *AdminHandler) currentAdmin(c *gin.Context) (*domain.User, error) {
-	return h.userService.GetByID(c.Request.Context(), middleware.GetUserID(c))
+	return req.Template, admin.Email, content, true
 }

@@ -19,8 +19,8 @@ Paths are relative to `vacaytracker-api/internal/`.
 
 | Service | File | Responsible for |
 |---------|------|-----------------|
-| **AuthService** | `service/auth.go` | Passwords, login, tokens, who a token belongs to, email preferences, the first admin |
-| **UserService** | `service/user.go` | Users and their balances |
+| **AuthService** | `service/auth.go` | Passwords, login, tokens, who a token belongs to, email preferences, the first admin, `server reset-password` |
+| **UserService** | `service/user.go` | Users, their balances, new passwords for them |
 | **VacationService** | `service/vacation.go` | Requests: create, cancel, approve, reject, list; counting business days |
 | **SettingsService** | `service/settings.go` | Weekend policy, newsletter, defaults |
 | **EmailService** | `service/email.go` | Who gets which email; previews and test emails |
@@ -96,6 +96,7 @@ Paths are relative to `vacaytracker-frontend/src/lib/`.
 | `calendar/`**MonthView**, **WeekView**, **DayCell**, **VacationEvent** | The calendar itself |
 | `admin/`**PendingRequests** | Requests to review, with the dialogs for it |
 | `admin/`**UserTable**, **UserModal** | List of users, form for one user |
+| `admin/`**PasswordModal** | Gives a user a new password |
 | `admin/`**BalanceEditor** | Corrects one balance |
 | `admin/`**WeekendPolicy**, **NewsletterSettings**, **EmailTestPanel** | Parts of the settings page |
 | `auth/`**PasswordChange**, **EmailPreferences** | The user's own settings |

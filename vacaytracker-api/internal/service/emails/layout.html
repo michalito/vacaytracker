@@ -53,6 +53,26 @@
 
 {{define "days"}}{{.}} {{if eq . 1}}day{{else}}days{{end}}{{end}}
 
+{{define "credentials"}}
+<div style="background-color: #f0f9ff; border-radius: 12px; padding: 20px; margin: 0 0 24px;">
+    <p style="margin: 0 0 12px; color: #0D83A2; font-size: 14px; font-weight: 600;">Your Login Credentials</p>
+    <table role="presentation" style="width: 100%; border-collapse: collapse;">
+        <tr>
+            <td style="padding: 6px 0; color: #6b7280; font-size: 14px;">Email</td>
+            <td style="padding: 6px 0; color: #00384F; font-size: 14px; font-weight: 500; text-align: right;">
+                <code style="background-color: #e0f2fe; padding: 3px 8px; border-radius: 4px; font-family: monospace;">{{.UserEmail}}</code>
+            </td>
+        </tr>
+        <tr>
+            <td style="padding: 6px 0; color: #6b7280; font-size: 14px;">Temporary Password</td>
+            <td style="padding: 6px 0; color: #00384F; font-size: 14px; font-weight: 500; text-align: right;">
+                <code style="background-color: #e0f2fe; padding: 3px 8px; border-radius: 4px; font-family: monospace; white-space: pre-wrap;">{{.TempPassword}}</code>
+            </td>
+        </tr>
+    </table>
+</div>
+{{end}}
+
 {{define "dates"}}
 <tr>
     <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Start Date</td>

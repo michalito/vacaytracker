@@ -185,6 +185,7 @@ type NewsletterSendResponse struct {
 
 // NewsletterPreviewResponse represents a preview of the newsletter
 type NewsletterPreviewResponse struct {
+	Frequency      string   `json:"frequency"`
 	Subject        string   `json:"subject"`
 	HTMLBody       string   `json:"htmlBody"`
 	TextBody       string   `json:"textBody"`

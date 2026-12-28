@@ -119,6 +119,17 @@ describe('adminApi', () => {
 		});
 	});
 
+	describe('setPassword', () => {
+		it('sends PUT to /admin/users/:id/password', async () => {
+			await adminApi.setPassword('u1', 'password123');
+
+			expect(mockRequest).toHaveBeenCalledWith('/admin/users/u1/password', {
+				method: 'PUT',
+				body: JSON.stringify({ password: 'password123' })
+			});
+		});
+	});
+
 	describe('resetAllBalances', () => {
 		it('sends POST to /admin/users/reset-balances', async () => {
 			const mockResponse = {
@@ -214,10 +225,11 @@ describe('adminApi', () => {
 			const mockResponse = { success: true, sentCount: 5 };
 			mockRequest.mockResolvedValueOnce(mockResponse);
 
-			const result = await adminApi.sendNewsletter();
+			const result = await adminApi.sendNewsletter('weekly');
 
 			expect(mockRequest).toHaveBeenCalledWith('/admin/newsletter/send', {
-				method: 'POST'
+				method: 'POST',
+				body: JSON.stringify({ expectedFrequency: 'weekly' })
 			});
 			expect(result).toEqual(mockResponse);
 		});

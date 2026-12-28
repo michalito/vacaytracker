@@ -148,6 +148,7 @@ export interface UpdateUserForm {
 
 // Newsletter Types
 export interface NewsletterPreview {
+	frequency: NewsletterConfig['frequency'];
 	subject: string;
 	htmlBody: string;
 	textBody: string;
@@ -164,6 +165,7 @@ export interface NewsletterSendResponse {
 // Email Testing Types
 export type EmailTemplateType =
 	| 'welcome'
+	| 'password_reset'
 	| 'request_submitted'
 	| 'request_approved'
 	| 'request_rejected'

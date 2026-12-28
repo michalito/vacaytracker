@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -56,8 +57,8 @@ func NewAuthService(userRepo repository.UserRepository, jwtSecret string) *AuthS
 
 // HashPassword hashes a password using bcrypt
 func (s *AuthService) HashPassword(password string) (string, error) {
-	if utf8.RuneCountInString(password) < 6 {
-		return "", dto.ErrValidationError("password must be at least 6 characters")
+	if utf8.RuneCountInString(password) < 8 {
+		return "", dto.ErrValidationError("password must be at least 8 characters")
 	}
 	// bcrypt takes 72 bytes, which is fewer than 72 characters if some are not ASCII
 	if len(password) > 72 {
@@ -204,6 +205,28 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID, currentPasswor
 	}
 	user.PasswordHash = newHash
 	return s.GenerateToken(user)
+}
+
+// ResetPassword gives the user with an email address a random password and returns it. It is for
+// whoever runs the server: the only admin has nobody else to ask for a new password.
+func (s *AuthService) ResetPassword(ctx context.Context, email string) (string, error) {
+	user, err := s.userRepo.GetByEmail(ctx, email)
+	if err != nil {
+		return "", err
+	}
+	if user == nil {
+		return "", dto.ErrUserNotFoundError()
+	}
+
+	password := rand.Text()
+	hash, err := s.HashPassword(password)
+	if err != nil {
+		return "", err
+	}
+	if err := s.userRepo.UpdatePassword(ctx, user.ID, user.PasswordHash, hash); err != nil {
+		return "", err
+	}
+	return password, nil
 }
 
 // UpdateEmailPreferences updates a user's email notification preferences

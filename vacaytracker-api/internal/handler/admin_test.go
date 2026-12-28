@@ -56,7 +56,7 @@ func setupAdminTest(t *testing.T) *adminTestDeps {
 	vacationService := service.NewVacationService(vacRepo, transactor)
 	settingsService := service.NewSettingsService(settingsRepo, transactor)
 	emailService := service.NewEmailService(cfg, userRepo)
-	newsletterService := service.NewNewsletterService(userRepo, vacRepo, settingsRepo, emailService)
+	newsletterService := service.NewNewsletterService(transactor, emailService)
 
 	h := handler.NewAdminHandler(userService, vacationService, settingsService, emailService, newsletterService)
 

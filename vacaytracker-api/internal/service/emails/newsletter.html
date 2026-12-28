@@ -1,5 +1,5 @@
-{{define "preheader"}}Your monthly vacation summary for {{.Period}} is here. See your team's stats and upcoming time off.{{end}}
-{{define "heading"}}Monthly Summary{{end}}
+{{define "preheader"}}Your vacation summary for {{.Period}} is here. See your team's stats and upcoming time off.{{end}}
+{{define "heading"}}{{.Title}}{{end}}
 {{define "subheading"}}<p style="margin: 8px 0 0; color: #0D83A2; font-size: 16px; font-weight: 500;">{{.Period}}</p>{{end}}
 {{define "footer-note"}}<p style="margin: 8px 0 0; color: #9ca3af; font-size: 11px;">You're receiving this because you opted in to digest emails.</p>{{end}}
 
@@ -8,11 +8,11 @@
     Ahoy, <strong style="color: #00384F;">{{.UserName}}</strong>!
 </p>
 <p style="margin: 0 0 28px; color: #374151; font-size: 16px; line-height: 1.6;">
-    Here's your monthly vacation summary from VacayTracker.
+    Here's what happened in your team. You have <strong style="color: #00384F;">{{template "days" .DaysLeft}}</strong> of vacation left yourself.
 </p>
 
 <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 0 0 24px;">
-    <h2 style="margin: 0 0 16px; color: #0D83A2; font-size: 16px; font-weight: 600;">Monthly Statistics</h2>
+    <h2 style="margin: 0 0 16px; color: #0D83A2; font-size: 16px; font-weight: 600;">Statistics</h2>
     <table role="presentation" style="width: 100%; border-collapse: collapse;">
         <tr>
             <td style="padding: 8px 0; color: #6b7280; font-size: 14px;">Requests Submitted</td>
@@ -57,9 +57,9 @@
 
 {{if .LowBalance}}
 <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; margin: 0 0 24px;">
-    <div style="display: inline-block; padding: 4px 12px; background-color: #fffbeb; color: #92400e; font-size: 12px; font-weight: 600; border-radius: 20px; margin-bottom: 12px;">Reminder</div>
+    <div style="display: inline-block; padding: 4px 12px; background-color: #fffbeb; color: #92400e; font-size: 12px; font-weight: 600; border-radius: 20px; margin-bottom: 12px;">Only for admins</div>
     <h2 style="margin: 0 0 12px; color: #00384F; font-size: 16px; font-weight: 600;">Low Balances</h2>
-    <p style="margin: 0 0 16px; color: #6b7280; font-size: 14px;">The following team members have low vacation balances:</p>
+    <p style="margin: 0 0 16px; color: #6b7280; font-size: 14px;">The following team members have few days left:</p>
     <table role="presentation" style="width: 100%; border-collapse: collapse;">
         {{range .LowBalance}}
         <tr>

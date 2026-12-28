@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -56,7 +58,7 @@ func (a *app) run() (stop func()) {
 }
 
 var emailTemplates = []string{
-	"welcome", "request_submitted", "request_approved", "request_rejected", "admin_notification", "newsletter",
+	"welcome", "password_reset", "request_submitted", "request_approved", "request_rejected", "admin_notification", "newsletter",
 }
 
 func TestTestEmails_OnlyReachTheAdminWhoAsks(t *testing.T) {
@@ -94,6 +96,55 @@ func TestTestEmails_OnlyReachTheAdminWhoAsks(t *testing.T) {
 	assert.Empty(t, emails)
 }
 
+func TestSetPassword_TellsTheUser(t *testing.T) {
+	configure, emails := withResend(t, http.StatusOK, `{"id":"x"}`)
+	a := newApp(t, configure)
+	stop := a.run()
+	a.createUser("anna", domain.RoleEmployee)
+	admin, anna := a.token("admin@example.com"), a.token("anna@example.com")
+
+	short := a.request(http.MethodPut, "/api/admin/users/anna/password", admin, `{"password":"1234567"}`)
+	require.Equal(t, http.StatusBadRequest, short.Code)
+	rec := a.request(http.MethodPut, "/api/admin/users/anna/password", admin, `{"password":"12345678"}`)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), "12345678")
+	assert.Equal(t, http.StatusUnauthorized, a.request(http.MethodGet, "/api/auth/me", anna, "").Code)
+	assert.Equal(t, http.StatusOK, a.login("anna@example.com", "12345678").Code)
+	stop()
+	require.Len(t, emails, 1)
+	email := <-emails
+	assert.Equal(t, "anna@example.com", email.To)
+	assert.Equal(t, "Your New VacayTracker Password", email.Subject)
+	assert.Contains(t, email.Text, "- Temporary Password: 12345678")
+}
+
+// Two admins help the same user at once. The user must not get a password that does not work.
+func TestSetPassword_OnlyTellsThePasswordThatWorks(t *testing.T) {
+	configure, emails := withResend(t, http.StatusOK, `{"id":"x"}`)
+	a := newApp(t, configure)
+	stop := a.run()
+	a.createUser("anna", domain.RoleEmployee)
+	admin := a.token("admin@example.com")
+
+	passwords := []string{"the first password", "the second password"}
+	codes := make([]int, len(passwords))
+	var wg sync.WaitGroup
+	for i, password := range passwords {
+		wg.Go(func() {
+			codes[i] = a.request(http.MethodPut, "/api/admin/users/anna/password", admin, `{"password":"`+password+`"}`).Code
+		})
+	}
+	wg.Wait()
+
+	require.ElementsMatch(t, []int{http.StatusOK, http.StatusConflict}, codes)
+	working := passwords[slices.Index(codes, http.StatusOK)]
+	assert.Equal(t, http.StatusOK, a.login("anna@example.com", working).Code)
+	stop()
+	require.Len(t, emails, 1)
+	assert.Contains(t, (<-emails).Text, "- Temporary Password: "+working+"\n")
+}
+
 func TestTestEmails_TellWhatIsWrong(t *testing.T) {
 	assertError := func(rec *httptest.ResponseRecorder, status int, code, message string) {
 		t.Helper()
@@ -108,8 +159,13 @@ func TestTestEmails_TellWhatIsWrong(t *testing.T) {
 	token := a.token("admin@example.com")
 	assertError(a.request(http.MethodPost, "/api/admin/email/test", token, `{"template":"welcome"}`),
 		http.StatusUnprocessableEntity, dto.ErrEmailNotConfigured, "not configured")
-	assertError(a.request(http.MethodPost, "/api/admin/newsletter/send", token, ""),
+	assertError(a.request(http.MethodPost, "/api/admin/newsletter/send", token, `{"expectedFrequency":"monthly"}`),
 		http.StatusUnprocessableEntity, dto.ErrEmailNotConfigured, "not configured")
+
+	for _, body := range []string{``, `{}`, `{"expectedFrequency":"daily"}`} {
+		assertError(a.request(http.MethodPost, "/api/admin/newsletter/send", token, body),
+			http.StatusBadRequest, dto.ErrValidation, "")
+	}
 
 	configure, _ := withResend(t, http.StatusForbidden, `{"name":"validation_error","message":"The domain is not verified"}`)
 	a = newApp(t, configure)
@@ -124,7 +180,7 @@ func TestNewsletter_PreviewAndSend(t *testing.T) {
 	stop := a.run()
 	token := a.token("admin@example.com")
 	send := func() dto.NewsletterSendResponse {
-		rec := a.request(http.MethodPost, "/api/admin/newsletter/send", token, "")
+		rec := a.request(http.MethodPost, "/api/admin/newsletter/send", token, `{"expectedFrequency":"monthly"}`)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var body dto.NewsletterSendResponse
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
@@ -138,6 +194,7 @@ func TestNewsletter_PreviewAndSend(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var preview dto.NewsletterPreviewResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &preview))
+	assert.Equal(t, "monthly", preview.Frequency)
 	assert.Equal(t, []string{"anna@example.com"}, preview.Recipients)
 	assert.Contains(t, preview.HTMLBody, "Captain")
 
