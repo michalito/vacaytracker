@@ -38,7 +38,8 @@
 	let dateRange = $state<DateRange>({ start: undefined, end: undefined });
 	let reason = $state('');
 	let isSubmitting = $state(false);
-	let dateError = $state<string | null>(null);
+	// Set when the form was submitted with a problem, until the dates change
+	let showProblem = $state(false);
 
 	// Every opening starts from a clean form, no matter how the previous one was closed
 	$effect.pre(() => {
@@ -48,7 +49,7 @@
 	function resetForm() {
 		dateRange = { start: undefined, end: undefined };
 		reason = '';
-		dateError = null;
+		showProblem = false;
 	}
 
 	const estimatedDays = $derived(businessDays());
@@ -78,30 +79,32 @@
 		);
 	}
 
-	function validate(): boolean {
+	// What is wrong with the dates by now: the balances can change while the form is open
+	const problem = $derived(findProblem());
+
+	function findProblem(): string | null {
 		const exceeded = years.find(
 			({ requested, available }) => requested > 0 && requested > available
 		);
 		if (!dateRange.start || !dateRange.end) {
-			dateError = 'Please select a date range';
+			return 'Please select a date range';
 		} else if (dateRange.start.compare(parseDate(clock.today)) < 0) {
-			dateError = 'Start date cannot be in the past';
+			return 'Start date cannot be in the past';
 		} else if (estimatedDays === 0) {
-			dateError = 'The selected dates contain no working days';
+			return 'The selected dates contain no working days';
 		} else if (lastDay && dateRange.end.compare(parseDate(lastDay)) > 0) {
-			dateError = `Vacation can only be requested until ${formatDateMedium(lastDay)}`;
+			return `Vacation can only be requested until ${formatDateMedium(lastDay)}`;
 		} else if (exceeded) {
-			const available = Math.max(0, exceeded.available);
-			dateError = `Request exceeds the ${available} days you have available until ${formatDateMedium(exceeded.to)}`;
-		} else {
-			dateError = null;
+			const { to, requested, available } = exceeded;
+			return `Not enough vacation days until ${formatDateMedium(to)}: ${requested} requested, ${available} available`;
 		}
-		return dateError === null;
+		return null;
 	}
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
-		if (!validate() || !dateRange.start || !dateRange.end) return;
+		showProblem = problem !== null;
+		if (problem || !dateRange.start || !dateRange.end) return;
 
 		isSubmitting = true;
 		try {
@@ -158,7 +161,7 @@
 		<DateRangePicker.Root
 			bind:value={dateRange}
 			disabled={isSubmitting}
-			onValueChange={() => (dateError = null)}
+			onValueChange={() => (showProblem = false)}
 			locale="en-GB"
 			weekStartsOn={1}
 			numberOfMonths={wideCalendar.current ? 2 : 1}
@@ -178,7 +181,7 @@
 							'flex flex-1 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border-2 bg-white px-4 py-2.5',
 							'transition-all duration-200 hover:border-ocean-500',
 							'focus-within:border-ocean-500 focus-within:ring-2 focus-within:ring-ocean-500/30',
-							dateError ? 'border-error' : 'border-ocean-500/40'
+							showProblem && problem ? 'border-error' : 'border-ocean-500/40'
 						)}
 					>
 						{@render dateInput('start')}
@@ -196,8 +199,8 @@
 					</DateRangePicker.Trigger>
 				</div>
 
-				{#if dateError}
-					<p class="text-sm text-error" role="alert">{dateError}</p>
+				{#if showProblem && problem}
+					<p class="text-sm text-error" role="alert">{problem}</p>
 				{/if}
 			</div>
 

@@ -111,6 +111,40 @@ func TestMigrateToVacationYears_AtTheTurnOfTheYear(t *testing.T) {
 	}
 }
 
+// Two weeks, one in each vacation year, which take the same number of days under every policy
+func TestMigrateToVacationYears_AnotherWeekendPolicyBefore(t *testing.T) {
+	const fiveDays, sevenDays = `{"excludeWeekends":true,"excludedDays":[0,6]}`, `{"excludeWeekends":false,"excludedDays":[0,6]}`
+	for name, tt := range map[string]struct {
+		policy  string
+		perWeek int
+	}{
+		"four days a week, now five":  {fiveDays, 4},
+		"six days a week, now five":   {fiveDays, 6},
+		"seven days a week, now five": {fiveDays, 7},
+		"five days a week, now seven": {sevenDays, 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := newDatabaseVersion1(t)
+			_, err := db.Exec("UPDATE settings SET weekend_policy = ?", tt.policy)
+			require.NoError(t, err)
+			_, err = db.Exec(`
+				INSERT INTO users (id, email, password_hash, name) VALUES ('anna', 'anna@test.com', '', 'Anna');
+				INSERT INTO vacation_requests (id, user_id, start_date, end_date, total_days) VALUES ('r1', 'anna', '2027-12-25', '2028-01-07', ?)`, 2*tt.perWeek)
+			require.NoError(t, err)
+
+			require.NoError(t, db.RunMigrations(time.Now()))
+
+			request, err := sqlite.NewVacationRepository(db).GetByID(context.Background(), "r1")
+			require.NoError(t, err)
+			days := map[int]int{}
+			for _, day := range request.Days {
+				days[day.Year()]++
+			}
+			assert.Equal(t, map[int]int{2027: tt.perWeek, 2028: tt.perWeek}, days)
+		})
+	}
+}
+
 // The number of days of a request does not change, even if the weekend policy has
 func TestMigrateToVacationYears_FindsTheDaysOfARequest(t *testing.T) {
 	for name, tt := range map[string]struct {

@@ -14,8 +14,8 @@ CREATE TABLE vacation_days (
 ) WITHOUT ROWID;
 
 -- Existing requests keep their number of days. Which days they are is only known if the policy has not
--- changed since: the days that count under the current one come first. If it has changed, the weekend
--- comes last.
+-- changed since: the days that count under the current one come first. If it has changed, every week
+-- probably had the same days off, and those at its end: all Mondays, then all Tuesdays and so on.
 WITH RECURSIVE dates (request_id, total_days, day, end_date) AS (
     SELECT id, total_days, start_date, end_date FROM vacation_requests
     UNION ALL
@@ -30,7 +30,7 @@ ranked AS (
     SELECT request_id, total_days, day, row_number() OVER (
         PARTITION BY request_id
         ORDER BY CAST(strftime('%w', day) AS INTEGER) IN (SELECT weekday FROM excluded),
-                 strftime('%w', day) IN ('0', '6'),
+                 strftime('%u', day),
                  day
     ) AS position
     FROM dates

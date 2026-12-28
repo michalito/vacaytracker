@@ -173,9 +173,50 @@ describe('RequestModal', () => {
 			await user.click(screen.getByRole('button', { name: 'Submit Request' }));
 
 			expect(await screen.findByRole('alert')).toHaveTextContent(
-				'Request exceeds the 4 days you have available until 31 Dec 2026'
+				'Not enough vacation days until 31 Dec 2026: 5 requested, 4 available'
 			);
 			expect(vacation.createRequest).not.toHaveBeenCalled();
+		});
+
+		// The balances and the policy can be reloaded while the form is open
+		it('takes the error back when it no longer applies', async () => {
+			serve(mockBalance({ total: 4 }));
+			const user = userEvent.setup();
+			const { rerender } = render(RequestModal, { props: { open: true } });
+			await pickRange('2026-06-08', '2026-06-12');
+			await user.click(screen.getByRole('button', { name: 'Submit Request' }));
+			expect(await screen.findByRole('alert')).toHaveTextContent('5 requested, 4 available');
+
+			await rerender({ weekendPolicy: { excludeWeekends: true, excludedDays: [0, 5, 6] } });
+
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		});
+
+		// For example when the balance is reloaded after the request was created
+		it('does not complain about a problem that comes up after submitting', async () => {
+			serve(mockBalance({ total: 5 }));
+			vi.mocked(vacation.createRequest).mockRejectedValue(new Error('offline'));
+			const user = userEvent.setup();
+			const { rerender } = render(RequestModal, { props: { open: true } });
+			await pickRange('2026-06-08', '2026-06-13');
+			await user.click(screen.getByRole('button', { name: 'Submit Request' }));
+			expect(vacation.createRequest).toHaveBeenCalledOnce();
+
+			await rerender({ weekendPolicy: { excludeWeekends: false, excludedDays: [] } });
+
+			expect(requestedDays()).toBe('Days Requested: 6 days');
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+		});
+
+		it('says when more days are taken than there are', async () => {
+			serve(mockBalance({ total: 3, used: 5 }));
+			const user = userEvent.setup();
+			render(RequestModal, { props: { open: true } });
+			await pickRange('2026-06-08', '2026-06-12');
+
+			await user.click(screen.getByRole('button', { name: 'Submit Request' }));
+
+			expect(await screen.findByRole('alert')).toHaveTextContent('5 requested, -2 available');
 		});
 
 		// Tuesday 30 June is the last day of a vacation year that starts in July
@@ -202,7 +243,9 @@ describe('RequestModal', () => {
 				])
 			);
 			await user.click(screen.getByRole('button', { name: 'Submit Request' }));
-			expect(await screen.findByRole('alert')).toHaveTextContent('available until 30 Jun 2027');
+			expect(await screen.findByRole('alert')).toHaveTextContent(
+				'days until 30 Jun 2027: 3 requested, 2 available'
+			);
 			expect(vacation.createRequest).not.toHaveBeenCalled();
 		});
 

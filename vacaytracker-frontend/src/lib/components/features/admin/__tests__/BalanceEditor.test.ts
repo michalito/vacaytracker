@@ -195,6 +195,18 @@ describe('BalanceEditor', () => {
 		expect(input).toHaveValue(12);
 	});
 
+	// The page may still show the old year, if it could not be reloaded
+	it('does not go on with the balance of a new vacation year', async () => {
+		vi.mocked(admin.setDaysLeft).mockRejectedValue(
+			new ApiException('BALANCE_CHANGED', 'another year', 409, { from: '2027-01-01', left: 25 })
+		);
+
+		await enter('12');
+
+		await waitFor(() => expect(toast.toasts[0]?.description).toBe('another year'));
+		expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+	});
+
 	it('shows why saving failed and keeps the number', async () => {
 		vi.mocked(admin.setDaysLeft).mockRejectedValue(new Error('User not found'));
 

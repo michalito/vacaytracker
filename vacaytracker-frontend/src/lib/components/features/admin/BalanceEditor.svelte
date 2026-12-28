@@ -55,8 +55,10 @@
 		} catch (error) {
 			// Start over from the current balance. Keeping the number would let a double click replace a
 			// balance the admin has not seen yet.
+			// In a new vacation year, they first have to see the reloaded list.
 			const changedBalance = getChangedBalance(error);
-			if (changedBalance) load(changedBalance);
+			if (changedBalance?.from === seen.from) load(changedBalance);
+			else if (changedBalance) isEditing = false;
 			toast.error('Failed to update balance', error instanceof Error ? error.message : undefined);
 		} finally {
 			isSaving = false;

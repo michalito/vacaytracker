@@ -94,6 +94,6 @@ describe('admin balances page', () => {
 		);
 		await user.keyboard('12{Enter}');
 		expect(adminApi.setDaysLeft).toHaveBeenLastCalledWith('u1', 12, alice.balance);
-		await waitFor(() => expect(screen.getByRole('spinbutton')).toHaveValue(25));
+		await waitFor(() => expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument());
 	});
 });
